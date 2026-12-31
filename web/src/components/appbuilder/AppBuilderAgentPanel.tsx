@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -11,6 +10,7 @@ import useGlobalChatStore from "../../stores/GlobalChatStore";
 import { useChatViewThread } from "../../hooks/chat/useChatViewThread";
 import useThreadModel from "../../hooks/chat/useThreadModel";
 import { Box, FlexColumn } from "../ui_primitives";
+import "./AppBuilderAgentPanel.css";
 
 type ChatViewStatus = React.ComponentProps<typeof ChatView>["status"];
 
@@ -176,10 +176,7 @@ const AppBuilderAgentPanel: React.FC<AppBuilderAgentPanelProps> = ({
   return (
     <FlexColumn
       fullHeight
-      sx={{
-        minHeight: 0,
-        backgroundColor: "background.paper"
-      }}
+      className="nt-web-app-builder-agent-panel-d4670f-sx-1"
     >
       <ChatPanelHeader
         title={t("i18n-next8.appBuilder.agent.title")}
@@ -188,7 +185,7 @@ const AppBuilderAgentPanel: React.FC<AppBuilderAgentPanelProps> = ({
         onSelectThread={selectThread}
         threadId={threadId}
       />
-      <Box sx={{ flex: 1, minHeight: 0 }}>
+      <Box className="nt-web-app-builder-agent-panel-d4670f-sx-2">
         <ChatView
           status={viewStatus}
           messages={messages}

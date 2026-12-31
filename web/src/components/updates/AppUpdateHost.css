@@ -1,0 +1,55 @@
+@layer nt.editors {
+  .nt-web-app-update-host-07acf9-sx-1 {
+    position: fixed;
+    overflow: hidden;
+    z-index: var(--nt-z-toast);
+    left: var(--nt-space-lg);
+    right: var(--nt-space-lg);
+    bottom: var(--nt-space-lg);
+    max-width: calc(100vw - var(--nt-space-xxl));
+    max-height: calc(100vh - var(--nt-space-xxxl));
+  }
+
+  @media (min-width: 600px) {
+    .nt-web-app-update-host-07acf9-sx-1 {
+      left: auto;
+      right: var(--nt-space-xl);
+      bottom: var(--nt-space-xl);
+      width: 24rem;
+      max-width: min(24rem, calc(100vw - var(--nt-space-xxxl)));
+    }
+  }
+
+  .nt-web-app-update-host-07acf9-sx-2 {
+    min-height: 0;
+    max-height: 100%;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-3 {
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-4 {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-5 {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-5 .nt-alert__message {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-5 .nt-alert__action {
+    margin-left: var(--nt-space-none);
+    padding-left: var(--nt-space-none);
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}

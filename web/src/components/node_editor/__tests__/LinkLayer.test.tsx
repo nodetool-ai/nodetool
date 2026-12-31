@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Position } from "@xyflow/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import LinkLayer, { linkAnchors } from "../LinkLayer";
 
 const mockOpenContextMenu = jest.fn();
@@ -60,9 +59,9 @@ jest.mock("@xyflow/react", () => {
 
 const renderLayer = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LinkLayer />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("LinkLayer", () => {

@@ -7,7 +7,7 @@
 
 import React from "react";
 import { act, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 import {
   DEFAULT_MIDI_INSTRUMENT,
@@ -21,14 +21,13 @@ import type {
   TimelineTrack
 } from "@nodetool-ai/timeline";
 
-import mockTheme from "../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../stores/timeline/TimelineStore";
-import { PianoRollPanel } from "../components/timeline/pianoRoll/PianoRollPanel";
+} from "../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../editor_host/timeline/TimelineStore";
+import { PianoRollPanel } from "@nodetool-ai/timeline-editor/midi";
 
 export const CLIP_ID = "clip-pattern";
 
@@ -81,11 +80,11 @@ export function setup(
 ): TimelineInstance {
   const instance = createTimelineInstance();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <PianoRollPanel />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   seed(instance, rows, extra, instrument);
   return instance;

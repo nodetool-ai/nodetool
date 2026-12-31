@@ -18,7 +18,7 @@ import type {
   TextItem
 } from "./types";
 import { describeTake } from "./takes";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { assetLocator } from "../../utils/mediaRef";
 
 export type BoardState = Pick<CanvasDocument, "items" | "relationships" | "tags">;
@@ -109,13 +109,13 @@ const describeItem = (item: CanvasItem): string => {
       }
       break;
     case "storyboard-strip": {
-      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
       parts.push(board?.title ? `storyboard ${quote(board.title)}` : "storyboard");
       parts.push(`storyboard_id ${item.storyboardId}`);
       break;
     }
     case "storyboard-shot": {
-      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
       const { label, assetId } = resolveShotInfo(board, item);
       parts.push(`storyboard shot ${quote(label)}`);
       parts.push(`storyboard_id ${item.storyboardId}`, `shot_id ${item.shotId}`);
@@ -125,7 +125,7 @@ const describeItem = (item: CanvasItem): string => {
       break;
     }
     case "take": {
-      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
       parts.push(describeTake(item, board));
       parts.push(`storyboard_id ${item.storyboardId}`, `shot_id ${item.shotId}`);
       break;

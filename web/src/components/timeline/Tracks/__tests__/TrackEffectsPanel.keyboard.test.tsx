@@ -1,14 +1,13 @@
 /** Keyboard operation of the effects panel (F68). */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeTrack, makeTrackEffect } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { TrackEffectsPanel } from "../TrackEffectsPanel";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { TrackEffectsPanel } from "@nodetool-ai/timeline-editor/tracks";
 
 function setup() {
   const instance = createTimelineInstance();
@@ -19,11 +18,11 @@ function setup() {
     instance.doc.setState({ tracks: [{ ...track, effects: [gain, eq] }] });
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <TrackEffectsPanel trackId={track.id} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const effects = () => instance.doc.getState().tracks[0].effects ?? [];
   return { effects, gain, eq };

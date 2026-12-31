@@ -15,6 +15,7 @@
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
+    "@nodetool-ai/document-client": "*",
     "@nodetool-ai/models": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/service-module": "*",

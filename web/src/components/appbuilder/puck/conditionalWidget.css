@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-conditional-widget {
+    opacity: 0.5;
+  }
+
+  .nt-conditional-widget[data-hidden="true"] {
+    opacity: 0.35;
+  }
+
+  .nt-conditional-widget[aria-disabled="true"] {
+    pointer-events: none;
+  }
+}

@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-web-selection-action-toolbar-a72617-sx-1 {
+    position: absolute;
+    bottom: auto;
+    top: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .nt-selection-toolbar-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .nt-selection-toolbar-btn:disabled {
+    opacity: 0.4;
+  }
+
+  .nt-selection-toolbar-arrange-btn {
+    width: auto;
+    height: 32px;
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-selection-toolbar-arrange-btn:disabled {
+    opacity: 0.4;
+  }
+
+  .nt-selection-toolbar-caption {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .nt-selection-toolbar-popover {
+    margin-top: var(--nt-space-xs);
+  }
+}

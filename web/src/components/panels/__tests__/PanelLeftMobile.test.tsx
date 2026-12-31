@@ -9,18 +9,21 @@
  * destination drills in with a Back to Browse button.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import PanelLeft from "../PanelLeft";
-import mockTheme from "../../../__mocks__/themeMock";
 import { usePanelStore } from "../../../stores/PanelStore";
 
 jest.mock("../../../serverState/useAdminUsers", () => ({
   useIsAdmin: () => false
 }));
-jest.mock("@mui/material/useMediaQuery", () => () => true);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => true,
+  useMediaQuery: () => true
+}));
 
 jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn(),
@@ -139,9 +142,9 @@ jest.mock("../../projects/NewProjectDialog", () => ({
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PanelLeft />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -172,7 +175,7 @@ it("renders the unified Browse sheet with a collapsed project switcher and lists
   // No redundant "In Project A" heading; Home is marked active by highlight only (no extra status dot).
   expect(screen.queryByText("In Project A")).toBeNull();
   const homeBtn = screen.getByRole("button", { name: /^Home$/ });
-  expect(homeBtn).toHaveClass("Mui-selected");
+  expect(homeBtn).toHaveClass("nt-list-item__button--selected");
   expect(homeBtn.querySelector('[role="status"]')).toBeNull();
   expect(
     screen.getByRole("button", { name: /^Documents$/ })

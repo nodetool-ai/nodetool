@@ -1,0 +1,32 @@
+@layer nt.editors {
+  .nt-web-use-in-shot-dialog-2ef725-sx-1 {
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-use-in-shot-dialog-2ef725-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-use-in-shot-dialog-2ef725-sx-3 {
+    padding-block: var(--nt-space-xl);
+  }
+
+  .nt-web-use-in-shot-dialog-2ef725-sx-4 {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+
+  .nt-web-use-in-shot-dialog-2ef725-sx-4[data-highlight="true"] {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-web-use-in-shot-dialog-2ef725-sx-5 {
+    width: 100%;
+    height: 100%;
+  }
+}

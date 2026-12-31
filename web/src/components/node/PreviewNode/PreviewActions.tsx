@@ -1,13 +1,12 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "@mui/material/styles";
-import { Tooltip, EditorButton, FlexRow, getSpacingPx, SPACING } from "../../ui_primitives";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
+import { Tooltip, EditorButton, FlexRow } from "../../ui_primitives";
+import { AddOutlinedIcon as AddIcon, FileDownloadIcon } from "@nodetool-ai/ui/icons";
 import { CopyButton } from "../../ui_primitives";
 import { CopyAssetButton } from "../../common/CopyAssetButton";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
+import "./PreviewActions.css";
 
 type PreviewActionsProps = {
   onDownload: () => void;
@@ -47,25 +46,6 @@ const getAssetInfo = (
   return null;
 };
 
-const COPY_BUTTON_SX = {
-  width: "17px",
-  height: "17px",
-  minWidth: "unset",
-  padding: 0,
-  margin: 0,
-  marginLeft: "0 !important",
-  borderRadius: ".1em",
-  backgroundColor: (theme: Theme) => theme.vars.palette.grey[600],
-  color: (theme: Theme) => theme.vars.palette.grey[200],
-  "&:hover": {
-    color: "var(--palette-primary-main)"
-  },
-  "& svg": {
-    width: "100%",
-    height: "100%"
-  }
-} as const;
-
 const PreviewActions: React.FC<PreviewActionsProps> = memo(({
   onDownload,
   onAddToAssets,
@@ -87,12 +67,10 @@ const PreviewActions: React.FC<PreviewActionsProps> = memo(({
 
   return (
     <FlexRow
-      className="actions"
+      className="actions nt-web-preview-actions-fb5096-sx-1"
       gap={1}
       align="center"
-      sx={{
-        margin: `0 0 ${getSpacingPx(SPACING.xs)} 0`
-      }}
+     
     >
       <Tooltip title={t("i18n-next37.previewActions.download")}>
         <EditorButton
@@ -117,16 +95,14 @@ const PreviewActions: React.FC<PreviewActionsProps> = memo(({
           contentType={assetInfo.contentType}
           url={assetInfo.url}
           onCopyError={handleCopyError}
-          className="action-button copy"
-          sx={COPY_BUTTON_SX}
+          className="action-button copy nt-web-preview-actions-copy"
           aria-label={t("i18n-next37.previewActions.copyAsset")}
         />
       ) : (
         <CopyButton
           value={copyValue}
           onCopyError={handleCopyError}
-          className="action-button copy"
-          sx={COPY_BUTTON_SX}
+          className="action-button copy nt-web-preview-actions-copy"
           aria-label={t("i18n-next37.previewActions.copyOutput")}
         />
       )}

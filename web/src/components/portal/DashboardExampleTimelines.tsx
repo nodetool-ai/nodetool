@@ -1,6 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -10,48 +7,11 @@ import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { creationProjectId, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import useOnboardingStore from "../../stores/OnboardingStore";
-import {
-  AutoGrid,
-  BORDER_RADIUS,
-  EditorButton,
-  EmptyState,
-  LoadingSpinner,
-  SPACING,
-  TYPOGRAPHY,
-  VideoPlayer,
-  getSpacingPx
-} from "../ui_primitives";
+import { AutoGrid, EditorButton, EmptyState, LoadingSpinner, VideoPlayer } from "../ui_primitives";
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
-import { DashboardSectionHeader, useSectionWrap } from "./dashboardChrome";
+import { DashboardSectionHeader, SECTION_WRAP_CLASS } from "./dashboardChrome";
 import ExampleNeedsPill from "./ExampleNeedsPill";
-
-const styles = (theme: Theme) => css({
-  paddingTop: getSpacingPx(SPACING.xxl),
-  paddingBottom: getSpacingPx(SPACING.xxxl),
-  ".timeline-lede": {
-    margin: `0 0 ${getSpacingPx(SPACING.sm)}`,
-    ...TYPOGRAPHY.sans.caption,
-    color: theme.vars.palette.text.secondary
-  },
-  ".timeline-card": {
-    minWidth: 0,
-    overflow: "hidden",
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.md,
-    background: theme.vars.palette.c_node_bg
-  },
-  ".timeline-preview": { aspectRatio: "16 / 9", background: theme.vars.palette.common.black },
-  ".timeline-body": {
-    display: "flex",
-    flexDirection: "column",
-    gap: getSpacingPx(SPACING.xs),
-    padding: getSpacingPx(SPACING.md)
-  },
-  ".timeline-name": TYPOGRAPHY.sans.label,
-  ".timeline-description": { ...TYPOGRAPHY.sans.caption, color: theme.vars.palette.text.secondary },
-  ".timeline-meta": { ...TYPOGRAPHY.sans.caption, color: theme.vars.palette.text.disabled },
-  ".timeline-state": { display: "flex", justifyContent: "center", padding: `${getSpacingPx(SPACING.xl)} 0` }
-});
+import "./DashboardExampleTimelines.css";
 
 interface TimelineCardProps {
   timeline: ExampleTimelineSummary;
@@ -77,7 +37,7 @@ const TimelineCard = memo(function TimelineCard({ timeline, installing, onInstal
           density="compact"
           loading={installing}
           onClick={() => onInstall(timeline)}
-          sx={{ alignSelf: "flex-start" }}
+          className="nt-web-dashboard-example-timelines-b964d9-sx-1"
         >
           {installing ? t("pass3_17.timelines.adding") : t("pass3_17.timelines.install")}
         </EditorButton>
@@ -88,8 +48,6 @@ const TimelineCard = memo(function TimelineCard({ timeline, installing, onInstal
 
 const DashboardExampleTimelines = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const sectionWrap = useSectionWrap();
   const navigate = useNavigate();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
   const addNotification = useNotificationStore((state) => state.addNotification);
@@ -112,8 +70,8 @@ const DashboardExampleTimelines = () => {
 
   const timelines = data ?? [];
   return (
-    <section css={styles(theme)} aria-label={t("pass3_17.timelines.ariaLabel")}>
-      <div css={sectionWrap}>
+    <section className="nt-web-dashboard-example-timelines-b964d9-styles" aria-label={t("pass3_17.timelines.ariaLabel")}>
+      <div className={SECTION_WRAP_CLASS}>
         <DashboardSectionHeader title={t("pass3_17.timelines.sectionTitle")} count={t("pass3_17.timelines.count", { count: timelines.length })} />
         <p className="timeline-lede">{t("pass3_17.timelines.lede")}</p>
         {isLoading ? (

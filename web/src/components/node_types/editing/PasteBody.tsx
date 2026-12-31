@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * PasteBody — bespoke body for `nodetool.image.Paste`.
  *
@@ -10,11 +9,8 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING, MediaLabel, FlexRow, BORDER_RADIUS } from "../../ui_primitives";
+import { SPACING, MediaLabel, FlexRow } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -30,62 +26,7 @@ import {
 } from "../../../hooks/nodes/useNodeIO";
 import { asImageRef } from "../../../utils/imageRef";
 import { PASTE_NODE_TYPE } from "../../../constants/nodeTypes";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.paste-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      },
-      ".overlay-rect": {
-        position: "absolute",
-        boxSizing: "border-box",
-        border: `1px dashed ${theme.vars.palette.primary.main}`,
-        background: `color-mix(in srgb, ${theme.vars.palette.primary.main} 12%, transparent)`,
-        pointerEvents: "none"
-      }
-    },
-    ".controls-row": {
-      flex: "0 0 auto",
-      display: "flex",
-      alignItems: "flex-end",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".coord-field": {
-      flex: "1 1 50%",
-      minWidth: 0
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
+import "./PasteBody.css";
 
 interface PasteBodyProps {
   id: string;
@@ -107,9 +48,6 @@ const PasteBodyInner: React.FC<PasteBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const properties = nodeMetadata.properties ?? [];
   // Both image inputs share the left-edge handle column; preserve metadata
   // order so the visual stacking matches the property order.
@@ -185,7 +123,7 @@ const PasteBodyInner: React.FC<PasteBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="paste-body" data-bespoke-body="Paste">
+    <div className="paste-body nt-web-paste-body-baa03f-styles" data-bespoke-body="Paste">
       <HandleColumn id={id} properties={imageHandles} />
       <div className="preview-area">
         <ImagePreview

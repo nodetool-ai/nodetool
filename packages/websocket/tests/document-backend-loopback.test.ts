@@ -40,10 +40,11 @@ import {
   deriveDeterministicDocumentId,
   isRecord
 } from "@nodetool-ai/protocol";
+import { emptyJsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 import {
   runDocumentBackendConformanceSuite,
   type DocumentBackendConformanceFixture
-} from "../../document-services/tests/document-backend-conformance.js";
+} from "@nodetool-ai/document-client/testing";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const DAEMON =
@@ -228,11 +229,23 @@ async function createDaemonDocumentConformanceFixture(): Promise<DocumentBackend
     }
 
     const backend = new DaemonDocumentBackend(docClient);
+    const seedClient = adminClient;
 
     return {
       backend,
       userId: LOCAL_USER_ID,
       projectId,
+
+      async seedJsScript() {
+        const id = makeWorkflowId(workflowSeq++);
+        const now = new Date().toISOString();
+        await seedClient.sqlExec(
+          `INSERT INTO js_scripts (id, user_id, project_id, name, document, revision, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+          [id, LOCAL_USER_ID, projectId, "Loopback script", JSON.stringify(emptyJsScriptDocument()), now, now]
+        );
+        return { id };
+      },
 
       async seedWorkflow(args = {}) {
         const id = args.id ?? makeWorkflowId(workflowSeq++);
@@ -595,7 +608,8 @@ const phase3Probe = await probeDaemonPhase3Support();
 if (probe.supported) {
   runDocumentBackendConformanceSuite(
     "DaemonDocumentBackend (loopback)",
-    createDaemonDocumentConformanceFixture
+    createDaemonDocumentConformanceFixture,
+    { describe, it, expect }
   );
 } else {
   describe(`DocumentBackend conformance: DaemonDocumentBackend (loopback) [skipped: ${probe.reason ?? "unavailable"}]`, () => {

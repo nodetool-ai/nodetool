@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-web-model-picker-preview-283b10-sx-1 {
+    padding: var(--nt-space-xl);
+    min-height: 100vh;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-model-picker-preview-283b10-sx-2 {
+    padding: var(--nt-space-md);
+    width: 280px;
+  }
+}

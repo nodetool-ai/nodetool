@@ -1,0 +1,66 @@
+@layer nt.editors {
+  .keyframe-strip {
+    width: 100%;
+    padding: var(--nt-space-xs) var(--nt-space-md);
+  }
+
+  .keyframe-strip .keyframe-track {
+    position: relative;
+    width: 100%;
+    height: var(--nt-control-height-xl);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-action-hover);
+    touch-action: none;
+  }
+
+  /* Markers are centred on their time, so the rail they move along is inset by half a thumbnail. */
+  .keyframe-strip .keyframe-rail {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--nt-control-height-md) / 2);
+    right: calc(var(--nt-control-height-md) / 2);
+  }
+
+  .keyframe-strip .keyframe-marker {
+    position: absolute;
+    top: 50%;
+    width: var(--nt-control-height-md);
+    height: var(--nt-control-height-md);
+    transform: translate(-50%, -50%);
+    border-radius: var(--nt-radius-xs);
+    overflow: hidden;
+    cursor: grab;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    z-index: var(--nt-z-raised);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .keyframe-strip .keyframe-marker:hover,
+  .keyframe-strip .keyframe-marker.dragging {
+    border-color: var(--nt-color-primary);
+  }
+
+  .keyframe-strip .keyframe-marker.dragging {
+    cursor: grabbing;
+  }
+
+  .keyframe-strip .keyframe-marker img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+
+  .keyframe-strip .keyframe-marker-empty {
+    width: 100%;
+    height: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .keyframe-strip .keyframe-marker {
+      transition: none;
+    }
+  }
+}

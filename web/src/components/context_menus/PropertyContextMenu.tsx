@@ -2,22 +2,11 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 //mui
 
-import {
-  Caption,
-  Divider,
-  ContextMenu,
-  ListSubheader,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { Caption, Divider, ContextMenu } from "../ui_primitives";
 import { shallow } from "zustand/shallow";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import ContextMenuItem from "./ContextMenuItem";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import SettingsBackupRestoreIcon from "@mui/icons-material/SettingsBackupRestore";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import CategoryIcon from "@mui/icons-material/Category";
+import { DeleteOutlineIcon as DeleteIcon, SettingsBackupRestoreIcon, ContentCopyIcon, ArrowForwardIcon, CategoryIcon } from "@nodetool-ai/ui/icons";
 import { useNodes, useNodeStoreRef } from "../../contexts/NodeContext";
 import useMetadataStore from "../../stores/MetadataStore";
 import { Property, TypeMetadata } from "../../stores/ApiTypes";
@@ -39,6 +28,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { useExposedInputToggle } from "../../hooks/nodes/useExposedInputToggle";
 import { isObjectLike } from "../../utils/typePredicates";
 import { runAsOneUndoEntry } from "../../utils/runAsOneUndoEntry";
+import "./PropertyContextMenu.css";
 
 /** Payload from inspector multi-edit: reset/copy/remove apply to every id. */
 function resolvePropertyMenuTargetNodeIds(
@@ -323,17 +313,13 @@ const PropertyContextMenuComponent: React.FC = () => {
       onContextMenu={(event) => event.preventDefault()}
       position={menuPosition}
     >
-      <ListSubheader>{t("screen_editor.property")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("screen_editor.property")}</li>
 
       {description && description.length > 0 && (
         <Caption
           component="div"
           color="secondary"
-          sx={{
-            whiteSpace: "normal",
-            maxWidth: "300px",
-            padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`
-          }}
+          className="nt-web-property-context-menu-29181b-sx-1"
         >
           {description}
         </Caption>
@@ -391,7 +377,7 @@ const PropertyContextMenuComponent: React.FC = () => {
       )}
 
       {isDynamicProperty && <Divider />}
-      {slotTypeOptions !== null && <ListSubheader>{t("screen_editor.slotType")}</ListSubheader>}
+      {slotTypeOptions !== null && <li className="nt-menu-group-header" role="presentation">{t("screen_editor.slotType")}</li>}
       {slotTypeOptions?.map((option) => (
         <ContextMenuItem
           key={slotTypeKey(option)}

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * GeneratorBody — bespoke body for image generator nodes that produce images
  * but take NO image input (gradient fills, checkerboard, noise, etc.).
@@ -16,11 +15,8 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING, FlexRow, BORDER_RADIUS } from "../../ui_primitives";
+import { FlexRow } from "../../ui_primitives";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
@@ -32,11 +28,11 @@ import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
   AdjustmentSlider,
-  adjustmentSliderStyles,
   clamp,
   type SliderSpec
 } from "./AdjustmentSlider";
 import ColorPicker from "../../inputs/ColorPicker";
+import "./editingBodies.css";
 
 // Min/max for properties whose metadata omits them (e.g. GaussianNoise's
 // mean / stddev).
@@ -69,55 +65,6 @@ interface ColorSpec {
   default: string;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&.generator-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".color-row": {
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)}`,
-      flex: "0 0 auto"
-    },
-    // `.controls` (not a custom name) so the shared adjustmentSliderStyles'
-    // MUI overrides (`.controls .MuiSlider-*`) actually apply.
-    ".controls": {
-      flex: "0 0 auto",
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) minmax(48px, 1.4fr) auto",
-      alignItems: "center",
-      columnGap: theme.spacing(SPACING.sm),
-      rowGap: theme.spacing(SPACING.xs),
-      padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.xs)}`
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
-
 export { GENERATOR_NODE_TYPES } from "./bespokeNodeTypes";
 
 interface GeneratorBodyProps {
@@ -140,11 +87,6 @@ const GeneratorBodyInner: React.FC<GeneratorBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(
-    () => [styles(theme), adjustmentSliderStyles(theme)],
-    [theme]
-  );
 
   const properties = nodeMetadata.properties ?? [];
   const props = data.properties ?? {};
@@ -222,7 +164,7 @@ const GeneratorBodyInner: React.FC<GeneratorBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="generator-body" data-bespoke-body="Generator">
+    <div className="nt-editing-body generator-body" data-bespoke-body="Generator">
       <div className="preview-area">
         <ImagePreview value={previewValue} message={t("i18n-next80.generator.runToPreview")} icon={null} />
       </div>

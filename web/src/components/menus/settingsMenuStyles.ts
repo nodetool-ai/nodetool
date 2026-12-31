@@ -1,6 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import type { CSSObject } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
 import {
   BORDER_RADIUS,
   MOTION,
@@ -9,6 +6,33 @@ import {
   getSpacingPx,
   EYEBROW
 } from "../ui_primitives";
+
+type StyleObject = Record<string, unknown>;
+
+interface SettingsThemeLike {
+  vars: {
+    palette: {
+      divider: string;
+      text: { primary: string; secondary: string };
+      primary: { main: string; light: string; contrastText: string };
+      background: { default: string; paper: string };
+      grey: { 900: string };
+      action: {
+        hover: string;
+        selected: string;
+        disabled: string;
+        disabledBackground: string;
+      };
+      warning: { main: string; mainChannel: string };
+    };
+  };
+  fontSizeBig: string | number;
+  fontSizeNormal: string | number;
+  fontSizeSmall: string | number;
+  fontFamily2: string;
+  getColorSchemeSelector: (scheme: "dark" | "light") => string;
+  breakpoints: { down: (key: "sm") => string };
+}
 
 /**
  * Section rhythm constants — defined once so every settings panel uses the
@@ -36,7 +60,7 @@ const FIELD_MAX_WIDTH = "34em";
  *  settings panel that may render outside the SettingsMenu root (e.g.
  *  RemoteSettingsMenu, MCPSettingsMenu).
 /* ------------------------------------------------------------------ */
-export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
+export const getSharedSettingsStyles = (theme: SettingsThemeLike): StyleObject => ({
   display: "flex",
   flexDirection: "column",
 
@@ -106,15 +130,8 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
     display: "flex",
     flexDirection: "column",
     gap: getSpacingPx(SPACING.lg),
-    // Cap every MUI input on form tabs to one readable measure without overflow.
-    ".MuiInputBase-root": {
-      maxWidth: FIELD_MAX_WIDTH
-    },
-    ".MuiTextField-root": {
-      width: "100%",
-      maxWidth: FIELD_MAX_WIDTH
-    },
-    ".MuiFormControl-root": {
+    // Cap form fields on form tabs to one readable measure without overflow.
+    ".nt-text-input, .nt-select-field": {
       width: "100%",
       maxWidth: FIELD_MAX_WIDTH
     },
@@ -180,7 +197,7 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
  *  single full-width scrollport, destination headers, and mobile picker.
  *  Only rendered at the SettingsMenu root.
 /* ------------------------------------------------------------------ */
-export const settingsStyles = (theme: Theme): CSSObject => ({
+export const settingsStyles = (theme: SettingsThemeLike): StyleObject => ({
   display: "flex",
   flexDirection: "column",
   flex: 1,
@@ -230,10 +247,10 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
         flexShrink: 0
       }
     },
-    ".MuiFormControl-root": {
+    ".nt-select-field": {
       width: "100%"
     },
-    ".MuiInputBase-root": {
+    ".nt-select-trigger": {
       minHeight: "44px"
     }
   },
@@ -481,7 +498,7 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
     marginTop: SECTION_GAP_PX,
     paddingTop: getSpacingPx(SPACING.xl),
     borderTop: `1px solid ${theme.vars.palette.divider}`,
-    ".MuiCollapse-wrapperInner > .settings-section:first-of-type > .settings-heading:first-child, .MuiCollapse-wrapperInner > :first-child > .settings-heading:first-of-type": {
+    ".nt-collapse__content > .settings-section:first-of-type > .settings-heading:first-child, .nt-collapse__content > :first-child > .settings-heading:first-of-type": {
       borderTop: "none",
       paddingTop: HEADING_TO_CONTROLS_PX
     }
@@ -513,10 +530,6 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
     display: "flex",
     alignItems: "center",
     gap: getSpacingPx(SPACING.md)
-  },
-
-  ".MuiSwitch-root": {
-    margin: 0
   },
 
   ".secrets": {

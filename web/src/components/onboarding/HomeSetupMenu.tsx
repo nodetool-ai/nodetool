@@ -22,10 +22,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import KeyOutlinedIcon from "@mui/icons-material/KeyOutlined";
-import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import { ExpandMoreIcon, KeyOutlinedIcon, TerminalOutlinedIcon, TuneOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useProviders } from "../../hooks/useProviders";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
@@ -39,24 +36,7 @@ import LocalAgentsDialog from "./LocalAgentsDialog";
 import { useLocalAgents } from "./useLocalAgents";
 import { isElectron, isLocalhost } from "../../lib/env";
 import { isCloudProfile } from "../../lib/runtimeConfig";
-
-const MENU_WIDTH = 320;
-const MENU_MAX_WIDTH = 340;
-const PHONE_WIDTH = "calc(100vw - 32px)";
-const MENU_PAPER_SX = {
-  width: { xs: PHONE_WIDTH, sm: MENU_WIDTH },
-  maxWidth: { xs: PHONE_WIDTH, sm: MENU_MAX_WIDTH }
-} as const;
-
-const SETUP_BUTTON_SX = {
-  bgcolor: "background.paper",
-  borderColor: "divider",
-  color: "text.primary",
-  "&:hover": {
-    bgcolor: "action.hover",
-    borderColor: "text.disabled"
-  }
-} as const;
+import "./HomeSetupMenu.css";
 
 /** In-process / empty stubs present even on a brand-new install with no keys. */
 const BUILTIN_STUB_PROVIDERS: ReadonlySet<string> = new Set([
@@ -104,7 +84,7 @@ const HomeSetupMenu: React.FC = () => {
       return;
     }
     const first = listRef.current?.querySelector<HTMLElement>(
-      '[role="menuitem"]:not(.Mui-disabled)'
+      '[role="menuitem"]:not([aria-disabled="true"]):not([data-disabled])'
     );
     first?.focus();
   }, [menuOpen]);
@@ -157,7 +137,7 @@ const HomeSetupMenu: React.FC = () => {
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             onClick={handleOpenMenu}
-            sx={SETUP_BUTTON_SX}
+            className="nt-home-setup-menu-trigger"
           >
             {t("i18n-next115.providerOnboarding.setUp")}
           </EditorButton>
@@ -169,7 +149,7 @@ const HomeSetupMenu: React.FC = () => {
             anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
             transformOrigin={{ vertical: "top", horizontal: "right" }}
             maxHeight="70vh"
-            paperSx={MENU_PAPER_SX}
+            paperClassName="nt-home-setup-menu-paper"
             slotProps={{
               list: {
                 ref: listRef

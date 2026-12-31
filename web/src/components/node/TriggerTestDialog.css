@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-trigger-test-dialog-content {
+    padding-top: var(--nt-space-sm);
+  }
+
+  .nt-web-trigger-test-dialog-mono textarea {
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-web-trigger-test-dialog-method {
+    min-width: 112px;
+    flex-shrink: 0;
+  }
+
+  .nt-web-trigger-test-dialog-grow {
+    flex: 1;
+    min-width: 0;
+  }
+}

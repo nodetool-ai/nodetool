@@ -1,39 +1,17 @@
-/**
- * Unified `DocumentBackend` contract and dependency-injection interfaces
- * (`@nodetool-ai/document-services/backend`, D2 §1, D5 §1).
- *
- * Kept 100% free of `@nodetool-ai/document-cores*`, `@nodetool-ai/image-editor`,
- * `@nodetool-ai/game-runtime`, `@nodetool-ai/app-runtime`, and `@nodetool-ai/model3d`
- * so `documents.bin` and the lean server closure remain clean.
- */
 import type {
-  ApplyDocumentBatchRequest,
-  ApplyDocumentOpRequest,
+  DocumentBackend as LiveDocumentBackend,
+  DocumentErrorDetails,
   CommitDocumentPatchRequest,
-  DocumentChangeEvent,
-  DocumentCheckpointOutcome,
-  DocumentCheckpointRequest,
   DocumentConflictCode,
   DocumentDelta,
-  DocumentDeltasSinceResult,
-  DocumentFeedCursor,
-  DocumentHistorySummary,
-  DocumentMutationOutcome,
   DocumentOperation,
   DocumentRevisionDeltaEntry,
-  DocumentSnapshotResult,
-  DocumentTransitionType,
-  DocumentUiHintEvent,
-  DocumentUiHintRequest,
   DocumentUndoPayloadFormat,
-  DocumentUndoRequest,
   LiveDocumentKind,
-  NodeTypeContract,
-  RefDocumentKind
-} from "@nodetool-ai/protocol";
-import type { ProjectScope } from "../reads/scope.js";
+  NodeTypeContract
+} from "@nodetool-ai/document-client";
+import type { RefDocumentKind } from "@nodetool-ai/protocol";
 import type { SaveDocumentRequest, SaveDocumentResult } from "../save.js";
-import type { DocumentErrorDetails } from "./errors.js";
 
 export type {
   ApplyDocumentBatchRequest,
@@ -58,32 +36,10 @@ export type {
   DocumentUndoRequest,
   LiveDocumentKind,
   NodeTypeContract
-};
+} from "@nodetool-ai/document-client";
 
-// ── Unified DocumentBackend interface (D2 §1) ───────────────────────────────
-
-export interface DocumentBackend {
-  readonly backendKind?: "daemon" | "workspace";
-  getSnapshot<TDoc = unknown>(req: {
-    userId: string;
-    kind: LiveDocumentKind;
-    id: string;
-    scope?: ProjectScope;
-  }): Promise<DocumentSnapshotResult<TDoc>>;
-  getDeltasSince(req: {
-    userId: string;
-    kind: LiveDocumentKind;
-    id: string;
-    fromRevision: number;
-    scope?: ProjectScope;
-  }): Promise<DocumentDeltasSinceResult>;
-  applyOp(req: ApplyDocumentOpRequest): Promise<DocumentMutationOutcome>;
-  applyBatch(req: ApplyDocumentBatchRequest): Promise<DocumentMutationOutcome>;
-  commitPatch(req: CommitDocumentPatchRequest): Promise<DocumentMutationOutcome>;
-  undo(req: DocumentUndoRequest): Promise<DocumentMutationOutcome>;
-  redo(req: DocumentUndoRequest): Promise<DocumentMutationOutcome>;
-  checkpoint(req: DocumentCheckpointRequest): Promise<DocumentCheckpointOutcome>;
-  emitUiHint(req: DocumentUiHintRequest): Promise<void>;
+/** Full server backends also support legacy saves with persistence hooks and model rows. */
+export interface DocumentBackend extends LiveDocumentBackend {
   saveLegacy<K extends RefDocumentKind = RefDocumentKind>(
     req: SaveDocumentRequest<K>
   ): Promise<SaveDocumentResult<K>>;

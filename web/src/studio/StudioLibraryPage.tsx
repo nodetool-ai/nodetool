@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio Library (`/studio/library`): a unified, searchable, filterable gallery
  * of the user's Studio videos, images, storyboard/script plans, and uploads.
@@ -8,37 +7,15 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
-import AttachFileRoundedIcon from "@mui/icons-material/AttachFileRounded";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import MovieRoundedIcon from "@mui/icons-material/MovieRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import RecordVoiceOverRoundedIcon from "@mui/icons-material/RecordVoiceOverRounded";
-import TheatersRoundedIcon from "@mui/icons-material/TheatersRounded";
+import { AttachFileRoundedIcon, DownloadRoundedIcon, MovieRoundedIcon, PlayArrowRoundedIcon, RecordVoiceOverRoundedIcon, TheatersRoundedIcon } from "@nodetool-ai/ui/icons";
 import { isSystemEntityMetadata, type ImageRef } from "@nodetool-ai/protocol";
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Box,
-  Chip,
-  Dialog,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  MOTION,
-  ResponsiveImage,
-  SearchInput,
-  SPACING,
-  Text,
-  VideoPlayer
-} from "../components/ui_primitives";
+import { AlertBanner, Box, Chip, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ResponsiveImage, SearchInput, SPACING, Text, VideoPlayer } from "../components/ui_primitives";
 import { trpcClient } from "../trpc/client";
 import { resolveMediaUri } from "../utils/resolveMediaUri";
 import StudioShell from "./StudioShell";
 import { useStudioProjects } from "./useStudioProjects";
 import type { StudioDocument } from "./groupLinkedProjects";
+import "./StudioLibraryPage.css";
 
 type LibraryFilter = "all" | "video" | "image" | "plan" | "upload";
 
@@ -90,7 +67,6 @@ function triggerDownload(url: string, filename: string): void {
 
 const StudioLibraryPage = () => {
   const { i18n } = useTranslation();
-  const theme = useTheme();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [search, setSearch] = useState("");
@@ -320,23 +296,17 @@ const StudioLibraryPage = () => {
   return (
     <StudioShell showBack={false}>
       <FlexColumn
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          px: SPACING.lg,
-          py: SPACING.xl
-        }}
+        className="nt-web-studio-library-page-0997d8-sx-1"
       >
         <FlexColumn
           gap={SPACING.lg}
-          sx={{ width: "100%", maxWidth: 960, mx: "auto" }}
+          className="nt-web-studio-library-page-0997d8-sx-2"
         >
           <FlexRow align="center" justify="space-between" gap={SPACING.md} wrap>
             <Text size="big" weight={600}>
               Library
             </Text>
-            <Box sx={{ width: { xs: "100%", sm: 240 } }}>
+            <Box className="nt-studio-library-search">
               <SearchInput
                 size="small"
                 value={search}
@@ -389,11 +359,7 @@ const StudioLibraryPage = () => {
           ) : shown.length > 0 ? (
             <>
               <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
-                  gap: SPACING.md
-                }}
+                className="nt-web-studio-library-page-0997d8-sx-3"
               >
                 {shown.map((tile) => (
                   <Box
@@ -402,64 +368,17 @@ const StudioLibraryPage = () => {
                     type="button"
                     data-testid="studio-library-tile"
                     onClick={tile.onOpen}
-                    sx={{
-                      textAlign: "left",
-                      p: 0,
-                      backgroundColor: theme.vars.palette.background.paper,
-                      border: `1px solid ${theme.vars.palette.divider}`,
-                      borderRadius: BORDER_RADIUS.lg,
-                      overflow: "hidden",
-                      display: "flex",
-                      flexDirection: "column",
-                      cursor: "pointer",
-                      color: "inherit",
-                      transition: `border-color ${MOTION.normal}`,
-                      "&:hover": {
-                        borderColor: theme.vars.palette.primary.main,
-                        "& .studio-tile-media": {
-                          transform: "scale(1.03)"
-                        }
-                      },
-                      "&:focus-visible": {
-                        outline: `2px solid ${theme.vars.palette.primary.main}`,
-                        outlineOffset: 2
-                      }
-                    }}
+                    className="nt-web-studio-library-page-0997d8-sx-4"
                   >
-                    <Box
-                      sx={{
-                        position: "relative",
-                        width: "100%",
-                        aspectRatio: "4 / 3",
-                        backgroundColor: theme.vars.palette.action.hover,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        overflow: "hidden"
-                      }}
-                    >
+                    <Box className="nt-web-studio-library-page-0997d8-sx-5">
                       {tile.assetLocator ? (
                         <ResponsiveImage
-                          className="studio-tile-media"
+                          className="studio-tile-media nt-web-studio-library-page-0997d8-sx-6"
                           locator={tile.assetLocator}
                           alt={tile.title}
-                          sx={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                            transition: `transform ${MOTION.normal}`
-                          }}
                         />
                       ) : (
-                        <Box
-                          sx={{
-                            color: theme.vars.palette.text.secondary,
-                            opacity: 0.65,
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center"
-                          }}
-                        >
+                        <Box className="nt-web-studio-library-page-0997d8-sx-7">
                           {tile.isVideoAsset ? (
                             <PlayArrowRoundedIcon fontSize="large" />
                           ) : tile.placeholderIcon === "timeline" ? (
@@ -474,21 +393,7 @@ const StudioLibraryPage = () => {
 
                       <Box
                         component="span"
-                        sx={{
-                          position: "absolute",
-                          left: 8,
-                          top: 8,
-                          height: 20,
-                          px: 1,
-                          borderRadius: BORDER_RADIUS.pill,
-                          backgroundColor:
-                            theme.vars.palette.c_scrim ??
-                            theme.vars.palette.common.black,
-                          color: theme.vars.palette.common.white,
-                          fontSize: theme.typography.caption.fontSize,
-                          display: "inline-flex",
-                          alignItems: "center"
-                        }}
+                        className="nt-web-studio-library-page-0997d8-sx-8"
                       >
                         {tile.tag}
                       </Box>
@@ -496,7 +401,7 @@ const StudioLibraryPage = () => {
 
                     <FlexColumn
                       gap={0.25}
-                      sx={{ px: SPACING.md, py: SPACING.sm, minWidth: 0 }}
+                      className="nt-web-studio-library-page-0997d8-sx-9"
                     >
                       <Text size="small" weight={500} truncate>
                         {tile.title}
@@ -517,10 +422,7 @@ const StudioLibraryPage = () => {
                     color="inherit"
                     loading={loadingMore}
                     onClick={handleLoadMore}
-                    sx={{
-                      borderColor: theme.vars.palette.divider,
-                      color: theme.vars.palette.text.primary
-                    }}
+                    className="nt-studio-library-outlined-btn"
                   >
                     Load more images
                   </EditorButton>
@@ -570,10 +472,7 @@ const StudioLibraryPage = () => {
                 color="inherit"
                 startIcon={<DownloadRoundedIcon />}
                 onClick={() => void handleDownloadPreview()}
-                sx={{
-                  borderColor: theme.vars.palette.divider,
-                  color: theme.vars.palette.text.primary
-                }}
+                className="nt-studio-library-outlined-btn"
               >
                 Download
               </EditorButton>
@@ -597,10 +496,7 @@ const StudioLibraryPage = () => {
                         }
                       });
                     }}
-                    sx={{
-                      borderColor: theme.vars.palette.divider,
-                      color: theme.vars.palette.text.primary
-                    }}
+                    className="nt-studio-library-outlined-btn"
                   >
                     Use in Make
                   </EditorButton>
@@ -633,17 +529,10 @@ const StudioLibraryPage = () => {
       >
         {preview && (
           <Box
-            sx={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              maxHeight: "70vh",
-              overflow: "hidden",
-              borderRadius: BORDER_RADIUS.md
-            }}
+            className="nt-web-studio-library-page-0997d8-sx-10"
           >
             {preview.kind === "video" ? (
-              <Box sx={{ width: "100%", maxHeight: "70vh" }}>
+              <Box className="nt-web-studio-library-page-0997d8-sx-11">
                 <VideoPlayer
                   locator={`asset://${preview.assetId}`}
                   prominentPlay
@@ -654,12 +543,7 @@ const StudioLibraryPage = () => {
               <ResponsiveImage
                 locator={`asset://${preview.assetId}`}
                 alt={preview.title}
-                sx={{
-                  maxWidth: "100%",
-                  maxHeight: "70vh",
-                  objectFit: "contain",
-                  borderRadius: BORDER_RADIUS.md
-                }}
+                className="nt-web-studio-library-page-0997d8-sx-12"
               />
             )}
           </Box>

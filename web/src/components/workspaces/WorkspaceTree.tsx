@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import isEqual from "../../utils/isEqual";
@@ -7,12 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileInfo } from "../../stores/ApiTypes";
 import { isWithinDirectory } from "@nodetool-ai/protocol";
 import { trpcClient } from "../../trpc/client";
-import { Box, EditorButton, Skeleton, BORDER_RADIUS, MOTION, SPACING, getSpacingPx, PanelHeader, EmptyState, ContextMenu, MenuItemPrimitive, FlexRow, ToolbarIconButton } from "../ui_primitives";
+import { Box, EditorButton, Skeleton, SPACING, PanelHeader, EmptyState, ContextMenu, MenuItemPrimitive, FlexRow, ToolbarIconButton } from "../ui_primitives";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import FolderOpenIcon from "@mui/icons-material/FolderOpen";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { FolderOpenIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { RefreshButton } from "../ui_primitives";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { usePanelStore } from "../../stores/PanelStore";
@@ -57,6 +52,7 @@ import {
   moveEntry,
   renameEntry
 } from "./workspaceTreeActions";
+import "./WorkspaceTree.css";
 
 /** Props forwarded onto a rendered tree row. */
 interface TreeViewItemSlotProps {
@@ -73,113 +69,8 @@ interface TreeViewItem {
   style?: Record<string, string>;
 }
 
-const workspaceTreeStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    height: "100%",
-    padding: getSpacingPx(SPACING.lg),
-    overflow: "hidden",
-    gap: getSpacingPx(SPACING.lg),
-
-    ".file-tree-container": {
-      flex: 1,
-      overflowY: "auto",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.md,
-      padding: getSpacingPx(SPACING.md),
-      backgroundColor: theme.vars.palette.background.default,
-      transition: MOTION.border
-    },
-
-    ".file-tree-container.drop-active": {
-      borderColor: theme.vars.palette.primary.main
-    },
-
-    ".tree-actions": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.md)
-    },
-
-    ".open-folder-button": {
-      textTransform: "none",
-      fontSize: "var(--fontSizeSmall)",
-      borderColor: theme.vars.palette.grey[600],
-      color: theme.vars.palette.text.secondary,
-      "&:hover": {
-        borderColor: theme.vars.palette.primary.main,
-        color: theme.vars.palette.primary.main
-      }
-    },
-
-    ".skeleton-tree": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.xs)} 0`
-    }
-  });
-
 /** Row height of the Files list, in px. Fixed, so the list can virtualize. */
 const ROW_HEIGHT = 28;
-
-const treeListStyles = (theme: Theme) =>
-  css({
-    position: "relative",
-    width: "100%",
-    "--tree-indent": getSpacingPx(SPACING.lg),
-    outline: "none",
-
-    ".tree-row": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      paddingRight: getSpacingPx(SPACING.sm),
-      borderRadius: BORDER_RADIUS.xs,
-      cursor: "pointer",
-      userSelect: "none",
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.primary,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    },
-    ".tree-row.selected": {
-      backgroundColor: theme.vars.palette.action.selected,
-      color: theme.vars.palette.primary.light
-    },
-    ".tree-row.placeholder": {
-      color: theme.vars.palette.text.disabled,
-      fontStyle: "italic",
-      cursor: "default"
-    },
-    ".tree-label": {
-      fontSize: "inherit",
-      color: "inherit",
-      minWidth: 0
-    },
-    ".tree-chevron": {
-      display: "inline-flex",
-      width: "var(--fontSizeNormal)",
-      flexShrink: 0
-    },
-    ".row-icon": {
-      fontSize: "var(--fontSizeNormal)",
-      color: theme.vars.palette.text.secondary,
-      flexShrink: 0,
-      transition: MOTION.transform
-    },
-    ".row-icon.expanded": {
-      transform: "rotate(90deg)"
-    },
-    ".folder-icon": {
-      color: theme.vars.palette.info.light
-    }
-  });
 
 /** One visible row of the flattened tree. */
 interface VisibleRow {
@@ -349,7 +240,6 @@ interface WorkspaceTreeProps {
 
 const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   // Opens the socket, so the folder is watched and the tree hears of renames.
   useOpenProjectConnection();
   const [files, setFiles] = useState<TreeViewItem[]>([]);
@@ -988,7 +878,7 @@ const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
       : null;
 
   return (
-    <Box css={workspaceTreeStyles(theme)}>
+    <Box className="nt-web-workspace-tree-4a2196-workspace-tree-styles">
       <PanelHeader
         title={t("projectFolder.tree.projectFiles", { defaultValue: "Project files" })}
         actions={
@@ -1038,10 +928,10 @@ const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
         {isLoadingWorkspaces || isLoadingFiles ? (
           <div className="skeleton-tree">
             <Skeleton variant="text" width="60%" height={24} />
-            <Skeleton variant="text" width="45%" height={24} sx={{ ml: 2 }} />
-            <Skeleton variant="text" width="70%" height={24} sx={{ ml: 2 }} />
+            <Skeleton variant="text" width="45%" height={24} className="nt-web-workspace-tree-4a2196-sx-1" />
+            <Skeleton variant="text" width="70%" height={24} className="nt-web-workspace-tree-4a2196-sx-1" />
             <Skeleton variant="text" width="50%" height={24} />
-            <Skeleton variant="text" width="55%" height={24} sx={{ ml: 2 }} />
+            <Skeleton variant="text" width="55%" height={24} className="nt-web-workspace-tree-4a2196-sx-1" />
             <Skeleton variant="text" width="40%" height={24} />
           </div>
         ) : !workspaceId ? (
@@ -1059,7 +949,7 @@ const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
             aria-activedescendant={
               selectedFilePath ? `workspace-tree-${selectedFilePath}` : undefined
             }
-            css={treeListStyles(theme)}
+            className="nt-web-workspace-tree-4a2196-tree-list-styles"
             style={{ height: virtualizer.getTotalSize() }}
             onClick={handleListClick}
             onDoubleClick={handleTreeDoubleClick}

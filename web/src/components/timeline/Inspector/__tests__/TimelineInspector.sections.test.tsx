@@ -4,21 +4,22 @@
  * an effect without folding the section, and the hover-revealed reset action.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeTrack, makeClip } from "@nodetool-ai/timeline";
 import type { ClipColorEffect } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { SPACING } from "../../../ui_primitives";
-import { TimelineInspector } from "../TimelineInspector";
-import { TimelineColorPanel, TimelineEffectControlsPanel, TimelineMotionPanel } from "../TimelineClipPanels";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import {
+  INSPECTOR_SECTION_CONTENT_CLASS
+} from "@nodetool-ai/timeline-editor/inspector";
+import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
+import { TimelineColorPanel, TimelineEffectControlsPanel, TimelineMotionPanel } from "../../../../editor_host/timeline/components/Inspector/TimelineClipPanels";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 const COLOR_EFFECT_ID = "inspector:color";
 
@@ -89,7 +90,7 @@ function seedAnimatedClip() {
 // endpoint (T17); the mocked tRPC client answers with an empty list.
 const renderInspector = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider
         client={
           new QueryClient({
@@ -108,7 +109,7 @@ const renderInspector = () =>
           </TimelineProvider>
         </MemoryRouter>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -123,16 +124,23 @@ describe("TimelineInspector section headers", () => {
 
     const media = screen.getByRole("button", { name: /^media$/i });
     await user.click(media);
-    const mediaBody = media.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
+    const mediaBody = media.parentElement?.querySelector(
+      ".nt-collapsible__panel .nt-collapse__content > div"
+    );
     expect(mediaBody).toBeTruthy();
-    expect(getComputedStyle(mediaBody!).paddingLeft).toBe(mockTheme.spacing(SPACING.xxxl));
+    expect(mediaBody).toHaveClass(INSPECTOR_SECTION_CONTENT_CLASS);
 
     const timing = screen.getByRole("button", { name: /^timing$/i });
     await user.click(timing);
-    const timingBody = timing.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
+    const timingBody = timing.parentElement?.querySelector(
+      ".nt-collapsible__panel .nt-collapse__content > div"
+    );
     expect(timingBody).toBeTruthy();
-    expect(getComputedStyle(timingBody!).paddingLeft).toBe(mockTheme.spacing(SPACING.xxxl));
-    expect(getComputedStyle(screen.getByText("Hidden").parentElement!).display).toBe("flex");
+    expect(timingBody).toHaveClass(INSPECTOR_SECTION_CONTENT_CLASS);
+    expect(screen.getByText("Hidden").parentElement).toHaveClass(
+      "nt-inspector-field-row",
+      "nt-inspector-field-row--inline"
+    );
   });
 
   it("toggles the color effect via the header checkbox without folding the section", async () => {
@@ -265,7 +273,7 @@ describe("TimelineInspector section headers", () => {
 
   it("embeds Effect Controls, Motion, Color and AI as collapsible sections when consolidated (T2)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider
           client={
             new QueryClient({
@@ -279,7 +287,7 @@ describe("TimelineInspector section headers", () => {
             </TimelineProvider>
           </MemoryRouter>
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     seedImportedClip();
 

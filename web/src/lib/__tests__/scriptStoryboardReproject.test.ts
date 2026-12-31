@@ -15,7 +15,7 @@ import {
   reprojectShot,
   reprojectedShots
 } from "../scriptStoryboardLink";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 
 const line = (
   id: string,

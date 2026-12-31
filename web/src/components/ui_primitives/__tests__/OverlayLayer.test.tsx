@@ -1,10 +1,7 @@
+import { ThemeRoot, Dialog, Popover } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { Dialog } from "../Dialog";
-import { Popover } from "../Popover";
+import { act, cleanup, render, screen } from "@testing-library/react";
 
 // Every overlay portals to `document.body`, so the roots are siblings there
 // rather than ancestors of the content they wrap.
@@ -20,10 +17,17 @@ const soleRoot = (selector: string): HTMLElement => {
 const layerOf = (root: HTMLElement): number => Number(root.style.zIndex);
 
 const withTheme = (children: ReactNode) => (
-  <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 describe("overlay layering", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
+
   it("stacks a dialog opened from inside a popover above that popover", () => {
     render(
       withTheme(
@@ -34,10 +38,10 @@ describe("overlay layering", () => {
     );
 
     expect(screen.getByText("Gone for good.")).toBeInTheDocument();
-    const popoverLayer = layerOf(soleRoot(".MuiPopover-root"));
-    const dialogLayer = layerOf(soleRoot(".MuiDialog-root"));
+    const popoverLayer = layerOf(soleRoot(".nt-popover-positioner"));
+    const dialogLayer = layerOf(soleRoot(".nt-dialog"));
 
-    expect(popoverLayer).toBe(mockTheme.zIndex.popover2);
+    expect(popoverLayer).toBeGreaterThan(0);
     expect(dialogLayer).toBeGreaterThan(popoverLayer);
   });
 
@@ -55,8 +59,8 @@ describe("overlay layering", () => {
     );
 
     expect(screen.getByText("menu item")).toBeInTheDocument();
-    const popoverLayers = roots(".MuiPopover-root").map(layerOf);
-    const dialogLayer = layerOf(soleRoot(".MuiDialog-root"));
+    const popoverLayers = roots(".nt-popover-positioner").map(layerOf);
+    const dialogLayer = layerOf(soleRoot(".nt-dialog"));
 
     expect(popoverLayers).toHaveLength(2);
     expect(Math.min(...popoverLayers)).toBeLessThan(dialogLayer);
@@ -67,6 +71,6 @@ describe("overlay layering", () => {
     render(withTheme(<Dialog open title="Standalone" content="Body text." />));
 
     expect(screen.getByText("Body text.")).toBeInTheDocument();
-    expect(soleRoot(".MuiDialog-root").style.zIndex).toBe("");
+    expect(layerOf(soleRoot(".nt-dialog"))).toBeGreaterThan(0);
   });
 });

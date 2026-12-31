@@ -19,6 +19,7 @@ jest.mock("@xyflow/react", () => {
   };
 });
 
+import { publishResourceChange } from "../../editor_host/documentFeed";
 import { Position, type Node } from "@xyflow/react";
 import {
   EMPTY_DOCUMENT_HISTORY_SUMMARY,
@@ -50,7 +51,6 @@ import {
   WasmWorkflowOptimisticHandle,
   buildNodeTypeContract,
   createWorkflowLiveSession,
-  dispatchWorkflowLiveResourceChange,
   mapTrpcLiveError,
   type WorkflowLiveSession
 } from "../workflowLiveSession";
@@ -752,7 +752,7 @@ describe("WorkflowLiveSession + NodeStore WASM optimistic integration", () => {
       }
     };
 
-    const handled = dispatchWorkflowLiveResourceChange(remoteUpdate);
+    const handled = publishResourceChange(remoteUpdate);
     expect(handled).toBe(true);
     expect(store.getState().findNode("n-remote")).toBeDefined();
     expect(store.getState().findNode("n-remote")?.data.title).toBe(
@@ -763,7 +763,7 @@ describe("WorkflowLiveSession + NodeStore WASM optimistic integration", () => {
     expect(live.getConfirmedRevision()).toBe(1);
 
     // Ephemeral ui_hint delivered without advancing revision.
-    const hintHandled = dispatchWorkflowLiveResourceChange({
+    const hintHandled = publishResourceChange({
       type: "resource_change",
       event: "ui_hint",
       resource_type: "workflow",
@@ -826,7 +826,7 @@ describe("WorkflowLiveSession + NodeStore WASM optimistic integration", () => {
 
     // Disposed session is unregistered from ResourceChangeBus routing.
     expect(
-      dispatchWorkflowLiveResourceChange({
+      publishResourceChange({
         type: "resource_change",
         event: "updated",
         resource_type: "workflow",

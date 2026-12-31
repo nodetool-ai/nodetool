@@ -2,17 +2,18 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Shot } from "@nodetool-ai/protocol";
 
 import {
+  createFallbackCreativeCanvasHost,
+  registerCreativeCanvasHost
+} from "../creativeCanvasHost";
+import {
   createCreativeCanvasStore,
   emptyDocument,
-  resetActiveSlotGenerations,
   serializeDocument
 } from "../CreativeCanvasStore";
 import {
   INTERRUPTED_SLOT_ERROR,
   buildCanvasGenerationPrompt,
   cancelCanvasGenerations,
-  cancelSlotGeneration,
-  isSlotGenerationActive,
   isVisualGenerationInput,
   retrySlot,
   runImageGeneration
@@ -30,10 +31,11 @@ import type {
 } from "../types";
 import { rpcRequest } from "../../../lib/websocket/rpcRequest";
 import { queryClient } from "../../../queryClient";
+import { blankStoryboardFields } from "@nodetool-ai/storyboard-editor/store";
 import {
-  blankStoryboardFields,
-  useStoryboardStore
-} from "../../../stores/storyboard/StoryboardStore";
+  useStoryboardStore,
+  workspaceStoryboardStore
+} from "../../../editor_host/storyboard/StoryboardStore";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
 import { asMock } from "../../../test-utils/doubles";
 
@@ -87,7 +89,9 @@ const defaultModel = {
 describe("canvas direct image generation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    resetActiveSlotGenerations();
+    registerCreativeCanvasHost(
+      createFallbackCreativeCanvasHost({ storyboardStore: workspaceStoryboardStore })
+    );
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     resolveMediaUriMock.mockResolvedValue("https://assets.example/generated.png");
     loadImageMock.mockResolvedValue({ width: 1408, height: 768 } as HTMLImageElement);
@@ -483,7 +487,7 @@ describe("canvas direct image generation", () => {
     expect(capturedSignal).toBeDefined();
     expect(capturedSignal?.aborted).toBe(false);
 
-    cancelSlotGeneration(request.slotIds[0]);
+    store.getState().slotJobs.cancel(request.slotIds[0]);
     expect(capturedSignal?.aborted).toBe(true);
     expect(rejectRpc).toBeDefined();
 
@@ -826,7 +830,7 @@ describe("canvas direct image generation", () => {
         ]
       });
 
-      expect(isSlotGenerationActive(persistedSlot.id)).toBe(false);
+      expect(store.getState().slotJobs.isActive(persistedSlot.id)).toBe(false);
       const reloaded = store.getState().itemsById[persistedSlot.id] as SlotItem;
       expect(reloaded.type).toBe("slot");
       expect(reloaded.error).toBe(INTERRUPTED_SLOT_ERROR);
@@ -835,13 +839,45 @@ describe("canvas direct image generation", () => {
       const retryAsset = hex("a");
       rpcRequestMock.mockResolvedValueOnce({ asset_ids: [retryAsset] });
       retrySlot(store, persistedSlot.id);
-      expect(isSlotGenerationActive(persistedSlot.id)).toBe(true);
+      expect(store.getState().slotJobs.isActive(persistedSlot.id)).toBe(true);
       await flushAsync(8);
-      expect(isSlotGenerationActive(persistedSlot.id)).toBe(false);
+      expect(store.getState().slotJobs.isActive(persistedSlot.id)).toBe(false);
 
       const filled = store.getState().itemsById[persistedSlot.id] as ImageItem;
       expect(filled.type).toBe("image");
       expect(filled.assetId).toBe(retryAsset);
+    });
+
+    it("isolates retries and cancellation for the same slot in two views", async () => {
+      const signals: AbortSignal[] = [];
+      rpcRequestMock.mockImplementation(
+        (_command: string, _payload: unknown, _timeout?: number, signal?: AbortSignal) =>
+          new Promise((_resolve, reject) => {
+            if (signal) {
+              signals.push(signal);
+              signal.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")));
+            }
+          })
+      );
+      const first = createCreativeCanvasStore(emptyDocument("shared"));
+      const request = runImageGeneration(first, {
+        prompt: "Shared board", inputs: [], count: 1, model: defaultModel,
+        aspectRatio: "16:9", resolution: "1K"
+      });
+      await flushAsync(2);
+      const id = request.slotIds[0];
+      const second = createCreativeCanvasStore(serializeDocument(first.getState()));
+      expect(second.getState().itemsById[id]).toMatchObject({ error: INTERRUPTED_SLOT_ERROR });
+      retrySlot(second, id);
+      retrySlot(second, id);
+      await flushAsync(2);
+      expect(signals).toHaveLength(2);
+      cancelCanvasGenerations(first);
+      expect(signals[0].aborted).toBe(true);
+      expect(signals[1].aborted).toBe(false);
+      expect(second.getState().itemsById[id]).toMatchObject({ error: undefined });
+      cancelCanvasGenerations(second);
+      expect(signals[1].aborted).toBe(true);
     });
 
     it("marks active generating slots interrupted on unmount cancelCanvasGenerations", async () => {
@@ -867,13 +903,13 @@ describe("canvas direct image generation", () => {
         resolution: "1K"
       });
       const slotId = request.slotIds[0];
-      expect(isSlotGenerationActive(slotId)).toBe(true);
+      expect(store.getState().slotJobs.isActive(slotId)).toBe(true);
 
       await flushAsync(2);
-      cancelCanvasGenerations([slotId], store);
+      cancelCanvasGenerations(store);
 
       expect(capturedSignal?.aborted).toBe(true);
-      expect(isSlotGenerationActive(slotId)).toBe(false);
+      expect(store.getState().slotJobs.isActive(slotId)).toBe(false);
       const slot = store.getState().itemsById[slotId] as SlotItem;
       expect(slot.type).toBe("slot");
       expect(slot.error).toBe(INTERRUPTED_SLOT_ERROR);
@@ -902,11 +938,11 @@ describe("canvas direct image generation", () => {
       await flushAsync(2);
 
       // User cancels and removes the slot.
-      cancelSlotGeneration(slotId);
+      store.getState().slotJobs.cancel(slotId);
       store.getState().removeItems([slotId]);
       await flushAsync(4);
 
-      expect(isSlotGenerationActive(slotId)).toBe(false);
+      expect(store.getState().slotJobs.isActive(slotId)).toBe(false);
       expect(store.getState().itemsById[slotId]).toBeUndefined();
 
       // Undoing restores the slot into a retryable error state instead of an eternal spinner.
@@ -938,7 +974,7 @@ describe("canvas direct image generation", () => {
       await flushAsync(2);
 
       store.getState().undo();
-      expect(isSlotGenerationActive(slotId)).toBe(true);
+      expect(store.getState().slotJobs.isActive(slotId)).toBe(true);
       store.getState().redo();
 
       const restored = store.getState().itemsById[slotId] as SlotItem;

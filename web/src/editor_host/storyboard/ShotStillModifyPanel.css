@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-shot-still-modify-panel-eaa0b6-sx-1 {
+    min-width: 6rem;
+  }
+
+  .nt-shot-still-modify-model-field .select-model-button {
+    min-height: var(--nt-control-height-lg);
+  }
+
+  .nt-shot-still-modify-preview {
+    width: 100%;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    background-color: var(--nt-color-overlay-subtle);
+  }
+}

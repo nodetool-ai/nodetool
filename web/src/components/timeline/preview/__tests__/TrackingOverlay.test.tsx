@@ -1,21 +1,20 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, type MediaTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   createTimelineInstance,
   TimelineProvider,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { ClipTracking } from "../../Inspector/ClipTracking";
-import { ClipTrackingOverlay } from "../ClipTrackingOverlay";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { ClipTracking } from "../../../../editor_host/timeline/components/Inspector/ClipTracking";
+import { ClipTrackingOverlay } from "@nodetool-ai/timeline-editor/preview";
 
 jest.mock("../../../../hooks/useProviders", () => ({
   useProvidersByCapability: () => ({ providers: [], isLoading: false })
 }));
-jest.mock("../../../../hooks/timeline/useTrackObject", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useTrackObject", () => ({
   useTrackObject: () => ({
     model: undefined,
     modelError: null,
@@ -26,7 +25,10 @@ jest.mock("../../../../hooks/timeline/useTrackObject", () => ({
     start: jest.fn()
   })
 }));
-jest.mock("../../Inspector/usePersistedFold", () => ({
+jest.mock("@nodetool-ai/timeline-editor/inspector", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/inspector")>(
+    "@nodetool-ai/timeline-editor/inspector"
+  ),
   usePersistedFold: () => [true, jest.fn()]
 }));
 
@@ -98,11 +100,11 @@ function setup(mediaTracks: MediaTrack[] = []) {
   instance.playback.getState().seek(10_000);
   timelineTemporalOf(instance.doc).clear();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <Harness />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return instance;
 }

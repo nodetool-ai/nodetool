@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ProviderDirectory from "../ProviderDirectory";
 import type { OnboardingProvider } from "../providerOnboardingCatalog";
@@ -33,14 +32,14 @@ const onOpenSettings = jest.fn();
 
 const renderDirectory = (props: Partial<React.ComponentProps<typeof ProviderDirectory>> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProviderDirectory
         providers={providers}
         configuredKeys={new Set(["GROQ_API_KEY"])}
         onOpenSettings={onOpenSettings}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const open = () => userEvent.click(screen.getByRole("button", { name: "More providers (3)" }));

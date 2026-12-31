@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useRef, type ReactNode } from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { useStore, type StoreApi } from "zustand";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { initKeyListeners } from "../../../stores/KeyPressedStore";
 import { createSampleDockStore } from "../../../__mocks__/sampleDockModel";
 import type { DockLayoutState } from "../../../stores/dock/DockLayoutStore";
@@ -33,7 +32,7 @@ function Dock({ store }: { store: StoreApi<DockLayoutState> }): ReactNode {
 it("saves, selects, renames and deletes a named copy without replacing built-in layouts", async () => {
   const user = userEvent.setup();
   const store = makeStore();
-  render(<ThemeProvider theme={mockTheme}><DockLayoutMenu store={store} panels={[]} /></ThemeProvider>);
+  render(<ThemeRoot><DockLayoutMenu store={store} panels={[]} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Default" }));
   await user.click(screen.getByRole("menuitem", { name: "Save layout as…" }));
   await user.type(screen.getByRole("textbox", { name: "Layout name" }), "My game layout");
@@ -64,7 +63,7 @@ it("moves, reorders and closes panels from the tab menu by keyboard", async () =
   const user = userEvent.setup();
   const store = makeStore();
   store.getState().registerPanels(registry);
-  render(<ThemeProvider theme={mockTheme}><Dock store={store} /></ThemeProvider>);
+  render(<ThemeRoot><Dock store={store} /></ThemeRoot>);
   const bottom = store.getState().layout.regions.bottom[0];
   const tab = screen.getByRole("tab", { name: "Scripts" });
   tab.focus();
@@ -89,7 +88,7 @@ it("docks a dragged tab onto a group edge and cancels the drag on Escape or wind
   const stopKeyboard = initKeyListeners();
   const store = makeStore();
   store.getState().registerPanels(registry);
-  const rendered = render(<ThemeProvider theme={mockTheme}><Dock store={store} /></ThemeProvider>);
+  const rendered = render(<ThemeRoot><Dock store={store} /></ThemeRoot>);
   const layout = store.getState().layout;
   const rightGroup = layout.regions.right[0];
   const body = document.querySelector<HTMLElement>(`[data-dock-group='${rightGroup.id}'] [data-dock-body]`);
@@ -128,7 +127,7 @@ it("docks a dragged tab onto a group edge and cancels the drag on Escape or wind
 it("resets to the layout in use from the Layout menu", async () => {
   const user = userEvent.setup();
   const store = makeStore();
-  render(<ThemeProvider theme={mockTheme}><DockLayoutMenu store={store} panels={[]} /></ThemeProvider>);
+  render(<ThemeRoot><DockLayoutMenu store={store} panels={[]} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Default" }));
   await user.click(screen.getByRole("menuitem", { name: "Scripting" }));
   const scripting = store.getState().layout;
@@ -142,7 +141,7 @@ it("disables Reset after the active saved layout is deleted, until a layout is c
   const user = userEvent.setup();
   const store = makeStore();
   act(() => store.getState().saveLayout("Mine"));
-  render(<ThemeProvider theme={mockTheme}><DockLayoutMenu store={store} panels={[]} /></ThemeProvider>);
+  render(<ThemeRoot><DockLayoutMenu store={store} panels={[]} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Mine" }));
   await user.click(screen.getByRole("menuitem", { name: "Delete layout" }));
   expect(store.getState().activeLayoutName).toBeNull();

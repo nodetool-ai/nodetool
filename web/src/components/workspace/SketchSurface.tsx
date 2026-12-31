@@ -15,7 +15,7 @@ import type {
   WorkspaceTab,
   WorkspaceTabMode
 } from "../../stores/WorkspaceTabsStore";
-import StandaloneSketchEditor from "../sketch/StandaloneSketchEditor";
+import StandaloneSketchEditor from "../../editor_host/sketch/components/StandaloneSketchEditor";
 import ImageSetupOverlay from "../setup/image/ImageSetupOverlay";
 import { workspaceDocumentBar } from "./documentBarParts";
 

@@ -1,0 +1,193 @@
+@layer nt.editors {
+  .nt-web-studio-plan-card-1f3615-sx-1 {
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-2 {
+    padding-inline: var(--nt-space-md);
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-3 {
+    flex: 1;
+    white-space: nowrap;
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-4 {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    height: 24px;
+    padding-inline: var(--nt-space-sm);
+    border: 0;
+    border-radius: var(--nt-radius-pill);
+    cursor: pointer;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-4[aria-current="step"] {
+    font-weight: var(--nt-font-weight-medium);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 14%, transparent);
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-4:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-5 {
+    font-size: var(--nt-icon-size-xs);
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-6 {
+    padding-top: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-7 {
+    font-family: var(--nt-font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .nt-studio-plan-mono {
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-studio-plan-outlined-btn {
+    border-color: var(--nt-color-divider);
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-8 {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-9 {
+    text-align: left;
+    padding: var(--nt-space-sm);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--nt-space-xs) * 0.25);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-9[aria-pressed="true"] {
+    border-color: var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-9:hover {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-10 {
+    display: grid;
+    gap: calc(var(--nt-space-xs) * 0.75);
+  }
+  @media (max-width: 560px) {
+    .nt-web-studio-plan-card-1f3615-sx-10 {
+      display: flex;
+      overflow-x: auto;
+      padding-bottom: var(--nt-space-micro);
+    }
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-11 {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    border-radius: var(--nt-radius-md);
+    border: 1px dashed var(--nt-color-divider);
+    background-color: var(--nt-color-action-hover);
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-11[data-has-keyframe="true"] {
+    border: 0;
+  }
+  @media (max-width: 560px) {
+    .nt-web-studio-plan-card-1f3615-sx-11 {
+      flex: 0 0 88px;
+    }
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-12 {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-13 {
+    position: absolute;
+    left: 4px;
+    bottom: 4px;
+    padding-inline: calc(var(--nt-space-xs) * 0.6);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-14 {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-micro);
+    padding-right: var(--nt-space-sm);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    background-color: transparent;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-14:hover {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-15 {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-action-hover);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .nt-web-studio-plan-card-1f3615-sx-16 {
+    padding: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-studio-plan-card-1f3615-sx-4 {
+      transition: none;
+    }
+    .nt-web-studio-plan-card-1f3615-sx-9 {
+      transition: none;
+    }
+    .nt-web-studio-plan-card-1f3615-sx-14 {
+      transition: none;
+    }
+  }
+}

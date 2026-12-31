@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useRef } from "react";
 import isEqual from "../../utils/isEqual";
 import { useNodeProgress } from "../../hooks/nodes/useNodeExecState";

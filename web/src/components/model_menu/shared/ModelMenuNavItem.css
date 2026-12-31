@@ -1,0 +1,89 @@
+@layer nt.editors {
+  .nt-model-menu-nav-item--dimmed {
+    opacity: 0.6;
+  }
+
+  .nt-model-menu-nav-item-row {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    border: none;
+    border-radius: var(--nt-radius-md);
+    background-color: transparent;
+    text-align: left;
+    font-family: inherit;
+    color: inherit;
+    min-height: var(--nt-control-height-md);
+    padding-inline: var(--nt-space-md);
+    padding-block: 0;
+    gap: var(--nt-space-md);
+    flex-grow: 0;
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-model-menu-nav-item-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-model-menu-nav-item-row:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-model-menu-nav-item-row.nt-selected,
+  .nt-model-menu-nav-item-row.nt-selected:hover {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-1 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-2 svg,
+  .nt-web-model-menu-nav-item-7cfbf5-sx-2 img {
+    width: 14px;
+    height: 14px;
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-3 {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-model-menu-nav-item-icon--dimmed {
+    color: var(--nt-color-text-disabled);
+    opacity: 0.6;
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-3 svg,
+  .nt-web-model-menu-nav-item-7cfbf5-sx-3 img {
+    width: 16px;
+    height: 16px;
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-4 {
+    flex: 1;
+    min-width: 0;
+    color: var(--nt-color-text);
+  }
+
+  .nt-model-menu-nav-item-label--dimmed {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-5 {
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-model-menu-nav-item-row {
+      transition: none;
+    }
+  }
+}

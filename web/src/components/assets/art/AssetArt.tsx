@@ -26,6 +26,7 @@ import FilePage, { TextPage } from "./FilePage";
 import { MODEL_PICTURE_MAX_BYTES, drawModelPicture } from "./modelPicture";
 import { readTextPreview } from "./textPreview";
 import { WAVEFORM_BARS, readWaveform } from "./waveform";
+import "./AssetArt.css";
 
 /** Each kind keeps the colour it has on its tab and in the filter bar. */
 const KIND_COLOR: Record<AssetArtKind, string> = {
@@ -65,14 +66,8 @@ const Picture = ({
   position?: string;
 }) => (
   <Box
-    className="asset-art-picture"
-    style={{ backgroundImage: `url("${url}")` }}
-    sx={{
-      position: "absolute",
-      inset: 0,
-      backgroundSize: "cover",
-      backgroundPosition: position
-    }}
+    className="asset-art-picture nt-web-asset-art-7321de-sx-1"
+    style={{ backgroundImage: `url("${url}")`, backgroundPosition: position }}
   />
 );
 
@@ -131,10 +126,10 @@ const FontArt = ({ asset, fallback }: ArtProps) => {
   return (
     <ArtSvg>
       <g textAnchor="middle" style={{ fontFamily: `"${family}"` }}>
-        <text x="50" y="42" fontSize="34" fill="var(--palette-text-primary)">
+        <text x="50" y="42" fontSize="34" fill="var(--nt-color-text)">
           Aa
         </text>
-        <text x="50" y="58" fontSize="9" fill="var(--palette-text-secondary)">
+        <text x="50" y="58" fontSize="9" fill="var(--nt-color-text-secondary)">
           Bb Cc Dd 123
         </text>
       </g>
@@ -186,7 +181,7 @@ const ArtSvg = ({ children }: { children: ReactNode }) => (
     preserveAspectRatio="xMidYMid meet"
     width="100%"
     height="100%"
-    style={{ display: "block" }}
+    className="nt-asset-art-svg"
   >
     {children}
   </svg>
@@ -218,15 +213,10 @@ const AssetArt = ({ asset, kind }: AssetArtProps) => {
   return (
     <Box
       ref={ref}
-      className="asset-art"
+      className="asset-art nt-web-asset-art-7321de-sx-2"
       data-kind={kind}
       aria-hidden
-      sx={{
-        position: "absolute",
-        inset: 0,
-        overflow: "hidden",
-        background: `linear-gradient(160deg, color-mix(in srgb, ${color} 24%, var(--palette-background-paper)), color-mix(in srgb, ${color} 7%, var(--palette-background-paper)))`
-      }}
+      style={{ "--asset-art-color": color } as React.CSSProperties}
     >
       {!hasBeenInView ? null : Art ? (
         <Art asset={asset} color={color} fallback={fallback} />

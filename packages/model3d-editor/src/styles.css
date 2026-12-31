@@ -1,0 +1,462 @@
+@layer nt.editors {
+  .nt-model3d-editor {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-model3d-editor .editor-title {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-model3d-editor .editor-body {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-model3d-editor .side-panel {
+    flex-shrink: 0;
+    min-height: 0;
+    background-color: var(--nt-color-surface);
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-model3d-editor .side-panel.left {
+    width: 260px;
+  }
+
+  .nt-model3d-editor .side-panel.right {
+    width: 300px;
+    border-right: none;
+    border-left: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-model3d-editor .panel-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nt-model3d-editor .canvas-wrap {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(
+      ellipse at 50% 35%,
+      var(--nt-color-surface) 0%,
+      var(--nt-color-bg) 75%
+    );
+  }
+
+  .nt-model3d-editor .viewport-hud {
+    position: absolute;
+    top: var(--nt-space-md);
+    left: var(--nt-space-md);
+    z-index: var(--nt-z-raised);
+    padding: var(--nt-space-micro);
+    gap: var(--nt-space-micro);
+    align-items: center;
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    background-color: color-mix(in srgb, var(--nt-color-bg) 72%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  .nt-model3d-editor .viewport-banner {
+    position: absolute;
+    top: var(--nt-space-md);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--nt-z-dropdown);
+    max-width: 70%;
+  }
+
+  .nt-model3d-editor .animation-bar {
+    position: absolute;
+    left: var(--nt-space-md);
+    right: 160px;
+    bottom: var(--nt-space-md);
+    z-index: var(--nt-z-raised);
+  }
+
+  .nt-model3d-editor .drop-hint {
+    position: absolute;
+    inset: var(--nt-space-md);
+    z-index: var(--nt-z-overlay);
+    pointer-events: none;
+    border-radius: var(--nt-radius-lg);
+    border: 2px dashed var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 8%, transparent);
+  }
+
+  .nt-model3d-editor .overlay {
+    position: absolute;
+    inset: 0;
+    z-index: var(--nt-z-overlay);
+    background-color: var(--nt-color-scrim);
+  }
+
+  .nt-model3d-properties-header {
+    padding: var(--nt-space-lg);
+    border-bottom: 1px solid var(--nt-color-divider);
+    flex-shrink: 0;
+  }
+
+  .nt-model3d-color-swatch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--nt-icon-size-lg);
+    height: var(--nt-icon-size-lg);
+    flex-shrink: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-model3d-swatch-color);
+    border: 1px solid var(--nt-color-text-disabled);
+    box-shadow: 0 0 0 1px var(--nt-color-scrim);
+    cursor: pointer;
+    overflow: hidden;
+    transition:
+      transform var(--nt-motion-fast) ease,
+      box-shadow var(--nt-motion-fast) ease;
+  }
+
+  .nt-model3d-color-swatch:hover {
+    transform: scale(1.1);
+  }
+
+  .nt-model3d-color-swatch:focus-within {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-model3d-color-swatch > input[type="color"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .nt-model3d-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .nt-model3d-toolbar-title {
+    min-width: 0;
+  }
+
+  .nt-model3d-toolbar-end {
+    margin-left: auto;
+  }
+
+  .nt-model3d-animation-bar {
+    gap: var(--nt-space-sm);
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-model3d-animation-slider {
+    flex: 1;
+    min-width: 120px;
+  }
+
+  .nt-model3d-animation-time {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .nt-model3d-status-bar {
+    gap: var(--nt-space-md);
+  }
+
+  .nt-model3d-status-selection {
+    color: var(--nt-color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nt-model3d-hud-button {
+    white-space: nowrap;
+  }
+
+  .nt-model3d-shortcuts-group {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  .nt-model3d-shot-frame-overlay {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: var(--nt-z-base);
+  }
+
+  .nt-model3d-shot-frame {
+    position: absolute;
+    border: 1px solid var(--nt-color-primary);
+    box-shadow: none;
+  }
+
+  .nt-model3d-shot-frame--cropped {
+    box-shadow: 0 0 0 100vmax var(--nt-color-scrim);
+  }
+
+  .nt-model3d-shot-frame-label {
+    position: absolute;
+    left: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    padding-inline: var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-model3d-frame-label-color);
+  }
+
+  .nt-model3d-gizmo-html {
+    pointer-events: none;
+  }
+
+  .nt-model3d-gizmo-icon {
+    display: grid;
+    place-items: center;
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-circle);
+    cursor: pointer;
+    user-select: none;
+    transform: translate3d(-50%, -50%, 0);
+    pointer-events: auto;
+    color: var(--nt-model3d-gizmo-color);
+    background: var(--nt-model3d-gizmo-bg);
+    box-shadow: 0 0 0 1px var(--nt-model3d-gizmo-ring);
+  }
+
+  .nt-model3d-gizmo-icon--selected {
+    box-shadow: 0 0 0 2px var(--nt-model3d-gizmo-ring);
+  }
+
+  .nt-model3d-properties-panel {
+    width: 100%;
+    min-height: 0;
+  }
+
+  .nt-model3d-properties-body {
+    padding-inline: var(--nt-space-lg);
+  }
+
+  .nt-model3d-prop-grow {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-model3d-prop-min0 {
+    min-width: 0;
+  }
+
+  .nt-model3d-vector-header {
+    min-height: var(--nt-control-height-xs);
+  }
+
+  .nt-model3d-vector-label {
+    margin-bottom: 0;
+  }
+
+  .nt-model3d-axis-label {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    flex-shrink: 0;
+  }
+
+  .nt-model3d-axis-label--x {
+    color: var(--nt-color-error);
+  }
+
+  .nt-model3d-axis-label--y {
+    color: var(--nt-color-success);
+  }
+
+  .nt-model3d-axis-label--z {
+    color: var(--nt-color-info);
+  }
+
+  .nt-model3d-outliner {
+    width: 100%;
+    min-height: 0;
+  }
+
+  .nt-model3d-outliner-search {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+    flex-shrink: 0;
+  }
+
+  .nt-model3d-outliner-tree {
+    min-height: 100%;
+    padding-inline: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-xl);
+    box-sizing: border-box;
+    background: transparent;
+  }
+
+  .nt-model3d-outliner-tree--drop-active {
+    background: var(--nt-color-action-hover);
+  }
+
+  .nt-model3d-outliner-row {
+    min-height: 26px;
+    opacity: 1;
+    outline: none;
+    outline-color: var(--nt-color-primary);
+    outline-offset: -1px;
+  }
+
+  .nt-model3d-outliner-row--dimmed {
+    opacity: 0.5;
+  }
+
+  .nt-model3d-outliner-row--drop-target {
+    outline: 1px dashed var(--nt-color-primary);
+  }
+
+  .nt-model3d-outliner-row .nt-model3d-outliner-eye {
+    opacity: 0;
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+
+  .nt-model3d-outliner-row--hidden .nt-model3d-outliner-eye,
+  .nt-model3d-outliner-row:hover .nt-model3d-outliner-eye,
+  .nt-model3d-outliner-row:focus-within .nt-model3d-outliner-eye {
+    opacity: 0.8;
+  }
+
+  .nt-model3d-outliner-toggle {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: var(--nt-icon-size-sm);
+    visibility: visible;
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-model3d-outliner-toggle:hover {
+    color: var(--nt-color-text);
+  }
+
+  .nt-model3d-outliner-toggle--empty {
+    visibility: hidden;
+  }
+
+  .nt-model3d-outliner-icon {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+    flex-shrink: 0;
+  }
+
+  .nt-model3d-outliner-icon--warning {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-model3d-outliner-icon--secondary {
+    color: var(--nt-color-secondary);
+  }
+
+  .nt-model3d-outliner-icon--info {
+    color: var(--nt-color-info);
+  }
+
+  .nt-model3d-outliner-icon--primary {
+    color: var(--nt-color-text);
+  }
+
+  .nt-model3d-outliner-icon--muted {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-model3d-outliner-chevron {
+    transition: transform var(--nt-motion-normal) ease;
+    transform: none;
+  }
+
+  .nt-model3d-outliner-chevron--expanded {
+    transform: rotate(90deg);
+  }
+
+  .nt-model3d-outliner-name-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-model3d-outliner-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--nt-font-size-label);
+    color: inherit;
+  }
+
+  .nt-model3d-outliner-name--selected {
+    color: var(--nt-color-text);
+  }
+
+  @media (pointer: coarse) {
+    .nt-model3d-status-hint {
+      visibility: hidden;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-model3d-color-swatch,
+    .nt-model3d-outliner-row .nt-model3d-outliner-eye,
+    .nt-model3d-outliner-chevron {
+      transition: none;
+    }
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-model3d-editor .editor-body {
+      flex-direction: column;
+      overflow-y: auto;
+    }
+
+    .nt-model3d-editor .editor-body > .canvas-wrap {
+      order: -1;
+      flex: 0 0 auto;
+      height: 55vh;
+    }
+
+    .nt-model3d-editor .editor-body > .side-panel.left,
+    .nt-model3d-editor .editor-body > .side-panel.right {
+      width: 100%;
+      height: auto;
+      border-left: none;
+      border-right: none;
+      border-top: 1px solid var(--nt-color-divider);
+    }
+
+    .nt-model3d-editor .viewport-hud {
+      right: var(--nt-space-md);
+      overflow-x: auto;
+    }
+
+    .nt-model3d-editor .viewport-hud > * {
+      flex-shrink: 0;
+    }
+
+    .nt-model3d-editor .viewport-hud .viewport-hud-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+  }
+}

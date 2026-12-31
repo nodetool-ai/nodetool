@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument3D, type GameDocument3D } from "@nodetool-ai/protocol";
 import { applyGameOps3D } from "@nodetool-ai/game-runtime";
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameInspector3D from "../../panels/inspector/GameInspector3D";
 
 it("authors height and linear fog and removes fog through real scene operations", async () => {
@@ -23,7 +22,7 @@ it("authors height and linear fog and removes fog through real scene operations"
         setDocument(next);
       }} />;
   }
-  render(<ThemeProvider theme={mockTheme}><Fixture /></ThemeProvider>);
+  render(<ThemeRoot><Fixture /></ThemeRoot>);
   await user.click(screen.getByRole("combobox", { name: "Fog mode" }));
   await user.click(screen.getByRole("option", { name: "Height" }));
   expect(received.at(-1)?.scenes[0].environment.fog).toMatchObject({ kind: "height", density: 0.02 });

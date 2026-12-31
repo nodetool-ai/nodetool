@@ -7,7 +7,7 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import ImageIcon from "@mui/icons-material/Image";
+import { ImageIcon } from "@nodetool-ai/ui/icons";
 
 import { CheckerDropzone } from "../../ui_primitives";
 import ImageRefPreview from "../../node/ImageRefPreview";

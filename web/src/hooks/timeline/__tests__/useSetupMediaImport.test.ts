@@ -3,12 +3,12 @@ import { act, renderHook } from "@testing-library/react";
 import {
   createTimelineStore,
   useTimelineStore
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import type { Asset } from "../../../stores/ApiTypes";
 
 const importVideoWithAudioMock =
   jest.fn<(...args: unknown[]) => Promise<void>>();
-jest.mock("../useVideoAudioImport", () => ({
+jest.mock("../../../editor_host/timeline/hooks/useVideoAudioImport", () => ({
   importVideoWithAudio: (...args: unknown[]) =>
     importVideoWithAudioMock(...args)
 }));
@@ -29,7 +29,7 @@ import {
   importSetupMedia,
   useSetupMediaImport,
   type SetupMediaImportResult
-} from "../useSetupMediaImport";
+} from "../../../editor_host/timeline/hooks/useSetupMediaImport";
 
 const asset = (id: string, contentType: string, duration = 2): Asset =>
   ({

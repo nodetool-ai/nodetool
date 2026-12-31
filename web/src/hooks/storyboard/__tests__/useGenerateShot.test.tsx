@@ -19,9 +19,9 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   }
 }));
 let mockSubscribeGate: (() => Promise<void>) | null = null;
-jest.mock("../../../stores/storyboard/StoryboardGenerationStore", () => {
+jest.mock("../../../editor_host/storyboard/StoryboardGenerationStore", () => {
   const actual = jest.requireActual(
-    "../../../stores/storyboard/StoryboardGenerationStore"
+    "../../../editor_host/storyboard/StoryboardGenerationStore"
   );
   return {
     ...actual,
@@ -66,16 +66,16 @@ jest.mock("../../../trpc/client", () => ({
 import {
   useGenerateShot,
   __resetStartingShotsForTests
-} from "../useGenerateShot";
-import { compileRenderBatchRequestPlan } from "../renderBatchRequestPlan";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/useGenerateShot";
+import { compileRenderBatchRequestPlan } from "../../../editor_host/storyboard/renderBatchRequestPlan";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 import {
   __handleShotJobMessageForTests,
   cancelBoardGenerations,
   cancelShotGeneration,
   settleCancelledShotJob
-} from "../../../stores/storyboard/StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardGenerationStore";
 import {
   productionRequirement,
   clipPrompt,

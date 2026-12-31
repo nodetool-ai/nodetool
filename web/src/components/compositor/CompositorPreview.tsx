@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CompositorPreview — the live, non-interactive composite shown in the
  * Compositor node body.
@@ -10,14 +9,12 @@
 
 import React, { memo, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { blendModeGpuId } from "@nodetool-ai/gpu";
 
 import type { BitmapMap } from "./useLayerBitmaps";
 import { useWebGPUPreview, type PreviewLayer } from "./useWebGPUPreview";
 import type { CompositorEditorLayer } from "./types";
+import "./CompositorPreview.css";
 
 export interface CompositorPreviewProps {
   canvasWidth: number;
@@ -30,19 +27,6 @@ export interface CompositorPreviewProps {
   maxHeight: number;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&.compositor-preview": {
-      display: "block",
-      maxWidth: "100%",
-      objectFit: "contain",
-      backgroundColor: theme.vars.palette.background.default,
-      backgroundImage: `linear-gradient(45deg, ${theme.vars.palette.grey[800]} 25%, transparent 25%), linear-gradient(-45deg, ${theme.vars.palette.grey[800]} 25%, transparent 25%), linear-gradient(45deg, transparent 75%, ${theme.vars.palette.grey[800]} 75%), linear-gradient(-45deg, transparent 75%, ${theme.vars.palette.grey[800]} 75%)`,
-      backgroundSize: "16px 16px",
-      backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0"
-    }
-  });
-
 const CompositorPreviewInner: React.FC<CompositorPreviewProps> = ({
   canvasWidth,
   canvasHeight,
@@ -51,8 +35,6 @@ const CompositorPreviewInner: React.FC<CompositorPreviewProps> = ({
   maxHeight
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // The compositor blends bottom-up; layer 0 is the top of the stack.
@@ -79,8 +61,8 @@ const CompositorPreviewInner: React.FC<CompositorPreviewProps> = ({
   return (
     <canvas
       ref={canvasRef}
-      css={cssStyles}
-      className="compositor-preview"
+     
+      className="compositor-preview nt-web-compositor-preview-983217-styles"
       style={{ maxHeight }}
       role="img"
       aria-label={t("screen_sketch.compositor.preview")}

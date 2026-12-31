@@ -1,0 +1,118 @@
+@layer nt.editors {
+  .assistant-quick-starts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xl);
+    padding: var(--nt-space-xxl) var(--nt-space-xl) var(--nt-space-md);
+  }
+
+  .assistant-quick-starts .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--nt-space-md);
+  }
+
+  .assistant-quick-starts .hero-badge {
+    width: 3em;
+    height: 3em;
+    border-radius: var(--nt-radius-lg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--nt-color-primary);
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary) 25%, transparent);
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .assistant-quick-starts .hero-badge svg {
+    --nt-icon-size: 1.6em;
+  }
+
+  .assistant-quick-starts .hero-title {
+    margin: 0;
+    font-size: var(--nt-font-size-title);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text);
+  }
+
+  .assistant-quick-starts .hero-text {
+    margin: 0;
+    max-width: 22em;
+    font-size: var(--nt-font-size-label);
+    line-height: 1.5;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .assistant-quick-starts .quick-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--nt-color-text-disabled);
+    padding-left: var(--nt-space-xs);
+  }
+
+  .assistant-quick-starts .quick-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+  }
+
+  .assistant-quick-starts .quick-item {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-lg);
+    width: 100%;
+    padding: var(--nt-space-lg) var(--nt-space-lg);
+    border-radius: var(--nt-radius-lg);
+    cursor: pointer;
+    text-align: left;
+    color: var(--nt-color-text);
+    background-color: color-mix(in srgb, var(--nt-color-surface) 50%, transparent);
+    border: 1px solid var(--nt-color-overlay);
+    transition: all var(--nt-motion-fast);
+  }
+
+  .assistant-quick-starts .quick-item:hover {
+    border-color: color-mix(in srgb, var(--nt-color-primary) 50%, transparent);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 8%, transparent);
+    transform: translateX(2px);
+  }
+
+  .assistant-quick-starts .quick-item .quick-icon {
+    display: flex;
+    color: var(--palette-primary-light, var(--nt-color-primary));
+  }
+
+  .assistant-quick-starts .quick-item .quick-icon svg {
+    --nt-icon-size: var(--nt-font-size-title);
+  }
+
+  .assistant-quick-starts .quick-item .quick-text {
+    flex: 1;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .assistant-quick-starts .quick-item .quick-arrow {
+    display: flex;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .assistant-quick-starts .quick-item .quick-arrow svg {
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .assistant-quick-starts .quick-item {
+      transition: none;
+    }
+
+    .assistant-quick-starts .quick-item:hover {
+      transform: none;
+    }
+  }
+}

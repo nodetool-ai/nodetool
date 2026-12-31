@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 
-import { redactSecrets } from "../scriptVoicing";
+import { redactSecrets } from "../../../editor_host/script/scriptVoicing";
 
 describe("redactSecrets", () => {
   it("takes the credential out and leaves the reason", () => {

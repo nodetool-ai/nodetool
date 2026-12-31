@@ -11,7 +11,6 @@ import ModelSelectButton from "./shared/ModelSelectButton";
 import {
   Divider,
   EditorMenu,
-  ListSubheader,
   MenuItemPrimitive
 } from "../ui_primitives";
 
@@ -160,9 +159,13 @@ const Model3DModelSelect: React.FC<Model3DModelSelectProps> = ({
           vertical: "top",
           horizontal: "left"
         }}
-        paperSx={{
-          maxHeight: 400,
-          minWidth: 250
+        slotProps={{
+          paper: {
+            style: {
+              maxHeight: 400,
+              minWidth: 250
+            }
+          }
         }}
       >
         {isLoading && <MenuItemPrimitive label={t("modelSelect.loadingModels")} disabled />}
@@ -172,9 +175,9 @@ const Model3DModelSelect: React.FC<Model3DModelSelectProps> = ({
         {Object.entries(modelsByProvider).flatMap(
           ([groupProvider, providerModels], index) => [
             index > 0 ? <Divider key={`${groupProvider}-divider`} /> : null,
-            <ListSubheader key={`${groupProvider}-header`}>
+            <li key={`${groupProvider}-header`} className="nt-menu-group-header" role="presentation">
               {groupProvider}
-            </ListSubheader>,
+            </li>,
             ...providerModels.map((model) => (
               <ModelMenuItem
                 key={`${groupProvider}-${model.id}`}

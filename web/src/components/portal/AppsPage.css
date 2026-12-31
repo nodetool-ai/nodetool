@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-apps-page-55cfa4-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+    padding-top: var(--nt-space-xs);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-apps-page-55cfa4-sx-2 {
+    flex: 1;
+  }
+
+  .nt-apps-page-card-trigger {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+}

@@ -15,8 +15,7 @@ import type { LinkedItem } from "./types";
 import { renameOpenCanvas } from "./canvasRenameRegistry";
 import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
-import { getActiveSketchInstance } from "../../stores/sketch/SketchInstance";
-import { renameSketchDocument } from "../../stores/sketch/SketchSessionStore";
+import { getCreativeCanvasHost } from "./creativeCanvasHost";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTabType
@@ -244,10 +243,11 @@ export const renameLinkedResource = async (
       return;
     }
     case "sketch": {
-      const instance = getActiveSketchInstance();
-      if (instance.session.getState().documentId === item.refId) {
-        await renameSketchDocument(instance, name);
-      } else {
+      const handled = await getCreativeCanvasHost().renameOpenSketchDocument(
+        item.refId,
+        name
+      );
+      if (!handled) {
         await trpcClient.sketch.update.mutate({ id: item.refId, name });
       }
       void queryClient.invalidateQueries({ queryKey: [["sketch"]] });

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Unified field list for a chain node.
  *
@@ -6,34 +5,10 @@
  * or wired to a previous step's output — the link button on the field
  * toggles between the two, so inputs and properties are one list, not two.
  */
-import { css } from "@emotion/react";
 import React, { createElement, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  Box,
-  BORDER_RADIUS,
-  MOTION,
-  Z_INDEX,
-  FlexColumn,
-  FlexRow,
-  Text,
-  EditorMenu,
-  EditorMenuItem,
-  ListItemText,
-  ListItemIcon,
-  ListSubheader,
-  MenuItemPrimitive,
-  ToolbarIconButton,
-  activateOnKey,
-  ICON_SIZE
-} from "../ui_primitives";
-import AddLinkIcon from "@mui/icons-material/AddLink";
-import LinkIcon from "@mui/icons-material/Link";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
-import CheckIcon from "@mui/icons-material/Check";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { Box, FlexColumn, FlexRow, Text, EditorMenu, MenuItemPrimitive, ToolbarIconButton, activateOnKey } from "../ui_primitives";
+import { AddLinkIcon, LinkIcon, LinkOffIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { NodeContext } from "../../contexts/NodeContext";
 import { createNodeStore } from "../../stores/NodeStore";
 import { EditorUiProvider } from "../editor_ui";
@@ -41,6 +16,7 @@ import { getComponentForProperty } from "../node/PropertyInput.resolver";
 import type { Property, TypeMetadata } from "../../stores/ApiTypes";
 import type { ChainNode, InputMappings, InputSource } from "./chainTypes";
 import { areTypesCompatible } from "./chainTypes";
+import "./ChainNodeProperties.css";
 
 interface ChainNodePropertiesProps {
   nodeId: string;
@@ -79,47 +55,6 @@ function getEmptyStore() {
   return emptyStore;
 }
 
-/**
- * Override styles for property components inside chain cards.
- * The property components are designed for compact ReactFlow nodes —
- * here we give them more breathing room.
- */
-const chainPropertyStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(3),
-
-    /* Labels */
-    "& .property-label": {
-      marginBottom: theme.spacing(1),
-    },
-    "& .property-label label": {
-      fontSize: theme.fontSizeSmall,
-      fontWeight: 500,
-      color: theme.vars.palette.text.secondary,
-      marginBottom: 0,
-    },
-
-    /* Number inputs: give the value a visible container */
-    "& .number-input": {
-      width: "100%",
-      borderRadius: theme.shape.borderRadius,
-      backgroundColor: theme.vars.palette.action.hover,
-      padding: theme.spacing(1, 1),
-      cursor: "ew-resize",
-    },
-    "& .number-input .value": {
-      fontSize: theme.fontSizeNormal,
-    },
-
-    /* Text fields and selects */
-    "& .MuiOutlinedInput-root": {
-      fontSize: theme.fontSizeNormal,
-      minHeight: 44,
-    },
-  });
-
 export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
   nodeId,
   nodeType,
@@ -131,9 +66,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
   onSetInputMapping,
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const store = useMemo(() => getEmptyStore(), []);
-  const cssStyles = useMemo(() => chainPropertyStyles(theme), [theme]);
 
   const [activeInput, setActiveInput] = useState<string | null>(null);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
@@ -191,15 +124,14 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
 
   if (properties.length === 0) {
     return (
-      <Box sx={{ py: 1.5, textAlign: "center" }}>
-        <Text size="smaller" color="secondary" sx={{ fontStyle: "italic" }}>
+      <Box className="nt-web-chain-node-properties-2caeb9-sx-1">
+        <Text size="smaller" color="secondary" className="nt-web-chain-node-properties-2caeb9-sx-2">
           {t("pass3_1.chainNodeProperties.noConfigurableProperties")}
         </Text>
       </Box>
     );
   }
 
-  const secondary = theme.vars.palette.secondary.main;
   // The connect button is offered whenever an earlier step exists, not only
   // when one is type-compatible — otherwise there is no way to open the picker
   // and see why nothing fits.
@@ -208,7 +140,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
   return (
     <NodeContext.Provider value={store}>
       <EditorUiProvider scope="inspector">
-        <div css={cssStyles}>
+        <div className="nt-chain-node-properties-list">
           {properties.map((prop, i) => {
             const mapping = inputMappings[prop.name];
             const sourceIndex = mapping
@@ -242,24 +174,15 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                     tabIndex={0}
                     aria-haspopup="menu"
                     aria-label={t("pass3_1.chainNodeProperties.changeSource", { field: prop.title ?? prop.name })}
-                    sx={{
-                      px: 1.5,
-                      py: 1,
-                      borderRadius: BORDER_RADIUS.xs,
-                      border: `1px solid ${secondary}40`,
-                      backgroundColor: `${secondary}08`,
-                      cursor: "pointer",
-                      transition: MOTION.all,
-                      "&:hover": { backgroundColor: `${secondary}14` },
-                    }}
+                    className="nt-web-chain-node-properties-2caeb9-sx-3"
                   >
-                    <LinkIcon sx={{ fontSize: ICON_SIZE.sm, color: secondary, flexShrink: 0 }} />
-                    <FlexColumn gap={0} sx={{ flex: 1, minWidth: 0 }}>
+                    <LinkIcon className="nt-web-chain-node-properties-2caeb9-sx-4" />
+                    <FlexColumn gap={0} className="nt-web-chain-node-properties-2caeb9-sx-5">
                       <Text
                         size="small"
                         weight={600}
                         truncate
-                        sx={{ color: secondary }}
+                        className="nt-chain-node-properties-wired-title"
                       >
                         {sourceNode
                           ? `${sourceIndex + 1} · ${sourceNode.metadata.title}`
@@ -279,7 +202,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                     {!sourceCompatible && (
                       <WarningAmberIcon
                         titleAccess={t("pass3_1.chainNodeProperties.sourceTypeMismatch")}
-                        sx={{ fontSize: ICON_SIZE.sm, color: theme.vars.palette.warning.main }}
+                        className="nt-web-chain-node-properties-2caeb9-sx-6 nt-chain-node-properties-warning-icon"
                       />
                     )}
                     <ToolbarIconButton
@@ -290,8 +213,8 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                         e.stopPropagation();
                         onSetInputMapping(prop.name, null);
                       }}
-                      icon={<LinkOffIcon sx={{ fontSize: ICON_SIZE.sm, color: secondary }} />}
-                      sx={{ p: 0.5 }}
+                      icon={<LinkOffIcon className="nt-web-chain-node-properties-2caeb9-sx-6 nt-chain-node-properties-secondary-icon" />}
+                      className="nt-web-chain-node-properties-2caeb9-sx-7"
                     />
                   </FlexRow>
                 </FlexColumn>
@@ -301,18 +224,13 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
             const Component = getComponentForProperty(prop, nodeType);
             return (
               <Box
-                className="chain-property-item"
+                className="chain-property-item nt-web-chain-node-properties-2caeb9-sx-8"
                 key={prop.name}
-                sx={{ position: "relative" }}
+               
               >
                 {canConnect && (
                   <Box
-                    sx={{
-                      position: "absolute",
-                      top: -6,
-                      right: -4,
-                      zIndex: Z_INDEX.raised,
-                    }}
+                    className="nt-web-chain-node-properties-2caeb9-sx-9"
                   >
                     <ToolbarIconButton
                       size="small"
@@ -320,20 +238,13 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                       tooltip={t("pass3_1.chainNodeProperties.connectTooltip")}
                       onClick={(e) => handleOpenPicker(prop.name, e.currentTarget)}
                       icon={
-                        <AddLinkIcon sx={{ fontSize: ICON_SIZE.sm, color: secondary }} />
+                        <AddLinkIcon className="nt-web-chain-node-properties-2caeb9-sx-6 nt-chain-node-properties-secondary-icon" />
                       }
-                      sx={{
-                        p: 0.5,
-                        borderRadius: BORDER_RADIUS.xs,
-                        border: `1px solid ${secondary}40`,
-                        backgroundColor: theme.vars.palette.background.paper,
-                        transition: MOTION.all,
-                        "&:hover": { backgroundColor: `${secondary}20` },
-                      }}
+                      className="nt-web-chain-node-properties-2caeb9-sx-10"
                     />
                   </Box>
                 )}
-                <Box sx={canConnect ? { pr: 3.5 } : undefined}>
+                <Box className={canConnect ? "nt-chain-node-properties-connectable" : undefined}>
                   {createElement(Component, {
                     property: prop,
                     value,
@@ -352,9 +263,11 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
           anchorEl={anchorEl}
           open={Boolean(anchorEl) && activeInput !== null}
           onClose={handleClosePicker}
-          paperSx={{ minWidth: 300, maxHeight: 420 }}
+          slotProps={{ paper: { style: { minWidth: 300, maxHeight: 420 } } }}
         >
-          <ListSubheader
+          <li
+            className="nt-menu-group-header"
+            role="presentation"
             title={
               activeProp
                 ? t("pass3_1.chainNodeProperties.pickOutputDescription", { type: formatType(activeProp.type) })
@@ -362,7 +275,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
             }
           >
             {activeProp?.title ?? activeInput ?? ""}
-          </ListSubheader>
+          </li>
 
           {activeMapping && (
             <MenuItemPrimitive
@@ -374,16 +287,15 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
           )}
 
           {compatibleOptions.length === 0 && (
-            <EditorMenuItem disabled>
-              <ListItemText
-                primary={t("pass3_1.chainNodeProperties.noCompatibleOutputs")}
-                secondary={
-                  activeProp
-                    ? t("pass3_1.chainNodeProperties.fieldAcceptsType", { type: formatType(activeProp.type) })
-                    : undefined
-                }
-              />
-            </EditorMenuItem>
+            <MenuItemPrimitive
+              disabled
+              label={t("pass3_1.chainNodeProperties.noCompatibleOutputs")}
+              secondary={
+                activeProp
+                  ? t("pass3_1.chainNodeProperties.fieldAcceptsType", { type: formatType(activeProp.type) })
+                  : undefined
+              }
+            />
           )}
 
           {compatibleOptions.map(({ node, step, output }) => {
@@ -391,48 +303,41 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
               activeMapping?.sourceNodeId === node.id &&
               activeMapping?.sourceOutput === output.name;
             return (
-              <EditorMenuItem
+              <MenuItemPrimitive
                 key={`${node.id}-${output.name}`}
-                selected={isSelected}
-                onClick={() =>
-                  handleSelect({ sourceNodeId: node.id, sourceOutput: output.name })
-                }
-              >
-                <ListItemText
-                  primary={`${step} · ${node.metadata.title}`}
-                  secondary={
-                    node.metadata.outputs.length > 1
-                      ? `${output.name} — ${formatType(output.type)}`
-                      : formatType(output.type)
-                  }
-                />
-                {isSelected && (
-                  <ListItemIcon>
-                    <CheckIcon />
-                  </ListItemIcon>
-                )}
-              </EditorMenuItem>
-            );
-          })}
-
-          {incompatibleOptions.length > 0 && (
-            <ListSubheader>
-              {t("pass3_1.chainNodeProperties.notCompatibleWith", {
-                type: activeProp ? formatType(activeProp.type) : t("pass3_1.chainNodeProperties.thisField")
-              })}
-            </ListSubheader>
-          )}
-          {incompatibleOptions.map(({ node, step, output }) => (
-            <EditorMenuItem key={`${node.id}-${output.name}`} disabled>
-              <ListItemText
-                primary={`${step} · ${node.metadata.title}`}
+                label={`${step} · ${node.metadata.title}`}
                 secondary={
                   node.metadata.outputs.length > 1
                     ? `${output.name} — ${formatType(output.type)}`
                     : formatType(output.type)
                 }
+                checkable="radio"
+                checked={isSelected}
+                onClick={() =>
+                  handleSelect({ sourceNodeId: node.id, sourceOutput: output.name })
+                }
               />
-            </EditorMenuItem>
+            );
+          })}
+
+          {incompatibleOptions.length > 0 && (
+            <li className="nt-menu-group-header" role="presentation">
+              {t("pass3_1.chainNodeProperties.notCompatibleWith", {
+                type: activeProp ? formatType(activeProp.type) : t("pass3_1.chainNodeProperties.thisField")
+              })}
+            </li>
+          )}
+          {incompatibleOptions.map(({ node, step, output }) => (
+            <MenuItemPrimitive
+              key={`${node.id}-${output.name}`}
+              disabled
+              label={`${step} · ${node.metadata.title}`}
+              secondary={
+                node.metadata.outputs.length > 1
+                  ? `${output.name} — ${formatType(output.type)}`
+                  : formatType(output.type)
+              }
+            />
           ))}
         </EditorMenu>
       </EditorUiProvider>

@@ -1,4 +1,4 @@
-import type { CSSObject } from "@emotion/react";
+type CSSObject = Record<string, unknown>;
 import mockTheme from "../../../__mocks__/themeMock";
 import { getSharedSettingsStyles, settingsStyles } from "../settingsMenuStyles";
 import { EYEBROW } from "../../ui_primitives";
@@ -36,8 +36,6 @@ describe("settingsStyles", () => {
         mockTheme.getColorSchemeSelector("dark")
       ].color
     ).toBe(mockTheme.vars.palette.primary.light);
-    expect(styles[".MuiButton-root"]).toBeUndefined();
-    expect(styles[".MuiMenuItem-root"]).toBeUndefined();
     expect(styles[".settings-sidebar-item"].fontSize).toBe(
       mockTheme.fontSizeSmall
     );

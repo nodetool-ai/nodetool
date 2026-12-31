@@ -1,13 +1,11 @@
+import { ThemeRoot, InspectorSection } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import { InspectorSection } from "../InspectorSection";
 
 const renderSection = (props: Partial<Parameters<typeof InspectorSection>[0]> = {}) =>
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <InspectorSection title="Transform" {...props}><span>Position row</span></InspectorSection>
-  </ThemeProvider>);
+  </ThemeRoot>);
 
 describe("InspectorSection", () => {
   it("folds its rows when the title is clicked", () => {

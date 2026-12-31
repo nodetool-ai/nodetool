@@ -1,0 +1,42 @@
+@layer nt.editors {
+  .nt-web-game-viewport-6b6259-sx-1 {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .nt-web-game-viewport-6b6259-sx-2 {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-game-viewport-6b6259-sx-3 {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .nt-web-game-viewport-6b6259-sx-4 {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    touch-action: none;
+  }
+  .nt-web-game-viewport-6b6259-sx-4[data-cursor="grab"] {
+    cursor: grab;
+  }
+  .nt-web-game-viewport-6b6259-sx-4[data-cursor="grabbing"] {
+    cursor: grabbing;
+  }
+
+  .nt-game-viewport-header-icon {
+    --nt-icon-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+  }
+}

@@ -1,0 +1,35 @@
+@layer nt.editors {
+  .nt-web-entity-card-2ceca6-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-entity-card-2ceca6-sx-2 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+  }
+
+  .nt-web-entity-card-2ceca6-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-entity-card-2ceca6-sx-4 {
+    color: var(--nt-color-text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .nt-entity-card-preview {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background: var(--nt-color-bg);
+    overflow: hidden;
+  }
+
+  .nt-entity-card-no-image {
+    color: var(--nt-color-text-disabled);
+  }
+}

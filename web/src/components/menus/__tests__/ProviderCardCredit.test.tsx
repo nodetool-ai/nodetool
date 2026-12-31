@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import { useOAuthConnection } from "../../../hooks/useOAuthConnection";
 
@@ -45,7 +44,7 @@ function renderCard(key: string) {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProviderCard
           secret={{ key, is_configured: true } as never}
           meta={meta}
@@ -53,7 +52,7 @@ function renderCard(key: string) {
           onManage={jest.fn()}
           onDelete={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

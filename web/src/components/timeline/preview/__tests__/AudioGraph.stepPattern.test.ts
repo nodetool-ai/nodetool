@@ -14,13 +14,13 @@ import {
   type StepPattern,
   type WavetableMidiInstrument
 } from "@nodetool-ai/timeline";
-import { AudioGraph } from "../AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 import {
-  registerLiveDevice,
+  type LiveDeviceFactory,
   type LiveDeviceOptions,
   type LiveInstrumentDevice,
   type LiveNoteEvent
-} from "../../daw/devices/liveDevice";
+} from "@nodetool-ai/timeline-editor/daw";
 
 type Call = [string, ...number[]];
 
@@ -162,7 +162,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
     }> = [];
     const preloadedOptions: Array<LiveDeviceOptions & { controllers?: Array<{ kind: string; value: number }> }> = [];
 
-    registerLiveDevice("wavetable", async (_ctx, _inst, opts) => {
+    const makeWavetable: LiveDeviceFactory = async (_ctx, _inst, opts) => {
       preloadedOptions.push((opts ?? {}) as LiveDeviceOptions & { controllers?: Array<{ kind: string; value: number }> });
       return {
         output: { connect: jest.fn(), disconnect: jest.fn() } as unknown as AudioNode,
@@ -182,7 +182,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
         setTempo: jest.fn(),
         dispose: jest.fn()
       } as LiveInstrumentDevice;
-    });
+    };
 
     const wt1 = findInstrumentPreset("wt1-init")!.instrument as WavetableMidiInstrument;
     const track = makeTrack({
@@ -243,7 +243,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
 
     // 1. Live playback (scheduleClips)
     const liveCtx = new FakeFilterContext();
-    const liveGraph = new AudioGraph(liveCtx as unknown as BaseAudioContext);
+    const liveGraph = new AudioGraph(liveCtx as unknown as BaseAudioContext, { liveDevices: { wavetable: makeWavetable } });
     await liveGraph.scheduleClips(
       [
         { clip: noteClip, live: { bpm: 120, gridOffsetMs: 0 } },
@@ -258,7 +258,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
 
     // 2. Offline browser export (preloadLiveDevices)
     const offCtx = new FakeFilterContext();
-    const offGraph = new AudioGraph(offCtx as unknown as BaseAudioContext);
+    const offGraph = new AudioGraph(offCtx as unknown as BaseAudioContext, { liveDevices: { wavetable: makeWavetable } });
     await offGraph.preloadLiveDevices([track], [noteClip, pbClip], 120, 0);
     const lastPreload = preloadedOptions[preloadedOptions.length - 1]!;
     expect(
@@ -270,7 +270,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
     const scheduledLive: Array<{ tag: string; events: Array<LiveNoteEvent & { pitchOffset?: number }> }> = [];
     const preloadedEvents: Array<Array<LiveNoteEvent & { pitchOffset?: number }>> = [];
 
-    registerLiveDevice("drum", async (_ctx, _inst, opts) => {
+    const makeDrum: LiveDeviceFactory = async (_ctx, _inst, opts) => {
       if (opts?.events) {
         preloadedEvents.push(opts.events as Array<LiveNoteEvent & { pitchOffset?: number }>);
       }
@@ -289,7 +289,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
         setTempo: jest.fn(),
         dispose: jest.fn()
       };
-    });
+    };
 
     const dr1 = findInstrumentPreset("dr1-tr-void")!.instrument as DrumMidiInstrument;
     const track = makeTrack({
@@ -340,7 +340,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
 
     // 1. Live preview (scheduleClips)
     const liveCtx = new FakeFilterContext();
-    const liveGraph = new AudioGraph(liveCtx as unknown as BaseAudioContext);
+    const liveGraph = new AudioGraph(liveCtx as unknown as BaseAudioContext, { liveDevices: { drum: makeDrum } });
     await liveGraph.scheduleClips(
       [{ clip: harmonizedClip, live: { bpm: 120, gridOffsetMs: 0 } }],
       [track],
@@ -352,7 +352,7 @@ describe("SQ1 Fix Round — AudioGraph filter cutoffHz automation (Wave 5)", () 
 
     // 2. Offline browser export (preloadLiveDevices)
     const offCtx = new FakeFilterContext();
-    const offGraph = new AudioGraph(offCtx as unknown as BaseAudioContext);
+    const offGraph = new AudioGraph(offCtx as unknown as BaseAudioContext, { liveDevices: { drum: makeDrum } });
     await offGraph.preloadLiveDevices([track], [harmonizedClip], 120, 0);
     const offOn = preloadedEvents.flat().find((e) => e.on);
     expect(offOn?.pitch).toBe(dr1.baseNote);

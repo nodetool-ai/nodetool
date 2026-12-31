@@ -1,22 +1,20 @@
+import { ThemeRoot, ButtonGroup } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ButtonGroup } from "../ButtonGroup";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { Button } from "@mui/material";
+import { EditorButton } from "../index";
 
 describe("ButtonGroup", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 
   it("renders children buttons", () => {
     renderWithTheme(
       <ButtonGroup>
-        <Button>Left</Button>
-        <Button>Right</Button>
+        <EditorButton>Left</EditorButton>
+        <EditorButton>Right</EditorButton>
       </ButtonGroup>
     );
     expect(screen.getByText("Left")).toBeInTheDocument();
@@ -26,8 +24,8 @@ describe("ButtonGroup", () => {
   it("renders in compact mode", () => {
     renderWithTheme(
       <ButtonGroup compact>
-        <Button>A</Button>
-        <Button>B</Button>
+        <EditorButton>A</EditorButton>
+        <EditorButton>B</EditorButton>
       </ButtonGroup>
     );
     expect(screen.getByText("A")).toBeInTheDocument();
@@ -35,23 +33,25 @@ describe("ButtonGroup", () => {
   });
 
   it("renders vertical orientation", () => {
-    const { container } = renderWithTheme(
+    renderWithTheme(
       <ButtonGroup orientation="vertical">
-        <Button>Top</Button>
-        <Button>Bottom</Button>
+        <EditorButton>Top</EditorButton>
+        <EditorButton>Bottom</EditorButton>
       </ButtonGroup>
     );
-    const group = container.querySelector(".MuiButtonGroup-root");
+    const group = screen.getByRole("group");
     expect(group).toBeInTheDocument();
+    expect(group).toHaveClass("nt-button-group", "nt-button-group--vertical");
   });
 
   it("renders full width", () => {
-    const { container } = renderWithTheme(
+    renderWithTheme(
       <ButtonGroup fullWidth>
-        <Button>Full</Button>
+        <EditorButton>Full</EditorButton>
       </ButtonGroup>
     );
-    const group = container.querySelector(".MuiButtonGroup-root");
+    const group = screen.getByRole("group");
     expect(group).toBeInTheDocument();
+    expect(group).toHaveClass("nt-button-group", "nt-button-group--full-width");
   });
 });

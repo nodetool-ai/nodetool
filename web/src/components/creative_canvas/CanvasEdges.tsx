@@ -1,152 +1,368 @@
 /**
- * Relationship edges. Annotation arrows are drawn by the person and carry an
- * optional label. `derived_from` edges are the history: which card each card
- * came from. Neither kind executes anything.
+ * Relationship edges rendered in `<CanvasStage>`'s raised `edges` slot above
+ * items. Annotation arrows are drawn by the person and carry an optional label;
+ * `derived_from` edges record provenance history. Neither kind executes anything.
  */
 
-import { memo, useEffect, useRef, useState } from "react";
-import {
-  BaseEdge,
-  EdgeLabelRenderer,
-  useInternalNode,
-  type Edge,
-  type EdgeProps,
-  type InternalNode
-} from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 
-import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import { arrowGeometry, type Rect } from "./layout";
-import type { RelationshipType } from "./types";
-import { BORDER_RADIUS, Box, SPACING, Text, Z_INDEX } from "../ui_primitives";
+import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import { planVisibleEdges } from "./edgeLayout";
+import type { CanvasRelationship } from "./types";
+import { Box, Text } from "../ui_primitives";
+import "./CanvasEdges.css";
 
-export type CanvasEdgeData = { kind: RelationshipType; label?: string };
-export type CanvasEdge = Edge<CanvasEdgeData>;
+export interface CanvasEdgesLayerProps {
+  readonly slot: StageSlotContext;
+  readonly relationships: readonly CanvasRelationship[];
+  readonly selectedEdgeIds: readonly string[];
+  readonly laterResults: ReadonlySet<string>;
+  readonly onSelectEdge: (id: string) => void;
+}
 
-const nodeRect = (node: InternalNode): Rect => ({
-  x: node.internals.positionAbsolute.x,
-  y: node.internals.positionAbsolute.y,
-  width: node.measured.width ?? 0,
-  height: node.measured.height ?? 0
-});
+interface EdgeLabelChipProps {
+  readonly id: string;
+  readonly history: boolean;
+  readonly label: string | undefined;
+  readonly tag: number | undefined;
+  readonly selected: boolean;
+  readonly stroke: string;
+  readonly x: number;
+  readonly y: number;
+  readonly onSelectEdge: (id: string) => void;
+}
 
-const RelationshipEdgeView = ({
-  id,
-  source,
-  target,
-  data,
-  selected,
-  markerEnd
-}: EdgeProps<CanvasEdge>): React.ReactElement | null => {
-  const theme = useTheme();
-  const store = useCreativeCanvasStoreApi();
-  const sourceNode = useInternalNode(source);
-  const targetNode = useInternalNode(target);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(data?.label ?? "");
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (editing) {
-      setDraft(data?.label ?? "");
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-  }, [editing, data?.label]);
-
-  if (!sourceNode || !targetNode) {
-    return null;
-  }
-  const history = data?.kind === "derived_from";
-  const { start, control, end, label } = arrowGeometry(
-    nodeRect(sourceNode),
-    nodeRect(targetNode),
-    history ? 0 : undefined
-  );
-  const path = `M ${start.x} ${start.y} Q ${control.x} ${control.y} ${end.x} ${end.y}`;
-
-  const stroke = history
-    ? theme.vars.palette.text.secondary
-    : selected
-      ? theme.vars.palette.primary.main
-      : theme.vars.palette.error.main;
-
-  const commit = (): void => {
-    setEditing(false);
-    if (draft !== (data?.label ?? "")) {
-      store.getState().updateRelationship(id, { label: draft || undefined });
-    }
-  };
-
-  return (
-    <>
-      <BaseEdge
-        id={id}
-        path={path}
-        markerEnd={markerEnd}
-        interactionWidth={16}
-        style={{
-          stroke,
-          strokeWidth: history ? 1.5 : 3,
-          strokeDasharray: history ? "4 6" : undefined,
-          strokeLinecap: "round",
-          opacity: history ? 0.7 : 1
-        }}
-      />
-      {(data?.label || editing || (selected && !history)) && (
-        <EdgeLabelRenderer>
-          <Box
-            className="nodrag nopan"
-            onDoubleClick={() => !history && setEditing(true)}
-            sx={{
-              position: "absolute",
-              transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
-              pointerEvents: "all",
-              // The line is painted in its own raised layer.
-              zIndex: Z_INDEX.dropdown,
-              px: SPACING.sm,
-              py: SPACING.micro,
-              borderRadius: BORDER_RADIUS.sm,
-              bgcolor: theme.vars.palette.background.paper,
-              border: `1px solid ${history ? theme.vars.palette.divider : stroke}`,
-              color:
-                history || !data?.label
-                  ? theme.vars.palette.text.secondary
-                  : theme.vars.palette.text.primary
-            }}
-          >
-            {editing ? (
-              <Box
-                component="input"
-                ref={inputRef}
-                value={draft}
-                placeholder="Label"
-                onChange={(event: React.ChangeEvent<HTMLInputElement>) => setDraft(event.target.value)}
-                onBlur={commit}
-                onKeyDown={(event: React.KeyboardEvent) => {
-                  event.stopPropagation();
-                  if (event.key === "Enter" || event.key === "Escape") {
-                    commit();
-                  }
-                }}
-                sx={{
-                  border: "none",
-                  outline: "none",
-                  background: "transparent",
-                  color: "inherit",
-                  font: "inherit",
-                  width: 160
-                }}
-              />
-            ) : (
-              <Text size={history ? "smaller" : "small"} color="inherit" weight={history ? 400 : 500}>
-                {data?.label || "Double-click to label"}
-              </Text>
-            )}
-          </Box>
-        </EdgeLabelRenderer>
-      )}
-    </>
-  );
+const edgeAccessibleName = (
+  label: string | undefined,
+  tag: number | undefined
+): string => {
+  const prefix = tag !== undefined ? `Annotation arrow ${tag}` : "Annotation arrow";
+  return label ? `${prefix}: ${label}` : `${prefix}, unlabeled`;
 };
 
-export const canvasEdgeTypes = { relationship: memo(RelationshipEdgeView) };
+const EdgeLabelChip = memo(
+  ({
+    id,
+    history,
+    label,
+    tag,
+    selected,
+    stroke,
+    x,
+    y,
+    onSelectEdge
+  }: EdgeLabelChipProps): React.ReactElement | null => {
+    const store = useCreativeCanvasStoreApi();
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(label ?? "");
+    const inputRef = useRef<HTMLInputElement>(null);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const cancelledRef = useRef(false);
+
+    useEffect(() => {
+      if (editing) {
+        cancelledRef.current = false;
+        setDraft(label ?? "");
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }
+    }, [editing, label]);
+
+    if (history && !label) {
+      return null;
+    }
+
+    const restoreButtonFocus = (): void => {
+      requestAnimationFrame(() => buttonRef.current?.focus());
+    };
+
+    const commit = (restoreFocus = false): void => {
+      if (cancelledRef.current) {
+        return;
+      }
+      setEditing(false);
+      if (draft !== (label ?? "")) {
+        store.getState().updateRelationship(id, { label: draft || undefined });
+      }
+      if (restoreFocus) {
+        restoreButtonFocus();
+      }
+    };
+
+    const cancel = (): void => {
+      cancelledRef.current = true;
+      setDraft(label ?? "");
+      setEditing(false);
+      restoreButtonFocus();
+    };
+
+    if (history) {
+      return (
+        <Box
+          data-stage-interactive="drag select keys"
+          data-variant="history"
+          style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+          className="nt-web-canvas-edges-06ebe6-sx-1"
+        >
+          <Text size="smaller" color="inherit" weight={400}>
+            {label}
+          </Text>
+        </Box>
+      );
+    }
+
+    if (editing) {
+      return (
+        <Box
+          data-stage-interactive="drag select keys"
+          data-variant="editing"
+          style={
+            {
+              transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+              "--nt-edge-stroke": stroke
+            } as React.CSSProperties
+          }
+          className="nt-web-canvas-edges-06ebe6-sx-1"
+        >
+          <Box
+            component="input"
+            ref={inputRef}
+            aria-label="Annotation arrow label"
+            value={draft}
+            placeholder="Label"
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              setDraft(event.target.value)
+            }
+            onBlur={() => commit(false)}
+            onKeyDown={(event: React.KeyboardEvent) => {
+              event.stopPropagation();
+              if (event.key === "Enter") {
+                event.preventDefault();
+                commit(true);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                cancel();
+              }
+            }}
+            className="nt-web-canvas-edges-06ebe6-sx-2"
+          />
+        </Box>
+      );
+    }
+
+    const visibleChip = Boolean(label) || selected;
+
+    return (
+      <Box
+        component="button"
+        type="button"
+        ref={buttonRef}
+        data-stage-interactive="drag select keys"
+        data-edge-control-id={id}
+        aria-label={edgeAccessibleName(label, tag)}
+        aria-pressed={selected}
+        onClick={(event: React.MouseEvent) => {
+          event.stopPropagation();
+          onSelectEdge(id);
+        }}
+        onDoubleClick={(event: React.MouseEvent) => {
+          event.stopPropagation();
+          onSelectEdge(id);
+          setEditing(true);
+        }}
+        onKeyDown={(event: React.KeyboardEvent) => {
+          if (event.key === " ") {
+            event.preventDefault();
+            event.stopPropagation();
+            onSelectEdge(id);
+          } else if (event.key === "Enter" || event.key === "F2") {
+            event.preventDefault();
+            event.stopPropagation();
+            onSelectEdge(id);
+            setEditing(true);
+          }
+        }}
+        data-visible={visibleChip ? "true" : undefined}
+        data-has-label={label ? "true" : undefined}
+        style={
+          {
+            transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+            "--nt-edge-stroke": stroke
+          } as React.CSSProperties
+        }
+        className="nt-web-canvas-edges-06ebe6-sx-3"
+      >
+        {visibleChip ? (
+          <Text size="small" color="inherit" weight={500}>
+            {label || "Double-click to label"}
+          </Text>
+        ) : (
+          <Text size="smaller" color="inherit" weight={500}>
+            Label
+          </Text>
+        )}
+      </Box>
+    );
+  }
+);
+EdgeLabelChip.displayName = "EdgeLabelChip";
+
+export const CanvasEdgesLayer = memo(
+  ({
+    slot,
+    relationships,
+    selectedEdgeIds,
+    laterResults,
+    onSelectEdge
+  }: CanvasEdgesLayerProps): React.ReactElement | null => {
+    const tags = useCreativeCanvas((state) => state.tags);
+    const markerPrefix = useId();
+    const selectedItemSet = useMemo(
+      () => new Set(slot.selectedIds),
+      [slot.selectedIds]
+    );
+    const selectedEdgeSet = useMemo(
+      () => new Set(selectedEdgeIds),
+      [selectedEdgeIds]
+    );
+
+    const annotationMarkerId = `${markerPrefix}-ann`;
+    const annotationSelectedMarkerId = `${markerPrefix}-ann-sel`;
+    const derivedMarkerId = `${markerPrefix}-der`;
+
+    const planned = useMemo(
+      () =>
+        planVisibleEdges({
+          relationships,
+          absoluteRects: slot.absoluteRects,
+          selectedItemIds: selectedItemSet,
+          laterResults,
+          selectedEdgeIds: selectedEdgeSet
+        }),
+      [
+        relationships,
+        slot.absoluteRects,
+        selectedItemSet,
+        laterResults,
+        selectedEdgeSet
+      ]
+    );
+
+    if (planned.length === 0) {
+      return null;
+    }
+
+    return (
+      <>
+        <svg
+          width="100%"
+          height="100%"
+          className="nt-canvas-edges-svg"
+        >
+          <defs>
+            <marker
+              id={annotationMarkerId}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--nt-color-error)" />
+            </marker>
+            <marker
+              id={annotationSelectedMarkerId}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--nt-color-primary)" />
+            </marker>
+            <marker
+              id={derivedMarkerId}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="5"
+              markerHeight="5"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--nt-color-text-secondary)" />
+            </marker>
+          </defs>
+          {planned.map(({ rel, history, selected, path }) => {
+            const stroke = history
+              ? "var(--nt-color-text-secondary)"
+              : selected
+                ? "var(--nt-color-primary)"
+                : "var(--nt-color-error)";
+            const markerId = history
+              ? derivedMarkerId
+              : selected
+                ? annotationSelectedMarkerId
+                : annotationMarkerId;
+            return (
+              <g
+                key={rel.id}
+                data-edge-id={rel.id}
+                data-selected={selected ? "true" : undefined}
+              >
+                <path
+                  d={path}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={history ? 1.5 : 3}
+                  strokeDasharray={history ? "4 6" : undefined}
+                  strokeLinecap="round"
+                  opacity={history ? 0.7 : 1}
+                  markerEnd={`url(#${markerId})`}
+                  className="nt-canvas-edge-line"
+                />
+                {!history && (
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={16}
+                    data-stage-interactive="drag select"
+                    className="nt-canvas-edge-hit"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelectEdge(rel.id);
+                    }}
+                  />
+                )}
+              </g>
+            );
+          })}
+        </svg>
+        {planned.map(({ rel, history, selected, labelPos, label }) => {
+          const stroke = history
+            ? "var(--nt-color-text-secondary)"
+            : selected
+              ? "var(--nt-color-primary)"
+              : "var(--nt-color-error)";
+          return (
+            <EdgeLabelChip
+              key={rel.id}
+              id={rel.id}
+              history={history}
+              label={label}
+              tag={tags[rel.id]}
+              selected={selected}
+              stroke={stroke}
+              x={labelPos.x}
+              y={labelPos.y}
+              onSelectEdge={onSelectEdge}
+            />
+          );
+        })}
+      </>
+    );
+  }
+);
+CanvasEdgesLayer.displayName = "CanvasEdgesLayer";

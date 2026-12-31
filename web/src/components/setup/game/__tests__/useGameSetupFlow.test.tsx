@@ -47,7 +47,7 @@ jest.mock("../../../../hooks/game/useBuildGame", () => ({
     dismissJoinedError: jest.fn()
   })
 }));
-jest.mock("../../../../hooks/storyboard/shotCostPricing", () => ({
+jest.mock("../../../../editor_host/storyboard/shotCostPricing", () => ({
   priceRenderStep: () => ({ cost: 0.01 })
 }));
 

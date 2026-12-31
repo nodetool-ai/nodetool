@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockNodeState = {
   workflow: { id: "wf-1" },
@@ -40,7 +39,7 @@ jest.mock("../../../serverState/useTriggers", () => {
 import TriggerActivationButton from "../TriggerActivationButton";
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 interface RegistrationOverrides {
   id?: string;

@@ -4,32 +4,19 @@
  */
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import { DashboardOutlinedIcon, MovieCreationOutlinedIcon, MovieOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { LOOSE_PROJECT_ID, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { trpc } from "../../trpc/client";
-import {
-  Box,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  LoadingSpinner,
-  ScrollArea,
-  SPACING
-} from "../ui_primitives";
+import { Box, EditorButton, EmptyState, FlexColumn, FlexRow, GAP, LoadingSpinner, ScrollArea } from "../ui_primitives";
 import ProjectDocumentCard from "../projects/ProjectDocumentCard";
-import StartSection, { START_CARD_GRID_SX } from "../projects/StartSection";
+import StartSection from "../projects/StartSection";
 import ErrorBanner from "../support/ErrorBanner";
 import { useNewDocumentCatalog } from "../workspace/newDocumentCatalog";
 import { useGuidedFlowStarters } from "../workspace/useGuidedFlowStarters";
 import type { ProjectDocument } from "../projects/projectStatus";
+import "./ScenesPage.css";
 
-/** Widest the page's column grows, in px, as on Home. */
-const PAGE_WIDTH = 1200;
 /** The documentPage endpoint's largest page. */
 const DOCUMENT_PAGE_LIMIT = 50;
 
@@ -125,9 +112,7 @@ const ScenesPage = () => {
 
   return (
     <ScrollArea fullHeight>
-      <FlexColumn
-        sx={{ maxWidth: PAGE_WIDTH, mx: "auto", width: "100%", px: SPACING.xl, py: SPACING.xl }}
-      >
+      <FlexColumn className="nt-web-scenes-page-3ffe92-sx-1">
         <StartSection
           id="simple-scenes"
           title={t("simple_entry.scenes.title")}
@@ -158,7 +143,7 @@ const ScenesPage = () => {
               {renderCreateActions("normal")}
             </FlexColumn>
           ) : (
-            <Box sx={START_CARD_GRID_SX}>
+            <Box className="nt-web-scenes-page-card-grid">
               {scenes.map((d) => (
                 <ProjectDocumentCard
                   key={`${d.type}:${d.ref}`}
@@ -172,7 +157,7 @@ const ScenesPage = () => {
                         color="primary"
                         density="compact"
                         onClick={() => openUse(d)}
-                        sx={{ flex: 1 }}
+                        className="nt-web-scenes-page-3ffe92-sx-2"
                       >
                         {t("simple_entry.modes.use")}
                       </EditorButton>
@@ -181,7 +166,7 @@ const ScenesPage = () => {
                         color="inherit"
                         density="compact"
                         onClick={() => openEdit(d)}
-                        sx={{ flex: 1 }}
+                        className="nt-web-scenes-page-3ffe92-sx-2"
                       >
                         {t("simple_entry.modes.edit")}
                       </EditorButton>

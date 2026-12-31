@@ -26,17 +26,17 @@ import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
 import {
   sameMediaRef,
-  useStoryboardStore,
   type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
+} from "@nodetool-ai/storyboard-editor/store";
 import {
   boardToDocument,
   responseToBoard
-} from "../../hooks/storyboard/useStoryboardServerSync";
+} from "@nodetool-ai/storyboard-editor/sync";
 import {
   flushStoryboardSave,
   hasStoryboardSaver
-} from "../../hooks/storyboard/storyboardSaveRegistry";
+} from "@nodetool-ai/storyboard-editor/storyboardSaveRegistry";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";
@@ -271,7 +271,7 @@ const hydrateBoardFromServer = async (
   storyboardId: string
 ): Promise<{ board: StoryboardBoard; revision: string }> => {
   const res = await trpcClient.storyboards.get.query({ id: storyboardId });
-  const sbStore = useStoryboardStore.getState();
+  const sbStore = getCanvasStoryboardStore().getState();
   const serverBoard = responseToBoard(res);
   sbStore.loadBoard(storyboardId, serverBoard);
   sbStore.setServerRevision(storyboardId, res.updatedAt, {
@@ -279,7 +279,7 @@ const hydrateBoardFromServer = async (
     id: storyboardId,
     updatedAt: 0
   });
-  const loaded = useStoryboardStore.getState().getBoard(storyboardId);
+  const loaded = getCanvasStoryboardStore().getState().getBoard(storyboardId);
   if (!loaded) {
     throw new Error("Could not load storyboard.");
   }
@@ -364,7 +364,7 @@ const rollbackShotPlacementInStore = (
   keyframeRef: ImageRef,
   snapshot: PlacementSnapshot
 ): void => {
-  const sbStore = useStoryboardStore.getState();
+  const sbStore = getCanvasStoryboardStore().getState();
   const current = sbStore.getBoard(storyboardId);
   if (!current) {
     return;
@@ -912,14 +912,14 @@ const applyKeyframeToShot = (
   shotId: string,
   keyframeRef: ImageRef
 ): void => {
-  const sbStore = useStoryboardStore.getState();
+  const sbStore = getCanvasStoryboardStore().getState();
   if (!sbStore.getBoard(storyboardId)?.shots.some((shot) => shot.id === shotId)) {
     throw new Error("Target shot was not found in the storyboard.");
   }
 
   sbStore.appendShotKeyframeVersion(storyboardId, shotId, keyframeRef);
 
-  const shotAfterAppend = useStoryboardStore
+  const shotAfterAppend = getCanvasStoryboardStore()
     .getState()
     .getBoard(storyboardId)
     ?.shots.find((shot) => shot.id === shotId);
@@ -930,7 +930,7 @@ const applyKeyframeToShot = (
     sameMediaRef(version, keyframeRef)
   );
   if (versionIndex >= 0) {
-    useStoryboardStore
+    getCanvasStoryboardStore()
       .getState()
       .acceptKeyframeVersion(storyboardId, shotId, versionIndex);
   }
@@ -941,7 +941,7 @@ const shotHasActiveKeyframe = (
   shotId: string,
   keyframeRef: ImageRef
 ): boolean => {
-  const shot = useStoryboardStore
+  const shot = getCanvasStoryboardStore()
     .getState()
     .getBoard(storyboardId)
     ?.shots.find((candidate) => candidate.id === shotId);
@@ -1073,7 +1073,8 @@ export const placeInShot = async (
   };
 
   const finalShot = await serializeForBoard(storyboardId, async () => {
-    const sbStore = useStoryboardStore.getState();
+    const storyboardStore = getCanvasStoryboardStore();
+    const sbStore = storyboardStore.getState();
     if (!sbStore.getBoard(storyboardId)) {
       await hydrateBoardFromServer(storyboardId);
     }
@@ -1094,7 +1095,7 @@ export const placeInShot = async (
         }
       }
     } else {
-      const initialStoreState = useStoryboardStore.getState();
+      const initialStoreState = storyboardStore.getState();
       if (!initialStoreState.getBoard(storyboardId)) {
         throw new Error("Storyboard is unavailable.");
       }
@@ -1103,14 +1104,14 @@ export const placeInShot = async (
         getAcknowledgedStoryboardSnapshot(storyboardId, initialRevision);
 
       for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
-        const currentBoard = useStoryboardStore.getState().getBoard(storyboardId);
+        const currentBoard = storyboardStore.getState().getBoard(storyboardId);
         if (!currentBoard) {
           throw new Error("Storyboard is unavailable.");
         }
         const snapshot = capturePlacementSnapshot(currentBoard, shotId, keyframeRef);
         applyKeyframeToShot(storyboardId, shotId, keyframeRef);
 
-        const updatedBoard = useStoryboardStore.getState().getBoard(storyboardId);
+        const updatedBoard = storyboardStore.getState().getBoard(storyboardId);
         if (!updatedBoard) {
           throw new Error("Storyboard is unavailable.");
         }
@@ -1119,7 +1120,7 @@ export const placeInShot = async (
           snapshot.appliedStatus = appliedShot.status;
         }
         const baseUpdatedAt =
-          useStoryboardStore.getState().serverRevisions[storyboardId];
+          storyboardStore.getState().serverRevisions[storyboardId];
         const updatePayload: Parameters<
           typeof trpcClient.storyboards.update.mutate
         >[0] = {
@@ -1134,7 +1135,7 @@ export const placeInShot = async (
 
         try {
           const saved = await trpcClient.storyboards.update.mutate(updatePayload);
-          useStoryboardStore
+          storyboardStore
             .getState()
             .setServerRevision(storyboardId, saved.updatedAt, updatedBoard);
           break;
@@ -1142,7 +1143,7 @@ export const placeInShot = async (
           if (isCasConflictError(err)) {
             const res = await trpcClient.storyboards.get.query({ id: storyboardId });
             const serverBoard = responseToBoard(res);
-            const sb = useStoryboardStore.getState();
+            const sb = storyboardStore.getState();
             const liveBoard = sb.getBoard(storyboardId);
             if (liveBoard) {
               if (!serverBaseline) {
@@ -1198,7 +1199,7 @@ export const placeInShot = async (
 
     invalidateStoryboardQueries(storyboardId);
 
-    const shot = useStoryboardStore
+    const shot = storyboardStore
       .getState()
       .getBoard(storyboardId)
       ?.shots.find((candidate) => candidate.id === shotId);

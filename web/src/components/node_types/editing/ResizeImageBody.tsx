@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ResizeImageBody — bespoke body for `nodetool.image.ResizeImage`.
  *
@@ -7,18 +6,9 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import LinkIcon from "@mui/icons-material/Link";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
+import { LinkIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
 
-import { SPACING,
-  FlexRow,
-  NodeSlider,
-  StateIconButton,
-  ToggleGroup,
-  ToggleOption, BORDER_RADIUS, MediaLabel } from "../../ui_primitives";
+import { SPACING, FlexRow, NodeSlider, StateIconButton, ToggleGroup, ToggleOption, MediaLabel, EditorButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -31,115 +21,13 @@ import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import { asImageRef } from "../../../utils/imageRef";
 import { RESIZE_IMAGE_NODE_TYPE } from "../../../constants/nodeTypes";
+import "./ResizeImageBody.css";
 
 type ResizeImageMode = "scale" | "dimensions" | "fit";
 
 const PRESETS: ReadonlyArray<number> = [256, 512, 768, 1024];
 const SCALE_MIN = 0.1;
 const SCALE_MAX = 10;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.resize-image-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "visible",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& > .handle-column": {
-        top: 0,
-        bottom: 0,
-        left: `calc(${theme.spacing(0)})`
-      },
-      "& img": {
-        display: "block",
-        width: "100%",
-        height: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".mode-row": {
-      flex: "0 0 auto",
-      padding: `0 ${theme.spacing(SPACING.micro)}`
-    },
-    ".controls-row": {
-      flex: "0 0 auto",
-      display: "flex",
-      alignItems: "flex-end",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".scale-controls": {
-      flex: "0 0 auto",
-      display: "grid",
-      gridTemplateColumns: "minmax(0, auto) minmax(40px, 1fr) auto",
-      columnGap: theme.spacing(SPACING.xs),
-      alignItems: "center",
-      padding: `0 ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.micro)}`
-    },
-    ".ctrl-label": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "normal"
-    },
-    ".ctrl-value": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.primary,
-      minWidth: 32,
-      textAlign: "right"
-    },
-    ".dim-field": {
-      flex: "1 1 50%",
-      minWidth: 0
-    },
-    ".presets-row": {
-      flex: "0 0 auto",
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.micro),
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.micro)} 0`
-    },
-    ".presets-label": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "normal"
-    },
-    ".preset-chip": {
-      cursor: "pointer",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      background: "transparent",
-      color: theme.vars.palette.text.primary,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      lineHeight: 1,
-      "&:hover": {
-        borderColor: theme.vars.palette.primary.main
-      },
-      "&.active": {
-        borderColor: theme.vars.palette.primary.main,
-        color: theme.vars.palette.primary.main
-      }
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface ResizeImageBodyProps {
   id: string;
@@ -161,9 +49,6 @@ const ResizeImageBodyInner: React.FC<ResizeImageBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
     () => properties.filter((p) => p.name === "image"),
@@ -262,7 +147,7 @@ const ResizeImageBodyInner: React.FC<ResizeImageBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="resize-image-body" data-bespoke-body="ResizeImage">
+    <div className="resize-image-body nt-web-resize-image-body-99113f-styles" data-bespoke-body="ResizeImage">
       <div className="preview-area">
         <ImagePreview value={previewValue} />
         {previewRef?.width != null && previewRef.height != null && (
@@ -361,15 +246,16 @@ const ResizeImageBodyInner: React.FC<ResizeImageBodyProps> = ({
               {PRESETS.map((size) => {
                 const active = widthValue === size && heightValue === size;
                 return (
-                  <button
+                  <EditorButton
                     key={size}
-                    type="button"
+                    variant="text"
+                    density="compact"
                     className={`preset-chip nodrag${active ? " active" : ""}`}
                     onClick={() => applyPreset(size)}
                     aria-label={t("i18n-next46.resizeImage.setSize", { size })}
                   >
                     {size}
-                  </button>
+                  </EditorButton>
                 );
               })}
             </div>

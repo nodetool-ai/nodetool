@@ -5,8 +5,8 @@
  * presets filed under project "default", so a step that looked the choice up
  * in the active project's entities alone sent every batch without its style.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { StylePresetEntity } from "../../../../serverState/useStylePresets";
@@ -43,7 +43,7 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
 const mockGenerateVariations = jest.fn(
   async (_request: { prompt: string }) => [] as { layerId: string }[]
 );
-jest.mock("../../../../hooks/sketch/useGenerateVariations", () => ({
+jest.mock("../../../../editor_host/sketch/hooks/useGenerateVariations", () => ({
   useGenerateVariations: () => ({
     generateVariations: (request: { prompt: string }) =>
       mockGenerateVariations(request)
@@ -51,10 +51,9 @@ jest.mock("../../../../hooks/sketch/useGenerateVariations", () => ({
 }));
 
 import { LookStep, useLookStep, type LookStepControls } from "../LookStep";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useProviderOnboardingStore } from "../../../../stores/ProviderOnboardingStore";
-import { useSketchStore } from "../../../sketch/state/useSketchStore";
-import { createDefaultDocument } from "../../../sketch/types";
+import { useSketchStore } from "../../../../editor_host/sketch/stores/SketchInstance";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
 import useModelPreferencesStore from "../../../../stores/ModelPreferencesStore";
 
 beforeEach(() => {
@@ -104,9 +103,9 @@ describe("LookStep with no image provider", () => {
       refetchModels: jest.fn()
     } as unknown as LookStepControls;
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LookStep look={look} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText(/No image provider is connected/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Connect a provider" }));
@@ -129,9 +128,9 @@ describe("LookStep when the model list fails", () => {
     } as unknown as LookStepControls;
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <LookStep look={look} />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();

@@ -2,11 +2,11 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createExtensionRequest, makeClip } from "@nodetool-ai/timeline";
 import type { ExtensionRequest } from "@nodetool-ai/timeline";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import {
   useExtensionJobsStore,
   useTimelineExtension
-} from "../useTimelineExtension";
+} from "../../../editor_host/timeline/useTimelineExtension";
 import type { GenerationLookup } from "../../../lib/websocket/lookupGenerations";
 
 const mockSubmit =
@@ -73,6 +73,21 @@ describe("extension request lifecycle", () => {
     expect(job.status).toBe("ready");
     expect(job.request.source.sourceAssetId).toBe("source");
     expect(mockWatch).not.toHaveBeenCalled();
+  });
+
+  it("waits for the owning sequence before recovering a persisted extension", () => {
+    const request = createExtensionRequest({
+      ...input,
+      clip,
+      sequenceId: "pending-sequence",
+      requestId: "waiting-request"
+    });
+    useExtensionJobsStore.getState().put({ request, status: "running" });
+    const { result } = renderHook(() => useTimelineExtension("pending-sequence"));
+    result.current.recover(request);
+    expect(mockWatch).not.toHaveBeenCalled();
+    act(() => useTimelineStore.setState({sequenceId: "pending-sequence"}));
+    expect(mockWatch).toHaveBeenCalledTimes(1);
   });
 
   it("recovers persisted in-flight requests without resubmitting generation", async () => {

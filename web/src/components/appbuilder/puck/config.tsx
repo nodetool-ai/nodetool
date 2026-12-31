@@ -1,25 +1,19 @@
-/** @jsxImportSource @emotion/react */
 import React, { useMemo } from "react";
 import { type TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { Config, ArrayField, Field } from "@puckeditor/core";
-import type { Theme } from "@mui/material/styles";
-import type { SystemCssProperties } from "@mui/system";
 
 import {
   Box,
   Text,
   FlexColumn,
-  SPACING,
-  SPACING_PX
+  SPACING
 } from "../../ui_primitives";
 import {
-  APP_ROOT_STYLES,
   APP_THEMES,
-  PHONE_WIDTH_QUERY,
-  appThemeFrame,
   resolveAppTheme
 } from "../appThemes";
+import "./config.css";
 import { useAppRuntimeContext } from "../runtime/AppRuntimeContext";
 import {
   bindingField,
@@ -299,43 +293,18 @@ const AppRoot: React.FC<{
 }> = ({ title, theme, children }) => {
   const { theme: documentTheme } = useAppRuntimeContext();
   const appTheme = resolveAppTheme(theme ?? documentTheme);
-  const widthSx: SystemCssProperties<Theme> = {};
-  if (appTheme.maxWidth) {
-    widthSx.maxWidth = appTheme.maxWidth;
-    widthSx.mx = "auto";
-  }
-  const frameSx = {
-    width: "100%",
-    ...widthSx,
-    ...appThemeFrame(appTheme),
-    // The root zone renders as a single direct div in both the editor
-    // (Puck's DropZone) and the runtime (a plain wrapper div); style
-    // its children as a gapped flex column so top-level widgets get
-    // the same vertical rhythm as slot contents (see slotStack in
-    // widgets.tsx) in both surfaces.
-    "& > div": {
-      display: "flex",
-      flexDirection: "column",
-      gap: `${SPACING_PX.xxl}px`,
-      width: "100%"
-    }
-  };
   return (
     <Box
-      sx={{
-        ...APP_ROOT_STYLES,
-        p: appTheme.padding,
-        // A phone has no width to spare for the desktop gutter.
-        [PHONE_WIDTH_QUERY]: { p: SPACING.lg },
-        minHeight: "100%",
-        backgroundColor: appTheme.surface,
-        color: "text.primary",
-        // Width-responsive widgets (Columns) query this container, so the
-        // editor canvas and the published app share one layout per width.
-        containerType: "inline-size"
-      }}
+      className="nt-app-root"
+      data-theme-padding={appTheme.padding === SPACING.xxl ? "xxl" : "xl"}
     >
-      <FlexColumn gap={SPACING.xxl} sx={frameSx}>
+      <FlexColumn
+        gap={SPACING.xxl}
+        className="nt-app-root-frame"
+        data-centered={appTheme.maxWidth ? "true" : undefined}
+        data-framed={appTheme.framed ? "true" : undefined}
+        style={appTheme.maxWidth ? { maxWidth: appTheme.maxWidth } : undefined}
+      >
         {title ? (
           <Text size="big" weight={600}>
             {title}

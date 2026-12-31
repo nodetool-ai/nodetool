@@ -1,73 +1,15 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 
 import React, { useCallback, useMemo, useState, useEffect, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, Text, Caption, EditorButton, LoadingSpinner, Chip, CloseButton, FlexRow, FlexColumn, CopyButton, Box, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import { Tooltip, Text, Caption, EditorButton, LoadingSpinner, Chip, CloseButton, FlexRow, FlexColumn, CopyButton, Box, SPACING } from "../ui_primitives";
 import { ProgressBar } from "../ui_primitives";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import { useShallow } from "zustand/react/shallow";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import "./DownloadProgress.css";
 
 // Threshold in ms to consider a download stalled (30 seconds)
 const STALL_THRESHOLD_MS = 30000;
-
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    borderRadius: BORDER_RADIUS.lg,
-    padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)}`,
-    position: "relative",
-    alignItems: "stretch",
-    justifyContent: "start",
-    border: `1px solid ${theme.vars.palette.divider}`,
-    background: theme.vars.palette.background.paper,
-    boxShadow: theme.shadows[1],
-    ".download-progress-text": {
-      fontFamily: theme.fontFamily2,
-      paddingBottom: getSpacingPx(SPACING.xs),
-      width: "100%",
-      marginTop: "0",
-      fontSize: theme.fontSizeSmaller
-    },
-    ".download-status": {
-      padding: `${getSpacingPx(SPACING.sm)} 0 ${getSpacingPx(SPACING.xs)}`,
-      fontFamily: theme.fontFamily2
-    },
-    ".repo-name": {
-      lineHeight: "1.2em",
-      wordBreak: "break-word",
-      paddingRight: getSpacingPx(SPACING.xxxl),
-      fontWeight: 500
-    },
-    ".download-message": {
-      fontSize: theme.fontSizeSmall,
-      // Color is handled via dynamic style prop or class
-    },
-    ".download-progress": {
-      marginTop: getSpacingPx(SPACING.lg)
-    },
-    ".download-details": {
-      minHeight: "120px",
-      display: "grid",
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      columnGap: theme.spacing(2),
-      rowGap: theme.spacing(0.5),
-      marginTop: theme.spacing(1)
-    },
-    ".cancel-button": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-      marginTop: getSpacingPx(SPACING.lg),
-      lineHeight: "1.1em",
-      whiteSpace: "nowrap",
-      alignSelf: "start"
-    },
-    ".meta-row": {
-      marginTop: theme.spacing(1)
-    }
-  });
 
 export const DownloadProgress: React.FC<{
   name: string;
@@ -92,9 +34,6 @@ export const DownloadProgress: React.FC<{
   );
   const isDisconnected = wsConnectionState === "disconnected";
   const isReconnecting = wsConnectionState === "connecting";
-
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   // The card keeps the cancelled entry visible so the manager can show what
   // happened; the inline row dismisses itself instead.
@@ -250,20 +189,16 @@ export const DownloadProgress: React.FC<{
           component="span"
           align="center"
           gap={1}
-          sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+          className="nt-web-download-progress-80afda-sx-1"
         >
-          <FlexColumn component="span" gap={0.5} sx={{ width: 120 }}>
+          <FlexColumn component="span" gap={0.5} className="nt-web-download-progress-80afda-sx-2">
             <FlexRow component="span" align="center" justify="space-between">
-              <Caption sx={{ lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
+              <Caption className="nt-web-download-progress-80afda-sx-3">
                 {label}
               </Caption>
               {sizeLabel && (
                 <Caption
-                  sx={{
-                    lineHeight: 1,
-                    color: "text.secondary",
-                    fontVariantNumeric: "tabular-nums"
-                  }}
+                  className="nt-web-download-progress-80afda-sx-4"
                 >
                   {sizeLabel}
                 </Caption>
@@ -281,7 +216,7 @@ export const DownloadProgress: React.FC<{
               buttonSize="small"
               tooltip={t("i18n-next7.downloadProgress.cancelDownload")}
               nodrag={false}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-download-progress-80afda-sx-5"
             />
           )}
         </FlexRow>
@@ -290,7 +225,7 @@ export const DownloadProgress: React.FC<{
   }
 
   return (
-    <FlexColumn css={cssStyles} fullWidth gap={1}>
+    <FlexColumn className="nt-web-download-progress-80afda-styles" fullWidth gap={1}>
       <FlexRow className="header-row" align="center" justify="space-between" gap={1} fullWidth>
         <Text className="repo-name" size="small" weight={500}>
           {name}
@@ -306,27 +241,16 @@ export const DownloadProgress: React.FC<{
         <FlexRow align="flex-start" justify="space-between" gap={1} fullWidth>
           <Box
             component="div"
-            sx={{
-              flex: 1,
-              minWidth: 0,
-              userSelect: "text",
-              cursor: "text",
-              WebkitUserSelect: "text"
-            }}
+            className="nt-web-download-progress-80afda-sx-6"
           >
             <Text
-              className="download-message"
+              className={`download-message nt-web-download-progress-80afda-sx-7 ${
+                download.status === "error"
+                  ? "nt-web-download-progress-80afda-msg-error"
+                  : "nt-web-download-progress-80afda-msg-info"
+              }`}
               component="div"
               size="small"
-              sx={{
-                color:
-                  download.status === "error"
-                    ? "var(--palette-error-main)"
-                    : "var(--palette-info-main)",
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-                userSelect: "text"
-              }}
             >
               {download.message}
             </Text>
@@ -336,7 +260,7 @@ export const DownloadProgress: React.FC<{
             tooltip={t("i18n-next7.downloadProgress.copyFullMessage")}
             buttonSize="small"
             nodrag={false}
-            sx={{ flexShrink: 0, mt: `-${getSpacingPx(SPACING.micro)}` }}
+            className="nt-web-download-progress-80afda-sx-8"
           />
         </FlexRow>
       )}
@@ -383,7 +307,7 @@ export const DownloadProgress: React.FC<{
       {showDetails && (
         <>
           <FlexRow className="meta-row" align="center" justify="space-between" gap={1} fullWidth>
-            <Caption sx={{ opacity: 0.85 }}>
+            <Caption className="nt-web-download-progress-80afda-sx-9">
               {percent.toFixed(0)}%
             </Caption>
             {isStalled && (
@@ -394,9 +318,9 @@ export const DownloadProgress: React.FC<{
                     : t("i18n-next7.downloadProgress.noProgress", { time: timeSinceUpdate })
                 }
               >
-                <FlexRow align="center" gap={0.5} sx={{ color: "var(--palette-warning-main)" }}>
+                <FlexRow align="center" gap={0.5} className="nt-web-download-progress-80afda-sx-10">
                   <WarningAmberIcon fontSize="small" />
-                  <Caption sx={{ fontWeight: 500 }}>
+                  <Caption className="nt-web-download-progress-80afda-sx-11">
                     {isDisconnected
                       ? t("i18n-next7.downloadProgress.disconnected")
                       : isReconnecting
@@ -408,12 +332,7 @@ export const DownloadProgress: React.FC<{
                       density="compact"
                       variant="text"
                       onClick={reconnectWebSocket}
-                      sx={{
-                        ml: 1,
-                        minWidth: "auto",
-                        padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-                        fontSize: "var(--fontSizeSmall)"
-                      }}
+                      className="nt-web-download-progress-80afda-sx-12"
                     >
                       {t("i18n-next7.downloadProgress.reconnect")}
                     </EditorButton>
@@ -434,10 +353,6 @@ export const DownloadProgress: React.FC<{
               <Text
                 className="download-progress-text download-size"
                 size="small"
-                style={{
-                  marginTop: getSpacingPx(SPACING.md),
-                  fontFamily: "var(--fontFamily2)"
-                }}
               >
                 {t("i18n-next7.downloadProgress.size", { downloaded: (download.downloadedBytes / 1024 / 1024).toFixed(2), total: (download.totalBytes / 1024 / 1024).toFixed(2) })}
               </Text>
@@ -462,7 +377,7 @@ export const DownloadProgress: React.FC<{
               style={{
                 minHeight: "1.5em",
                 fontFamily: "var(--fontFamily2)",
-                color: isStalled ? "var(--palette-warning-main)" : undefined
+                color: isStalled ? "var(--nt-color-warning)" : undefined
               }}
             >
               {t("i18n-next7.downloadProgress.speed", { speed: displaySpeed })}
@@ -472,7 +387,7 @@ export const DownloadProgress: React.FC<{
               size="small"
               style={{
                 minHeight: "1.2em",
-                color: isStalled ? "var(--palette-warning-main)" : undefined
+                color: isStalled ? "var(--nt-color-warning)" : undefined
               }}
             >
               {t("i18n-next7.downloadProgress.eta", { eta: isStalled ? t("i18n-next7.downloadProgress.unknownStalled") : eta || "-" })}
@@ -483,10 +398,6 @@ export const DownloadProgress: React.FC<{
               onClick={handleCancelDownload}
               variant="contained"
               density="compact"
-              style={{
-                color: theme.vars.palette.primary.contrastText,
-                backgroundColor: theme.vars.palette.info.main
-              }}
               className="cancel-button"
             >
               {t("i18n-next7.downloadProgress.cancelDownload")}

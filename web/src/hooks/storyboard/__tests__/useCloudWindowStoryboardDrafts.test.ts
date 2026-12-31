@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardSaveStatusStore } from "../../../stores/storyboard/StoryboardSaveStatusStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardSaveStatusStore } from "../../../editor_host/storyboard/StoryboardSaveStatusStore";
 import type { StoredDraft } from "../../../lib/cloud/CloudDocumentSaver";
 import {
   resumeStoryboardDraft,
   storyboardDraftDocument,
   storyboardDraftEditor
-} from "../useCloudWindowStoryboardDrafts";
+} from "../../../editor_host/storyboard/useCloudWindowStoryboardDrafts";
 
 const stored = (draft: string): StoredDraft => ({
   key: { serverKey: "k", accountId: "a", kind: "storyboard", documentId: "b1" },

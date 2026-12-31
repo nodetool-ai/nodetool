@@ -1,0 +1,45 @@
+@layer nt.editors {
+  .nt-web-game-orientation-gizmo3-d-974aa6-sx-1 {
+    position: absolute;
+    top: var(--nt-space-md);
+    right: var(--nt-space-md);
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-game-orientation-gizmo-svg {
+    display: block;
+    overflow: visible;
+  }
+  .nt-game-orientation-gizmo-svg text {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    pointer-events: none;
+    user-select: none;
+  }
+  .nt-game-orientation-gizmo-svg .axis-x {
+    color: var(--nt-color-error);
+  }
+  .nt-game-orientation-gizmo-svg .axis-y {
+    color: var(--nt-color-success);
+  }
+  .nt-game-orientation-gizmo-svg .axis-z {
+    color: var(--nt-color-info);
+  }
+  .nt-game-orientation-gizmo-svg .axis-x text,
+  .nt-game-orientation-gizmo-svg .axis-y text,
+  .nt-game-orientation-gizmo-svg .axis-z text {
+    fill: var(--nt-color-primary-contrast);
+  }
+  .nt-game-orientation-gizmo-svg [role="button"] {
+    cursor: pointer;
+    outline: none;
+  }
+  .nt-game-orientation-gizmo-svg [role="button"]:focus-visible circle {
+    stroke: var(--nt-color-text);
+    stroke-width: 2;
+  }
+}

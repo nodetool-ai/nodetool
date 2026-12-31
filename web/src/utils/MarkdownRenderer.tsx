@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useRef, useState, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown, { type Options } from "react-markdown";
@@ -7,12 +5,11 @@ import { createPortal } from "react-dom";
 import DraggableNodeDocumentation from "../components/content/Help/DraggableNodeDocumentation";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { CopyButton, Dialog, ToolbarIconButton, Box, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../components/ui_primitives";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
+import { CopyButton, Dialog, ToolbarIconButton, Box } from "../components/ui_primitives";
+import { FullscreenIcon } from "@nodetool-ai/ui/icons";
 import "../styles/markdown/github-markdown.css";
 import "../styles/markdown/nodetool-markdown.css";
+import "./MarkdownRenderer.css";
 
 const REMARK_PLUGINS: Options["remarkPlugins"] = [remarkGfm];
 
@@ -43,62 +40,12 @@ const MarkdownBody = memo(function MarkdownBody({
   );
 });
 
-const styles = (
-  theme: Theme,
-  opts: {
-    constrainHeight: boolean;
-    isScrollable: boolean;
-    fontSize?: string;
-    fillContainer?: boolean;
-  }
-) =>
-  css({
-    "&": {
-      cursor: "text",
-      userSelect: "text",
-      width: "100%",
-      height: opts.fillContainer ? "100%" : "fit-content",
-      minHeight: opts.fillContainer ? 0 : undefined,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xxxl)} ${getSpacingPx(SPACING.md)}`,
-      fontSize: opts.fontSize ?? theme.vars.fontSizeBig,
-      fontWeight: 400,
-      lineHeight: "1.3",
-      position: "relative",
-      ...(opts.constrainHeight
-        ? {
-            maxHeight: "min(32vh, 320px)",
-            overflowY: opts.isScrollable ? "auto" : "hidden",
-            overflowX: "hidden",
-            scrollbarGutter: opts.isScrollable ? "stable" : "auto"
-          }
-        : {
-            maxHeight: "none",
-            overflow: "auto"
-          })
-    },
-    ".markdown-output-actions": {
-      position: "absolute",
-      top: 2,
-      right: 2,
-      display: "flex",
-      justifyContent: "flex-end",
-      alignItems: "center",
-      gap: 4,
-      padding: 2,
-      zIndex: Z_INDEX.raised + 1,
-      borderRadius: BORDER_RADIUS.md,
-      backgroundColor: theme.vars.palette.c_scrim_soft,
-      backdropFilter: "blur(6px)"
-    }
-  });
-
 const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content,
   isReadme,
   fillContainer = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [selectedNodeType, setSelectedNodeType] = useState<string | null>(null);
   const documentationPosition = useMemo(() => ({ x: 0, y: 0 }), []);
@@ -164,33 +111,35 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     );
   }, [selectedNodeType, documentationPosition, handleClose]);
 
-  const baseFontSize = isReadme ? undefined : "inherit";
   // Only trusted content (README) gets rehypeRaw — raw HTML is an XSS vector for user-generated output.
   const rehypePlugins: Options["rehypePlugins"] = useMemo(
     () => (isReadme ? [rehypeRaw] : []),
     [isReadme]
   );
 
-  const mainStyles = useMemo(
-    () =>
-      styles(theme, {
-        constrainHeight: !fillContainer,
-        isScrollable: isFocused,
-        fontSize: baseFontSize,
-        fillContainer
-      }),
-    [theme, fillContainer, isFocused, baseFontSize]
-  );
+  const mainClassName = [
+    "output",
+    "markdown",
+    "markdown-body",
+    "nt-markdown-renderer",
+    !isReadme ? "nt-markdown-renderer--inherit-font" : "",
+    fillContainer ? "nt-markdown-renderer--fill nt-markdown-renderer--unconstrained" : "nt-markdown-renderer--constrained",
+    isFocused ? "nt-markdown-renderer--scrollable nowheel" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
 
-  const fullscreenStyles = useMemo(
-    () =>
-      styles(theme, {
-        constrainHeight: false,
-        isScrollable: true,
-        fontSize: baseFontSize
-      }),
-    [theme, baseFontSize]
-  );
+  const fullscreenClassName = [
+    "output",
+    "markdown",
+    "markdown-body",
+    "nt-markdown-renderer",
+    "nt-markdown-renderer--unconstrained",
+    "nt-markdown-renderer-fullscreen",
+    !isReadme ? "nt-markdown-renderer--inherit-font" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const markdownComponents: Options["components"] = useMemo(
     () => ({
@@ -207,10 +156,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   return (
     <>
       <div
-        className={`output markdown markdown-body ${
-          isFocused ? "nowheel" : ""
-        }`}
-        css={mainStyles}
+        className={mainClassName}
         ref={containerRef}
         role="region"
         aria-label={t("i18n-next119.markdown.contentLabel")}
@@ -232,15 +178,11 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
               onClick={handleEnterFullscreen}
               size="small"
               icon={<FullscreenIcon fontSize="small" />}
-              sx={{
-                bgcolor: "action.hover",
-                "&:hover": { bgcolor: "action.selected" }
-              }}
               nodrag={false}
             />
           </div>
         )}
-        <Box sx={fillContainer ? { height: "100%" } : undefined}>
+        <Box className={fillContainer ? "nt-markdown-renderer-body--fill" : undefined}>
           <MarkdownBody
             content={content}
             rehypePlugins={rehypePlugins}
@@ -262,16 +204,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
           />
         }
       >
-        <Box
-          className="output markdown markdown-body"
-          css={fullscreenStyles}
-          sx={{
-            position: "relative",
-            width: "100%",
-            height: "100%",
-            overflow: "auto"
-          }}
-        >
+        <Box className={fullscreenClassName}>
           <MarkdownBody
             content={content}
             rehypePlugins={rehypePlugins}

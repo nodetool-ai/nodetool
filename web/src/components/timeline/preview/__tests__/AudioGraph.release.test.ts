@@ -3,7 +3,7 @@
  * its sources and gain are disconnected and the graph forgets it, so the
  * decoded PCM it held is not kept reachable until the next pause or seek.
  */
-import { AudioGraph, STREAM_MIN_BYTES } from "../AudioGraph";
+import { AudioGraph, STREAM_MIN_BYTES } from "@nodetool-ai/timeline-editor/preview";
 
 function mockParam() {
   return {

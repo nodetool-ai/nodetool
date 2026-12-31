@@ -1,7 +1,6 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,
@@ -10,16 +9,15 @@ import {
   FlexColumn,
   FlexRow,
   Text,
-  SPACING,
-  ICON_SIZE
+  SPACING
 } from "../ui_primitives";
 import ollamaIcon from "../../icons/providers/ollama.svg";
 import { useOllamaStatus } from "../../serverState/useOllamaStatus";
+import "./LocalModelsRow.css";
 
 /** The local route: Ollama runs models on this machine with no account. */
 const LocalModelsRow: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { data: status, isPending, isError, isFetching, refetch } = useOllamaStatus();
   const connected = status === "connected";
   const description = isPending
@@ -37,9 +35,9 @@ const LocalModelsRow: React.FC = () => {
         component="img"
         src={ollamaIcon}
         alt=""
-        sx={{ width: ICON_SIZE.lg, height: ICON_SIZE.lg, ...theme.applyStyles("dark", { filter: "invert(1)" }) }}
+        className="nt-local-models-icon"
       />
-      <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexColumn gap={SPACING.xs} className="nt-web-local-models-row-e3bed5-sx-1">
         <Text size="small">{t("batch2_7.providerOnboarding.localTitle")}</Text>
         <Caption role="status">{description}</Caption>
       </FlexColumn>

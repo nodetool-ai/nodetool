@@ -14,7 +14,7 @@ import {
   setTimelineAgentHandler,
   type TimelineAgentHandler,
   type TimelineSnapshot
-} from "../../../components/timeline/timelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
 import {
   setSvgAgentHandler,
   type SvgAgentHandler

@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { ANIMATION_PRESETS } from "../../../../../packages/timeline/src/animation/presets";
 import type { TimelineClip } from "../../../../../packages/timeline/src/types";
 import * as keys from "../../../../../packages/timeline/src/keyframes";
-import * as rows from "../../../../../web/src/components/timeline/Inspector/keyframeRows";
+import * as rows from "../../../../../packages/timeline-editor/src/components/Inspector/keyframeRows";
 
 // Generated animation IDs are nondeterministic in both implementations.
 // Replace only generated IDs. JSON represents negative zero as zero.

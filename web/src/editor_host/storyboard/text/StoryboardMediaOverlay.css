@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-storyboard-media-overlay-37a568-sx-1 {
+    position: absolute;
+    width: 212px;
+    height: 116px;
+    pointer-events: none;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+}

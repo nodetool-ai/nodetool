@@ -17,6 +17,6 @@
     "common/smoke_core.cpp",
     "common/c_abi.cpp"
   ],
-  "wasmBytes": 215502,
-  "jsBytes": 16356
+  "wasmBytes": 216638,
+  "jsBytes": 14642
 }

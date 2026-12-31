@@ -2,11 +2,9 @@ import React, { useCallback, useState, memo, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
+  Autocomplete,
   Caption,
-  LoadingSpinner,
-  Box,
-  TextField,
-  MuiAutocomplete as Autocomplete
+  Box
 } from "../../ui_primitives";
 import { useQuery } from "@tanstack/react-query";
 import isEqual from "../../../utils/isEqual";
@@ -20,6 +18,7 @@ import {
   createsWorkflowCycle,
   extractDynamicIO
 } from "./WorkflowLoader.helpers";
+import "./WorkflowLoader.css";
 
 export { WORKFLOW_NODE_TYPE } from "../../../constants/nodeTypes";
 
@@ -266,41 +265,21 @@ export const WorkflowLoader: React.FC<WorkflowLoaderProps> = memo(
     ]);
 
     return (
-      <Box sx={{ px: 1, pt: 0.5, pb: 0.5 }}>
+      <Box className="nt-web-workflow-loader-a238de-sx-1">
         <Autocomplete
           size="small"
+          label={t("i18n-next37.workflowLoader.selectWorkflow")}
           options={options}
           getOptionLabel={(o) => o.name}
           value={selectedOption}
           onChange={handleSelect}
-          loading={isLoadingList}
+          loading={isLoadingList || loading}
           isOptionEqualToValue={(a, b) => a.id === b.id}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              label={t("i18n-next37.workflowLoader.selectWorkflow")}
-              variant="outlined"
-              size="small"
-              slotProps={{
-                input: {
-                  ...params.InputProps,
-                  endAdornment: (
-                    <>
-                      {(isLoadingList || loading) && (
-                        <LoadingSpinner size="small" />
-                      )}
-                      {params.InputProps.endAdornment}
-                    </>
-                  )
-                }
-              }}
-            />
-          )}
         />
         {error && (
           <Caption
             color="error"
-            sx={{ display: "block", mt: 0.5 }}
+            className="nt-web-workflow-loader-a238de-sx-2"
           >
             {error}
           </Caption>

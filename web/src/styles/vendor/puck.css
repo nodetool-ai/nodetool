@@ -1,0 +1,2 @@
+/* Puck editor vendor stylesheet assigned to @layer vendor (B3). */
+@import "@puckeditor/core/puck.css" layer(vendor);

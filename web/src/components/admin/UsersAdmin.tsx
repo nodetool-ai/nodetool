@@ -41,6 +41,7 @@ import { formatDateTime } from "../../utils/formatUtils";
 import PermissionsDialog from "./PermissionsDialog";
 import SharingDialog from "./SharingDialog";
 import QuotaDialog from "./QuotaDialog";
+import "./UsersAdmin.css";
 
 const PAGE_SIZE = 50;
 
@@ -282,7 +283,7 @@ const UsersAdmin: React.FC = () => {
             </StatusPill>
           ),
           usage: (
-            <FlexColumn gap={GAP.none} sx={{ whiteSpace: "nowrap" }}>
+            <FlexColumn gap={GAP.none} className="nt-web-users-admin-83eb4e-sx-1">
               <Caption>
                 {t("admin.quotas.tokensLabel")}{" "}
                 {usageLine(
@@ -307,14 +308,14 @@ const UsersAdmin: React.FC = () => {
             </FlexColumn>
           ),
           lastSeen: (
-            <Caption sx={{ whiteSpace: "nowrap" }}>
+            <Caption className="nt-web-users-admin-83eb4e-sx-1">
               {user.last_seen_at
                 ? formatDateTime(user.last_seen_at)
                 : t("admin.users.never")}
             </Caption>
           ),
           actions: (
-            <FlexRow gap={GAP.tight} justify="flex-end" sx={{ whiteSpace: "nowrap" }}>
+            <FlexRow gap={GAP.tight} justify="flex-end" className="nt-web-users-admin-83eb4e-sx-1">
               <EditorButton
                 variant="text"
                 onClick={() => setQuotaTarget({ kind: "user", user })}
@@ -420,7 +421,7 @@ const UsersAdmin: React.FC = () => {
           rows={rows}
           rowKey="id"
           compact
-          containerSx={{ overflowX: "auto" }}
+          containerStyle={{ overflowX: "auto" }}
         />
         <FlexRow justify="space-between" align="center">
           <Caption>
@@ -454,7 +455,7 @@ const UsersAdmin: React.FC = () => {
   return (
     <FlexColumn gap={GAP.normal}>
       <FlexRow gap={GAP.normal} align="center" wrap>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box className="nt-web-users-admin-83eb4e-sx-2">
           <SearchInput
             value={query}
             onChange={handleSearch}

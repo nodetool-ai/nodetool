@@ -7,7 +7,7 @@ import { describe, it, expect } from "@jest/globals";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 
 const CLIP_ID = "text-1";
 

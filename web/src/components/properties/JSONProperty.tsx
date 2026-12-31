@@ -1,97 +1,26 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as monaco from "monaco-editor";
 import { PropertyProps } from "../node/PropertyInput";
 import PropertyLabel from "../node/PropertyLabel";
 import isEqual from "../../utils/isEqual";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { CopyButton, LoadingSpinner, ToolbarIconButton, SPACING, BORDER_RADIUS, Z_INDEX, getSpacingPx } from "../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { CopyButton, LoadingSpinner, ToolbarIconButton } from "../ui_primitives";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import TextEditorModal from "./TextEditorModal";
 import { useMonacoEditor } from "../../hooks/editor/useMonacoEditor";
 import { useCodeEditorActivation } from "../../hooks/editor/useCodeEditorActivation";
 import { EditorActivationCover, cn } from "../editor_ui";
 import { useInspectorHeaderSupplementalRegistration } from "../../hooks/useInspectorHeaderSupplemental";
+import "./JSONProperty.css";
 
 interface JSONValue {
   type: "json";
   data: string;
 }
 
-const rootStyles = (theme: Theme) =>
-  css({
-    ".property-row": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs)
-    },
-    ".value-container": {
-      width: "100%",
-      position: "relative"
-    },
-    ".json-action-buttons": {
-      position: "absolute",
-      right: 0,
-      top: `-${getSpacingPx(SPACING.micro)}`,
-      opacity: 0.8,
-      zIndex: Z_INDEX.dropdown
-    },
-    ".json-action-buttons .MuiIconButton-root": {
-      margin: `0 0 0 ${theme.spacing(SPACING.sm)}`,
-      padding: 0
-    },
-    ".json-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)"
-    },
-    ".editor-wrapper": {
-      position: "relative",
-      height: "120px",
-      overflow: "hidden",
-      backgroundColor: "var(--palette-grey-600)",
-      border: "1px solid var(--palette-grey-500)",
-      borderRadius: BORDER_RADIUS.sm
-    },
-    ".editor-wrapper:focus-within": {
-      borderColor: "var(--palette-grey-400)"
-    },
-    ".editor-loading, .editor-error, .editor-placeholder": {
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: "var(--fontSizeSmaller)",
-      color: "var(--palette-text-secondary)"
-    },
-    ".editor-placeholder": {
-      padding: `0 ${getSpacingPx(SPACING.md)}`,
-      fontFamily: "var(--fontFamily2)",
-      whiteSpace: "pre-wrap",
-      overflow: "hidden",
-      alignItems: "flex-start",
-      paddingTop: getSpacingPx(SPACING.sm),
-      cursor: "text"
-    },
-    ".error-message": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: "var(--palette-error-main)"
-    }
-  });
-
 const JSONProperty = (props: PropertyProps<JSONValue | null>) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const id = `json-${props.property.name}-${props.propertyIndex}`;
-  const rootCss = useMemo(() => rootStyles(theme), [theme]);
-  const inspectorToolbarActionSx = useMemo(
-    () => ({
-      color: theme.vars.palette.text.primary,
-      "& svg": { fontSize: "var(--fontSizeNormal)" }
-    }),
-    [theme]
-  );
   const [error, setError] = useState<{ message: string; line: number } | null>(
     null
   );
@@ -200,22 +129,20 @@ const JSONProperty = (props: PropertyProps<JSONValue | null>) => {
     () => (
       <>
         <ToolbarIconButton
-          className="inspector-supplemental-action"
+          className="inspector-supplemental-action nt-json-inspector-action"
           tooltip={t("i18n-next63.properties.openEditor")}
           icon={<OpenInFullIcon />}
           onClick={toggleExpand}
           size="small"
-          sx={inspectorToolbarActionSx}
         />
         <CopyButton
-          className="inspector-supplemental-action"
+          className="inspector-supplemental-action nt-json-inspector-action"
           value={value}
           buttonSize="small"
-          sx={inspectorToolbarActionSx}
         />
       </>
     ),
-    [inspectorToolbarActionSx, t, toggleExpand, value]
+    [t, toggleExpand, value]
   );
 
   useInspectorHeaderSupplementalRegistration(
@@ -224,7 +151,7 @@ const JSONProperty = (props: PropertyProps<JSONValue | null>) => {
   );
 
   return (
-    <div className="json-property" css={rootCss}>
+    <div className="json-property">
       <div
         className="property-row"
         onMouseEnter={() => {

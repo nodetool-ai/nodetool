@@ -11,7 +11,7 @@
  */
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
+import { ChatBubbleOutlineIcon } from "@nodetool-ai/ui/icons";
 
 import {
   CREATE_KIND_MODES,
@@ -22,12 +22,12 @@ import {
 } from "../../../stores/CreateViewStore";
 import { MEDIA_MODES } from "./mediaModes";
 import {
-  CONTROL,
   FlexRow,
   SPACING,
   ToggleGroup,
   ToggleOption
 } from "../../ui_primitives";
+import "./PromptModeSwitch.css";
 
 export type PromptMode = "chat" | CreateMode;
 export type PromptKind = "chat" | CreateKind;
@@ -117,15 +117,7 @@ const PromptModeSwitch = ({
       gap={SPACING.sm}
       align="center"
       className="create-mode-row"
-      sx={(theme) => ({
-        minHeight: CONTROL.height.md,
-        flexWrap: compact ? "wrap" : "nowrap",
-        rowGap: compact ? SPACING.xs : 0,
-        [theme.breakpoints.down("sm")]: {
-          flexWrap: "wrap",
-          rowGap: SPACING.xs
-        }
-      })}
+      data-compact={compact ? "true" : undefined}
     >
       <ToggleGroup
         segmented
@@ -134,20 +126,7 @@ const PromptModeSwitch = ({
         value={kind}
         onChange={handleKind}
         aria-label={t("create_view.kindLabel")}
-        sx={(theme) => ({
-          flexShrink: 0,
-          maxWidth: "100%",
-          overflowX: "auto",
-          scrollbarWidth: "none",
-          "&::-webkit-scrollbar": { display: "none" },
-          "& > *": { flexShrink: 0, whiteSpace: "nowrap" },
-          // On a phone the kind switch spans the bar like the mode switch
-          // below it.
-          [theme.breakpoints.down("sm")]: {
-            flexBasis: "100%",
-            "& > *": { flex: "1 0 auto" }
-          }
-        })}
+        className="nt-web-prompt-mode-switch-b8dce7-sx-1"
       >
         {kinds.map((item) => (
           <ToggleOption key={item} value={item} icon={promptKindIcon(item)}>
@@ -163,18 +142,8 @@ const PromptModeSwitch = ({
           value={mode}
           onChange={handleMode}
           aria-label={t("create_view.modeLabel")}
-          sx={(theme) => ({
-            minWidth: 0,
-            maxWidth: "100%",
-            overflowX: "auto",
-            scrollbarWidth: "none",
-            "&::-webkit-scrollbar": { display: "none" },
-            "& > *": { flexShrink: 0, whiteSpace: "nowrap" },
-            flexBasis: compact ? "100%" : "auto",
-            [theme.breakpoints.down("sm")]: {
-              flexBasis: "100%"
-            }
-          })}
+          className="prompt-mode-switch-submodes"
+          data-compact={compact ? "true" : undefined}
         >
           {subModes.map((item) => (
             <ToggleOption key={item} value={item}>

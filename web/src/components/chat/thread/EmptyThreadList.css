@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-empty-thread-list-item {
+    padding: var(--nt-space-xxxl);
+    text-align: center;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-label);
+  }
+}

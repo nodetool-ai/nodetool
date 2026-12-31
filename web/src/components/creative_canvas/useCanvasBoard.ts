@@ -5,11 +5,12 @@
 
 import { useEffect, useState } from "react";
 
+import type { StoryboardBoard } from "@nodetool-ai/storyboard-editor/store";
+import { responseToBoard } from "@nodetool-ai/storyboard-editor/sync";
 import {
-  useStoryboardStore,
-  type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
-import { responseToBoard } from "../../hooks/storyboard/useStoryboardServerSync";
+  useCanvasStoryboardStore,
+  useCreativeCanvasHost
+} from "./creativeCanvasHost";
 import { trpcClient } from "../../trpc/client";
 
 export interface CanvasBoard {
@@ -19,12 +20,13 @@ export interface CanvasBoard {
 }
 
 export const useCanvasBoard = (boardId: string): CanvasBoard => {
-  const board = useStoryboardStore((state) => state.boards[boardId]);
+  const { storyboardStore } = useCreativeCanvasHost();
+  const board = useCanvasStoryboardStore((state) => state.boards[boardId]);
   const [loading, setLoading] = useState(!board);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    const existing = useStoryboardStore.getState().boards[boardId];
+    const existing = storyboardStore.getState().boards[boardId];
     if (existing) {
       setLoading(false);
       setLoadError(null);
@@ -39,7 +41,7 @@ export const useCanvasBoard = (boardId: string): CanvasBoard => {
         if (cancelled) {
           return;
         }
-        const store = useStoryboardStore.getState();
+        const store = storyboardStore.getState();
         if (!store.boards[boardId]) {
           const serverBoard = responseToBoard(res);
           store.loadBoard(boardId, serverBoard);
@@ -62,7 +64,7 @@ export const useCanvasBoard = (boardId: string): CanvasBoard => {
     return () => {
       cancelled = true;
     };
-  }, [boardId]);
+  }, [boardId, storyboardStore]);
 
   return { board, loading, loadError };
 };

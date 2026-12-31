@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { makeClip, makeTrack, type TimelineTrack, type TimelineClip, type MediaTrack, type TimelineTempo } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../../../../../web/src/stores/timeline/TimelineStore.ts";
-import { computeReorderedTrackIds } from "../../../../../web/src/components/timeline/Tracks/trackReorder.ts";
+import { createTimelineStore } from "../../../../../packages/timeline-editor/src/stores/TimelineStore.ts";
+import { computeReorderedTrackIds } from "../../../../../packages/timeline-editor/src/components/Tracks/trackReorder.ts";
 import { checkIds, inputIds, normalize } from "../../../scripts/conformance/normalize.ts";
 
 const CASES = Number(process.env.NT_DIFF_CASES ?? 300);

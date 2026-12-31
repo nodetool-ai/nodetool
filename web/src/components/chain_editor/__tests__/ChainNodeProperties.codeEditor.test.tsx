@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Property } from "../../../stores/ApiTypes";
 import type { PropertyProps } from "../../node/PropertyInput";
 
@@ -31,7 +30,7 @@ describe("ChainNodeProperties code field", () => {
     mockGetComponentForProperty.mockReturnValue(CodeEditorStub);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChainNodeProperties
           nodeId="n1"
           nodeType="nodetool.code.Code"
@@ -42,7 +41,7 @@ describe("ChainNodeProperties code field", () => {
           onUpdate={jest.fn()}
           onSetInputMapping={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(mockGetComponentForProperty).toHaveBeenCalledWith(

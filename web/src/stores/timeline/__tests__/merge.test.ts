@@ -12,8 +12,8 @@ import {
   timelineUnitsTouchedByOp,
   type GeneratedClipField,
   type TimelineMergeDoc
-} from "../merge";
-import { bakedAudioAnimationField } from "../TimelineStore";
+} from "@nodetool-ai/timeline-editor/stores";
+import { bakedAudioAnimationField } from "../../../editor_host/timeline/TimelineStore";
 
 const trackOf = (id: string, name = id) => ({
   id,

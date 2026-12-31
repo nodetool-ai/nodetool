@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import type { StoredDraft } from "../../../lib/cloud/CloudDocumentSaver";
-import { resumeScriptDraft, scriptDraftDocument, scriptDraftEditor } from "../useCloudWindowScriptDrafts";
+import { resumeScriptDraft, scriptDraftDocument, scriptDraftEditor } from "../../../editor_host/script/useCloudWindowScriptDrafts";
 
 const stored = (draft: string): StoredDraft => ({
   key: { serverKey: "k", accountId: "a", kind: "script", documentId: "s1" },

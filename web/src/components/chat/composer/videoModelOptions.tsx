@@ -7,8 +7,7 @@
  * present identical, model-constrained options and can't drift apart.
  */
 
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import TvIcon from "@mui/icons-material/Tv";
+import { AccessTimeIcon, TvIcon } from "@nodetool-ai/ui/icons";
 import type { VideoModel } from "../../../stores/ApiTypes";
 import {
   VIDEO_ASPECT_RATIOS,

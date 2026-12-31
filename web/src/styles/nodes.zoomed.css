@@ -1,3 +1,4 @@
+@layer app {
 /* NODE ZOOMED-OUT STYLES */
 
 /* --------------------------------------------- */
@@ -9,13 +10,7 @@
   min-width: 100px;
 }
 
-/* Simplify glass nodes */
-.react-flow.zoomed-out .react-flow__node .node-body {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  opacity: 0.85;
-}
+/* Simplify glass nodes — moved to @layer nt.overrides below to beat @layer nt.editors */
 
 /* Quiet the header and hide the decorative icon. These rules must not change
    the header's box: a size change here resizes every node at the threshold,
@@ -26,41 +21,32 @@
 .react-flow.zoomed-out .react-flow__node .node-header .icon-container {
   visibility: hidden;
 }
-.react-flow.zoomed-out .react-flow__node .node-header .node-title {
-  color: var(--palette-grey-200) !important;
-}
 
 /* Lighten node outline */
 .react-flow.zoomed-out .react-flow__node:not(.selected) {
-  outline-color: var(--c_node_header_bg) !important; /* fallback */
+  outline-color: var(--c_node_header_bg); /* fallback */
   outline-color: color-mix(
     in srgb,
     var(--c_node_header_bg) 82%,
-    var(--palette-primary-main) 18%
-  ) !important;
+    var(--nt-color-primary) 18%
+  );
 }
 
 .react-flow.zoomed-out
   .react-flow__node:has(.node-header.has-parent):not(.selected) {
-  outline-color: var(--c_node_header_bg_group) !important; /* fallback */
+  outline-color: var(--c_node_header_bg_group); /* fallback */
   outline-color: color-mix(
     in srgb,
     var(--c_node_header_bg_group) 82%,
-    var(--palette-primary-main) 18%
-  ) !important;
+    var(--nt-color-primary) 18%
+  );
 }
 
-/* PreviewNode */
-.react-flow.zoomed-out .react-flow__node .preview-node {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  opacity: 0.85;
-}
 /* Edges thickness */
 .react-flow.zoomed-out .react-flow__edge .react-flow__edge-path,
 .react-flow.zoomed-out .react-flow__connection .react-flow__connection-path {
   stroke: var(--palette-grey-400);
+  /* Override per-edge inline stroke-width when zoomed out */
   stroke-width: 6 !important;
 }
 
@@ -128,16 +114,31 @@
   pointer-events: auto;
 }
 
-/* Increase resize handle size */
+/* Selected node shadow */
+.react-flow.zoomed-out .react-flow__node.selected {
+  box-shadow: 0 0 0 4px var(--node-primary-color, var(--nt-color-text)),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+}
+}
+
+@layer nt.overrides {
+/* Zoomed-out overrides that beat component rules in @layer nt.editors */
+.react-flow.zoomed-out .react-flow__node .node-body,
+.react-flow.zoomed-out .react-flow__node .preview-node {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  opacity: 0.85;
+}
+
+.react-flow.zoomed-out .react-flow__node .node-header .node-title {
+  color: var(--nt-color-gray-7);
+}
+
 .react-flow.zoomed-out .node-resize-handle {
-  width: 60px !important;
-  height: 60px !important;
+  width: 60px;
+  height: 60px;
   bottom: -10px;
   right: -10px;
 }
-
-/* Selected node shadow */
-.react-flow.zoomed-out .react-flow__node.selected {
-  box-shadow: 0 0 0 4px var(--node-primary-color, var(--palette-text-primary)),
-    0 2px 8px rgba(0, 0, 0, 0.4) !important;
 }

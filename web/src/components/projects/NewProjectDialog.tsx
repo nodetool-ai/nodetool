@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
+import { FolderOpenOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   useCreateProject,
@@ -23,6 +23,7 @@ import {
 } from "../ui_primitives";
 import { isElectron } from "../../lib/env";
 import { isImeComposing } from "../../utils/ime";
+import "./NewProjectDialog.css";
 
 interface OpenedProject {
   id: string;
@@ -136,7 +137,7 @@ const LocationField = ({ location, disabled, onChange }: LocationFieldProps) => 
         {t("pass3_32.projects.newProject.locationLabel")}
       </Caption>
       <FlexRow gap={SPACING.sm} align="center">
-        <TruncatedText showTooltip sx={{ flex: 1, minWidth: 0 }}>
+        <TruncatedText showTooltip className="nt-web-new-project-dialog-13347e-sx-1">
           {location ?? t("pass3_32.projects.newProject.locationDefault")}
         </TruncatedText>
         {location && (

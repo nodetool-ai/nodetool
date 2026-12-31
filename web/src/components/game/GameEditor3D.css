@@ -1,0 +1,32 @@
+@layer nt.editors {
+  .nt-web-game-editor3-d-32d781-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-game-editor3-d-32d781-sx-2 {
+    margin-bottom: 0;
+  }
+
+  .nt-web-game-editor3-d-32d781-sx-3 {
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-game-editor3-d-32d781-sx-4 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-game-editor3-d-32d781-sx-5 {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .nt-web-game-editor3-d-32d781-sx-6 {
+    padding-inline: var(--nt-space-md);
+  }
+}

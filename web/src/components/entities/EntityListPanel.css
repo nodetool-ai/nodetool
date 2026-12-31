@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-entity-list-panel-feea07-sx-1 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nt-web-entity-list-panel-feea07-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-entity-list-panel-feea07-sx-3 {
+    padding: var(--nt-space-md);
+    width: 100%;
+  }
+}

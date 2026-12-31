@@ -1,8 +1,8 @@
 import type { VstMidiInstrument } from "@nodetool-ai/timeline";
-import { clearMidiRenderCache, getMidiClipBuffer } from "../midiRender";
-import { playAuditionNote } from "../audition";
-import { VST_DESKTOP_ONLY, VST_NO_PLUGIN } from "../vstRender";
-import type { VstBridge, VstRenderRequest } from "../../daw/devices/vstBridge";
+import { clearMidiRenderCache, getMidiClipBuffer } from "@nodetool-ai/timeline-editor/preview";
+import { playAuditionNote } from "../../../../editor_host/timeline/components/preview/audition";
+import { VST_DESKTOP_ONLY, VST_NO_PLUGIN } from "@nodetool-ai/timeline-editor/preview";
+import type { VstBridge, VstRenderRequest } from "@nodetool-ai/timeline-editor/daw";
 
 const instrument: VstMidiInstrument = {
   type: "vst",
@@ -52,8 +52,8 @@ describe("VST rendering", () => {
 
   it("renders a clip through the desktop host as stereo, at the instrument's gain", async () => {
     const host = bridge();
-    window.api = { ...api, vst: host } as typeof window.api;
-    const buffer = await getMidiClipBuffer(context(), clip, 60, instrument);
+    const ctx = context();
+    const buffer = await getMidiClipBuffer(ctx, clip, 60, instrument, 0, undefined, undefined, host);
 
     expect(host.render).toHaveBeenCalledWith({
       plugin: { path: "/plugins/Pad.vst3", uid: "VST3-Pad" },
@@ -68,22 +68,20 @@ describe("VST rendering", () => {
     expect(buffer.getChannelData(1)[10]).toBeCloseTo(-0.5 * 10 ** (-6 / 20));
 
     // Cached by the render key: the same clip does not render twice.
-    await getMidiClipBuffer(context(), clip, 60, instrument);
+    await getMidiClipBuffer(ctx, clip, 60, instrument, 0, undefined, undefined, host);
     expect(host.render).toHaveBeenCalledTimes(1);
     // A sound change in the plug-in renders again.
-    await getMidiClipBuffer(context(), clip, 60, { ...instrument, state: "AAED" });
+    await getMidiClipBuffer(ctx, clip, 60, { ...instrument, state: "AAED" }, 0, undefined, undefined, host);
     expect(host.render).toHaveBeenCalledTimes(2);
   });
 
   it("explains that the browser build cannot play a VST track", async () => {
-    window.api = { ...api, vst: undefined } as typeof window.api;
     await expect(getMidiClipBuffer(context(), clip, 60, instrument)).rejects.toThrow(VST_DESKTOP_ONLY);
   });
 
   it("asks for a plug-in before rendering", async () => {
-    window.api = { ...api, vst: bridge() } as typeof window.api;
     await expect(
-      getMidiClipBuffer(context(), clip, 60, { ...instrument, plugin: null })
+      getMidiClipBuffer(context(), clip, 60, { ...instrument, plugin: null }, 0, undefined, undefined, bridge())
     ).rejects.toThrow(VST_NO_PLUGIN);
   });
 

@@ -1,17 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { useTheme } from "@mui/material/styles";
-
 import {
   TextInput,
   Popover,
-  DialogTitle,
-  DialogContent,
   LoadingSpinner,
   ToolbarIconButton,
-  ICON_SIZE
+  FlexRow,
+  DialogActionButtons
 } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
-import CreateNewFolderIcon from "@mui/icons-material/CreateNewFolder";
+import { CreateNewFolderIcon } from "@nodetool-ai/ui/icons";
 import { AssetList } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -20,14 +16,13 @@ import { useQuery } from "@tanstack/react-query";
 import { PropertyProps } from "../node/PropertyInput";
 import { memo, useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import dialogStyles from "../../styles/DialogStyles";
 import isEqual from "../../utils/isEqual";
 import Select from "../inputs/Select";
-import { FlexRow, DialogActionButtons } from "../ui_primitives";
 import {
   LOOSE_PROJECT_ID,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
+import "./FolderProperty.css";
 
 interface FolderValue {
   type: "folder";
@@ -143,7 +138,6 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
     [data?.assets]
   );
 
-  const theme = useTheme();
   return (
     <>
       <PropertyLabel
@@ -175,22 +169,21 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
           ariaLabel={t("folder.create")}
           tooltip={t("folder.create")}
           onClick={handleOpenMenu}
-          icon={<CreateNewFolderIcon sx={{ fontSize: ICON_SIZE.md }} />}
+          icon={<CreateNewFolderIcon size="md" />}
         />
       </FlexRow>
       <Popover
-        css={dialogStyles(theme)}
-        className="dialog"
+        className="dialog nt-folder-property-dialog"
         open={Boolean(anchorEl)}
         anchorEl={anchorEl}
         onClose={handleCloseMenu}
         aria-labelledby="alert-dialog-title"
         aria-describedby="alert-dialog-description"
       >
-        <DialogTitle className="dialog-title" id="alert-dialog-title">
+        <h2 className="dialog-title" id="alert-dialog-title">
           {t("folder.create")}
-        </DialogTitle>
-        <DialogContent className="dialog-content">
+        </h2>
+        <div className="dialog-content">
           <TextInput
             className="input-field"
             inputRef={inputRef}
@@ -202,7 +195,7 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
             onKeyDown={handleFolderKeyDown}
             onChange={handleFolderNameChange}
           />
-        </DialogContent>
+        </div>
         <DialogActionButtons
           onCancel={handleCloseMenu}
           onConfirm={handleCreateFolder}

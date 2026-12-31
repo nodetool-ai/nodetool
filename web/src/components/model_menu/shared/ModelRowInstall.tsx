@@ -1,9 +1,10 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import InstallIcon from "@mui/icons-material/InstallDesktop";
+import { InstallDesktopIcon as InstallIcon } from "@nodetool-ai/ui/icons";
 
 import { EditorButton, LoadingSpinner, Tooltip } from "../../ui_primitives";
 import type { LocalProviderInstallInfo } from "../../../hooks/useLocalProviderInstalls";
+import "./ModelRowInstall.css";
 
 interface ModelRowInstallProps {
   info: LocalProviderInstallInfo;
@@ -34,7 +35,7 @@ const ModelRowInstall: React.FC<ModelRowInstallProps> = ({ info }) => {
         variant="outlined"
         onClick={handleClick}
         startIcon={<InstallIcon />}
-        sx={{ flexShrink: 0 }}
+        className="nt-web-model-row-install-3181ba-sx-1"
       >
         {t("screen_modelMenu.install")}
       </EditorButton>

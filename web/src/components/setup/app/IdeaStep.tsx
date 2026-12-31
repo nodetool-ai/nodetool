@@ -22,6 +22,7 @@ import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 import ReportBugButton from "../../support/ReportBugButton";
 import { APP_EXAMPLE_BRIEF_IDS } from "./appSetupModel";
+import "./IdeaStep.css";
 
 export interface AppIdeaStepProps {
   brief: string;
@@ -45,7 +46,7 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
   readOnly = false
 }) => {
   const { t } = useTranslation();
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const examples = useMemo(
     () => APP_EXAMPLE_BRIEF_IDS.map((id) => t(`appSetup.idea.examples.${id}`)),
     [t]
@@ -80,17 +81,7 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
   );
 
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
-          xs: "1fr",
-          md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
-    >
+    <Box className="nt-web-idea-step-324e63-sx-1">
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">

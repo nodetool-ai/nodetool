@@ -1,8 +1,6 @@
-import type { SxProps } from "@mui/material";
 import {
-  Text,
-  TextField,
-  MuiAutocomplete as Autocomplete
+  Autocomplete,
+  Text
 } from "../ui_primitives";
 import { WorkflowList } from "../../stores/ApiTypes";
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +18,7 @@ interface WorkflowSelectProps {
   open?: boolean;
   onChange: (value: { type: "workflow"; id: string }) => void;
   onBlur?: () => void;
-  sx?: SxProps;
+  className?: string;
 }
 
 const WORKFLOW_SELECT_LIMIT = 100;
@@ -57,7 +55,6 @@ const WorkflowSelect = (props: WorkflowSelectProps) => {
       options={data?.workflows || []}
       getOptionLabel={(option) => option.name}
       loading={props.loading || isLoading}
-      sx={props.sx}
       open={props.open}
       onBlur={props.onBlur}
       onChange={(_, newValue) => {
@@ -66,14 +63,8 @@ const WorkflowSelect = (props: WorkflowSelectProps) => {
           id: newValue?.id || ""
         });
       }}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          variant="outlined"
-          label={selectedWorkflow ? selectedWorkflow.name : props.label}
-        />
-      )}
-      className="mui-select"
+      label={selectedWorkflow ? selectedWorkflow.name : props.label}
+      className={props.className ? `mui-select ${props.className}` : "mui-select"}
     />
   );
 };

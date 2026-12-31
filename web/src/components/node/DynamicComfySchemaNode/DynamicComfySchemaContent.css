@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-1 {
+    position: relative;
+    min-height: 0;
+  }
+
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-2 {
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+    opacity: 0.7;
+  }
+
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-3 {
+    flex: 1 1 auto;
+    min-height: 80px;
+    overflow: visible;
+    visibility: visible;
+  }
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-3 .node-property {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-3 .node-property * {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-3 .node-property .react-flow__handle {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-3 .action-icons {
+    display: none;
+  }
+
+  .nt-web-dynamic-comfy-schema-content-e7dbce-sx-4 {
+    flex-shrink: 0;
+  }
+}

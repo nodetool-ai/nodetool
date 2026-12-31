@@ -37,7 +37,7 @@ export function useWaveRecorder({
   onChange,
   workflowId
 }: WaveRecorderProps): Readonly<WaveRecorderReturn> {
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
   const micRef = useRef<HTMLDivElement | null>(null);
   const waveSurferRef = useRef<WaveSurfer | null>(null);
   const recordRef = useRef<RecordPlugin | null>(null);

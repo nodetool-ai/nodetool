@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { AskRunAgentButton } from "../AskRunAgentButton";
-import mockTheme from "../../../__mocks__/themeMock";
 import useChatDraftStore from "../../../stores/ChatDraftStore";
 import { resolveUiContext } from "../../../lib/chat/uiContext";
 
@@ -24,10 +23,10 @@ beforeEach(() => {
 
 it("opens independent chats with typed full run/span identifiers and no transcript copy", async () => {
   const runA = "a".repeat(32), runB = "b".repeat(32), span = "c".repeat(16);
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <AskRunAgentButton runId={runA} spanId={span} label="Ask A" />
     <AskRunAgentButton runId={runB} label="Ask B" />
-  </ThemeProvider>);
+  </ThemeRoot>);
   await userEvent.click(screen.getByRole("button", { name: "Ask A" }));
   await userEvent.click(screen.getByRole("button", { name: "Ask B" }));
   await waitFor(() => expect(openTab).toHaveBeenCalledTimes(2));

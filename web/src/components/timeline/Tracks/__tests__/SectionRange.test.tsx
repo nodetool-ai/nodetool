@@ -1,20 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimeRuler } from "../TimeRuler";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
-import { getTimelineTemporal } from "../../../../stores/timeline/TimelineInstance";
-import {
-  copyRange,
-  hasSectionClipboard,
-  pasteAtPlayhead,
-  splitAtRangeEdges
-} from "../sectionRange";
+import { TimeRuler } from "@nodetool-ai/timeline-editor/tracks";
+import { createTimelineInstance, TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { createSectionActions } from "@nodetool-ai/timeline-editor/tracks";
 
 /** jsdom's pointer events drop clientX/buttons, so set them on the event. */
 const pointer = (
@@ -30,19 +21,18 @@ const pointer = (
 };
 
 const applyOp = jest.fn().mockResolvedValue({});
-jest.mock("../../timelineAgentBridge", () => ({
-  ...jest.requireActual("../../timelineAgentBridge"),
-  getTimelineAgentHandler: () => ({ applyOp })
-}));
+const instance = createTimelineInstance();
+const { copyRange, hasSectionClipboard, pasteAtPlayhead, splitAtRangeEdges } =
+  createSectionActions(instance, applyOp);
 
 describe("range selection (CE4, D48)", () => {
   it("Shift+drag in the ruler picks a range and a plain drag does not", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
-        <TimelineProvider>
+      <ThemeRoot>
+        <TimelineProvider instance={instance}>
           <TimeRuler totalWidthPx={1000} />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const canvas = document.querySelector("canvas")!;
     canvas.setPointerCapture = jest.fn();
@@ -68,11 +58,11 @@ describe("range selection (CE4, D48)", () => {
 
   it("copies the clips of the range and pastes them with one paste_range op", async () => {
     applyOp.mockClear();
-    useTimelineStore.setState({ sequenceId: "seq" });
-    const store = useTimelineStore.getState();
+    instance.doc.setState({ sequenceId: "seq" });
+    const store = instance.doc.getState();
     store.addTrack("audio", "Audio 1");
-    const trackId = useTimelineStore.getState().tracks[0]!.id;
-    useTimelineStore.getState().addClips([
+    const trackId = instance.doc.getState().tracks[0]!.id;
+    instance.doc.getState().addClips([
       makeClip({
         id: "a",
         trackId,
@@ -84,7 +74,7 @@ describe("range selection (CE4, D48)", () => {
     ]);
     await copyRange({ fromMs: 0, toMs: 4000 });
     expect(applyOp).not.toHaveBeenCalled();
-    act(() => useTimelinePlaybackStore.getState().seek(10000));
+    act(() => instance.playback.getState().seek(10000));
     await pasteAtPlayhead();
     expect(applyOp).toHaveBeenCalledTimes(1);
     const op = applyOp.mock.calls[0]![0];
@@ -98,39 +88,39 @@ describe("range selection (CE4, D48)", () => {
 
   it("copies from a locked track, because Copy changes nothing", async () => {
     applyOp.mockClear();
-    useTimelineStore.setState({ sequenceId: "seq" });
-    const trackId = useTimelineStore.getState().tracks[0]!.id;
-    useTimelineStore.getState().setTrackLocked(trackId, true);
+    instance.doc.setState({ sequenceId: "seq" });
+    const trackId = instance.doc.getState().tracks[0]!.id;
+    instance.doc.getState().setTrackLocked(trackId, true);
     await expect(copyRange({ fromMs: 0, toMs: 4000 })).resolves.toBeUndefined();
     expect(hasSectionClipboard()).toBe(true);
   });
 
   it("splits at both range edges in one undo step", async () => {
-    useTimelineStore.setState({ sequenceId: "seq", clips: [], tracks: [] });
-    const store = useTimelineStore.getState();
+    instance.doc.setState({ sequenceId: "seq", clips: [], tracks: [] });
+    const store = instance.doc.getState();
     store.addTrack("audio", "Audio 1");
     store.addTrack("audio", "Audio 2");
-    const [t1, t2] = useTimelineStore.getState().tracks.map((t) => t.id);
-    useTimelineStore.getState().addClips([
+    const [t1, t2] = instance.doc.getState().tracks.map((t) => t.id);
+    instance.doc.getState().addClips([
       makeClip({ id: "x", trackId: t1!, name: "x", mediaType: "audio", startMs: 0, durationMs: 5000 }),
       makeClip({ id: "y", trackId: t2!, name: "y", mediaType: "audio", startMs: 0, durationMs: 5000 })
     ]);
-    getTimelineTemporal().clear();
+    instance.doc.temporal.getState().clear();
     await splitAtRangeEdges({ fromMs: 1000, toMs: 3000 });
-    expect(useTimelineStore.getState().clips).toHaveLength(6);
-    act(() => getTimelineTemporal().undo());
-    expect(useTimelineStore.getState().clips).toHaveLength(2);
+    expect(instance.doc.getState().clips).toHaveLength(6);
+    act(() => instance.doc.temporal.getState().undo());
+    expect(instance.doc.getState().clips).toHaveLength(2);
   });
 
   it("keeps Paste in the ruler menu after the range is cleared (F25)", async () => {
-    act(() => useTimelineUIStore.getState().setSectionRange(null));
+    act(() => instance.ui.getState().setSectionRange(null));
     expect(hasSectionClipboard()).toBe(true);
     render(
-      <ThemeProvider theme={mockTheme}>
-        <TimelineProvider>
+      <ThemeRoot>
+        <TimelineProvider instance={instance}>
           <TimeRuler totalWidthPx={1000} />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const canvas = document.querySelector("canvas")!;
     fireEvent.contextMenu(canvas);

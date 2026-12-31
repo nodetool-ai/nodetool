@@ -1,0 +1,42 @@
+@layer nt.editors {
+  .nt-web-document-editor-3ee83c-sx-1 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-document-editor-3ee83c-sx-2 {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .nt-web-document-editor-3ee83c-sx-3 {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-web-document-editor-3ee83c-sx-4 {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-document-editor-3ee83c-sx-5 {
+    flex-shrink: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-document-editor-3ee83c-sx-6 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-document-editor-3ee83c-sx-6[data-snapshots-open="true"] {
+    border-top: 1px solid var(--nt-color-divider);
+  }
+}

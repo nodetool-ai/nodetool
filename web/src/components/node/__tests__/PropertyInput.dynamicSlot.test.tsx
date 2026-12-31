@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Edge, Node } from "@xyflow/react";
 
 import { NodeProvider } from "../../../contexts/NodeContext";
 import { ContextMenuProvider } from "../../../providers/ContextMenuProvider";
 import { createNodeStore } from "../../../stores/NodeStore";
 import type { NodeData } from "../../../stores/NodeData";
-import mockTheme from "../../../__mocks__/themeMock";
 import PropertyInput from "../PropertyInput";
 
 const NODE_TYPE = "nodetool.text.Concat";
@@ -27,7 +26,7 @@ const node: Node<NodeData> = {
 
 const renderSlot = (edges: Edge[]) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ContextMenuProvider>
         <NodeProvider
           createStore={() =>
@@ -52,7 +51,7 @@ const renderSlot = (edges: Edge[]) =>
           />
         </NodeProvider>
       </ContextMenuProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("PropertyInput dynamic slot on the canvas", () => {

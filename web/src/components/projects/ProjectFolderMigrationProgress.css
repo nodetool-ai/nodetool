@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-project-folder-migration-progress-694277-sx-1 {
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-project-folder-migration-progress-694277-sx-2 {
+    margin: 0;
+    padding-left: var(--nt-space-lg);
+  }
+
+  .nt-project-folder-migration-toast {
+    position: fixed;
+    right: var(--nt-space-xl);
+    bottom: var(--nt-space-xl);
+    z-index: var(--nt-z-toast);
+    width: min(180px, calc(100vw - var(--nt-space-xxxl)));
+    padding: var(--nt-space-lg);
+  }
+}

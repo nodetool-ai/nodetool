@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { bindingField, conditionField, variableField } from "../puck/fields";
 import { parseVariableDefault } from "../AppDataPanel";
 import { BuilderWorkflowProvider } from "../puck/BuilderWorkflowContext";
@@ -22,9 +21,9 @@ jest.mock("@puckeditor/core", () => ({
 
 const renderField = (element: React.ReactElement, state: WorkflowState) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BuilderWorkflowProvider value={state}>{element}</BuilderWorkflowProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const emptyState: WorkflowState = {
@@ -88,7 +87,7 @@ describe("binding fields", () => {
   it("offers declared app variables in the read binding picker", async () => {
     const field = bindingField("read");
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BuilderWorkflowProvider
           value={emptyState}
           variables={[
@@ -103,7 +102,7 @@ describe("binding fields", () => {
         >
           {field.render(fieldProps)}
         </BuilderWorkflowProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(screen.getByRole("combobox", { name: /Bind to/i }));
     expect(await screen.findByRole("option", { name: /variable · Approved/i })).toBeInTheDocument();
@@ -216,7 +215,7 @@ describe("bindings target the app's declared operations", () => {
     states: Map<string, WorkflowState>
   ) =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BuilderWorkflowProvider
           value={states.get(operations[0].id) ?? emptyState}
           operations={operations}
@@ -224,7 +223,7 @@ describe("bindings target the app's declared operations", () => {
         >
           {element}
         </BuilderWorkflowProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   it("writes the generated operation id of a blank app, not `main`", async () => {

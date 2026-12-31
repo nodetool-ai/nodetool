@@ -5,12 +5,11 @@
  * thumbnail yet, the `<img>` fails before the probe does; the tile must not
  * stay on the broken-image fallback once the probe swaps in `get_url`.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { useQuery } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { ResponsiveImage } from "../ResponsiveImage";
 
 const FULL = "https://cdn.test/signed/u1/abc123.png?sig=full";
@@ -49,7 +48,7 @@ const failProbes = (): void => {
 };
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("ResponsiveImage preferThumbnail", () => {
   const OriginalImage = global.Image;

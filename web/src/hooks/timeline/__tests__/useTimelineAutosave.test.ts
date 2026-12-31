@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, jest } from "@jest/globals";
 import { asMock } from "../../../test-utils/doubles";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { renderHook } from "../../../test-utils/renderTimeline";
 
 import {
   createMediaEditRequest,
@@ -12,25 +13,25 @@ import {
 import {
   useTimelineStore,
   getTimelineTemporal
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
-  useTimelineAutosave,
-  markTimelineLoadMigrated
-} from "../useTimelineAutosave";
+  useTimelineAutosave
+} from "@nodetool-ai/timeline-editor/hooks";
 import { trpcClient } from "../../../__mocks__/trpcClientMock";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useConflictStore } from "../../../stores/ConflictStore";
-import { useDirectGenPendingStore } from "../directGenPending";
-import { landMediaEdit } from "../useTimelineDirectGenJob";
+import { useDirectGenPendingStore } from "../../../editor_host/timeline/hooks/directGenPending";
+import { landMediaEdit } from "../../../editor_host/timeline/useTimelineDirectGenJob";
 
 const updateMutate = asMock(trpcClient.timeline.update.mutate);
 const getQuery = asMock(trpcClient.timeline.get.query);
 
-const seedSequence = (id = "seq-1") => {
+const seedSequence = (id = "seq-1", transcript?: TimelineSequence["transcript"]) => {
   useTimelineStore.getState().loadSequence({
     id,
     projectId: "proj-1",
     name: "Seq",
+    transcript,
     fps: 30,
     width: 1920,
     height: 1080,
@@ -483,8 +484,9 @@ describe("useTimelineAutosave", () => {
     renderHook(() => useTimelineAutosave({ debounceMs: 50 }));
 
     act(() => {
-      markTimelineLoadMigrated("seq-1");
-      seedSequence();
+      seedSequence("seq-1", [
+        { id: "line", text: "Hello", beatStartMs: 0, clipIds: [] }
+      ]);
     });
     act(() => {
       jest.advanceTimersByTime(60);

@@ -22,9 +22,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChangeEvent } from "react";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import TheaterComedyIcon from "@mui/icons-material/TheaterComedy";
+import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon, TheaterComedyIcon } from "@nodetool-ai/ui/icons";
 import {
   countScriptWords,
   estimateSpokenSeconds,
@@ -35,38 +33,21 @@ import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import type {
   ScriptLine,
   ScriptSection,
   ScriptSpeaker
-} from "../../../stores/script/ScriptStore";
-import { getScriptAgentHandler } from "../../../components/script/scriptAgentBridge";
-import { ScriptSpeakerPicker } from "../../../components/script/ScriptSpeakerPicker";
+} from "../../../editor_host/script/ScriptStore";
+import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
+import { ScriptSpeakerPicker } from "../../../editor_host/script/ScriptSpeakerPicker";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
 import ReportBugButton from "../../support/ReportBugButton";
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  MOTION,
-  SPACING,
-  SPACING_PX,
-  Text,
-  TextArea,
-  TextInput,
-  ToolbarIconButton,
-  TYPOGRAPHY,
-  reducedMotion
-} from "../../ui_primitives";
+import { AlertBanner, Box, Caption, EditorButton, FlexColumn, FlexRow, GAP, Text, TextArea, TextInput, ToolbarIconButton } from "../../ui_primitives";
 import type { LanguageModelValue } from "../../../stores/ApiTypes";
 import { readScriptSource } from "../../../lib/script/importedScript";
 import { GenerationEstimateLine } from "../GenerationSummary";
+import "./ReviewStep.css";
 
 /** A duration as the review states it: seconds under a minute, else m:ss. */
 const spokenLength = (seconds: number): string => {
@@ -77,62 +58,11 @@ const spokenLength = (seconds: number): string => {
   return `${Math.floor(rounded / 60)}m ${String(rounded % 60).padStart(2, "0")}s`;
 };
 
-/** The picker holds one model name; left free it outweighs the script. */
-const MODEL_PICKER_WIDTH = 240;
-
 /** What a rewrite is allowed to write, matching step 2's own budget. */
 const REWRITE_MAX_TOKENS = 8192;
 
-/**
- * The script reads as a page: wide enough for the speaker gutter and a line of
- * dialogue at a comfortable measure, and no wider.
- */
-const SCRIPT_REVIEW_WIDTH = 880;
-
-/** The speaker column: a dot and a name, which truncates past this width. */
-const SPEAKER_COLUMN = 112;
-
-/** Below this card width the speaker sits above the words. */
-const STACK_BELOW = 560;
-
 const wordsIn = (lines: readonly ScriptLine[]): number =>
   lines.reduce((sum, line) => sum + countScriptWords(line.text), 0);
-
-/**
- * A field that reads as part of the page until its line is pointed at: the
- * box shows when the pointer is on the line and when the field has focus. A
- * box on every line at rest made the script read as a form, not a page.
- */
-const quietOutline = {
-  "& .MuiOutlinedInput-root.MuiInputBase-root": {
-    backgroundColor: "transparent",
-    "& .MuiOutlinedInput-notchedOutline": {
-      borderColor: "transparent",
-      transition: MOTION.border
-    },
-    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
-    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-      borderColor: "primary.main"
-    }
-  }
-} as const;
-
-const directionFieldSx = {
-  ...quietOutline,
-  "& .MuiOutlinedInput-input": {
-    ...TYPOGRAPHY.sans.label,
-    fontStyle: "italic",
-    color: "text.secondary"
-  }
-} as const;
-
-const lineFieldSx = {
-  ...quietOutline,
-  "& .MuiOutlinedInput-input": {
-    ...TYPOGRAPHY.sans.body,
-    color: "text.primary"
-  }
-} as const;
 
 interface ReviewLineProps {
   scriptId: string;
@@ -197,40 +127,12 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
     return (
       <Box
         data-line-id={line.id}
-        sx={{
-          display: "grid",
-          gridTemplateColumns: `${SPEAKER_COLUMN}px minmax(0, 1fr) auto`,
-          columnGap: `${SPACING_PX.lg}px`,
-          rowGap: SPACING.sm,
-          alignItems: "start",
-          paddingX: SPACING.md,
-          paddingY: SPACING.xs,
-          borderRadius: BORDER_RADIUS.sm,
-          transition: MOTION.background,
-          ...reducedMotion({ transition: MOTION.none }),
-          "&:hover": { backgroundColor: "action.hover" },
-          "&:hover .MuiOutlinedInput-notchedOutline": {
-            borderColor: "divider"
-          },
-          "& .review-line-actions": {
-            opacity: 0,
-            transition: MOTION.opacity
-          },
-          "&:hover .review-line-actions, &:focus-within .review-line-actions": {
-            opacity: 1
-          },
-          [`@container script-review (max-width: ${STACK_BELOW}px)`]: {
-            gridTemplateColumns: "minmax(0, 1fr) auto",
-            "& > .review-line-speaker": { gridColumn: "1 / 2" },
-            "& > .review-line-words": { gridColumn: "1 / 3" },
-            "& > .review-line-actions": { gridColumn: "2 / 3", gridRow: "1" }
-          }
-        }}
+        className="nt-web-review-step-192ef5-sx-1"
       >
         <FlexColumn
-          className="review-line-speaker"
+          className="review-line-speaker nt-web-review-step-192ef5-sx-2"
           gap={GAP.tight}
-          sx={{ minWidth: 0, paddingTop: SPACING.xs }}
+         
         >
           <ScriptSpeakerPicker
             scriptId={scriptId}
@@ -255,9 +157,9 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
         </FlexColumn>
 
         <FlexColumn
-          className="review-line-words"
+          className="review-line-words nt-web-review-step-192ef5-sx-3"
           gap={GAP.micro}
-          sx={{ minWidth: 0 }}
+         
         >
           {showDirection ? (
             <TextInput
@@ -270,7 +172,7 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
               compact
               fullWidth
               slotProps={{ input: { readOnly: locked } }}
-              sx={directionFieldSx}
+              className="nt-script-review-quiet nt-script-review-direction"
             />
           ) : null}
           <TextArea
@@ -283,7 +185,7 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
             compact
             fullWidth
             slotProps={{ input: { readOnly: locked } }}
-            sx={lineFieldSx}
+            className="nt-script-review-quiet nt-script-review-line"
           />
         </FlexColumn>
 
@@ -291,10 +193,10 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
           <Box className="review-line-actions" />
         ) : (
           <FlexRow
-            className="review-line-actions"
+            className="review-line-actions nt-web-review-step-192ef5-sx-4"
             gap={GAP.micro}
             align="center"
-            sx={{ paddingTop: SPACING.xs }}
+           
           >
             <ToolbarIconButton
               icon={<TheaterComedyIcon fontSize="small" />}
@@ -358,17 +260,14 @@ const ReviewSection: React.FC<ReviewSectionProps> = memo(
       <Box
         component="section"
         aria-label={title}
-        sx={{
-          containerType: "inline-size",
-          containerName: "script-review"
-        }}
+        className="nt-web-review-step-192ef5-sx-5"
       >
         {showHeader ? (
           <FlexRow
             gap={GAP.normal}
             align="baseline"
             wrap
-            sx={{ paddingX: SPACING.md, paddingBottom: SPACING.sm }}
+            className="nt-web-review-step-192ef5-sx-6"
           >
             <Text size="normal" weight={600} component="h3">
               {title}
@@ -390,7 +289,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = memo(
             locked={locked}
           />
         ))}
-        <Box sx={{ paddingX: SPACING.md, paddingTop: SPACING.xs }}>
+        <Box className="nt-web-review-step-192ef5-sx-7">
           <EditorButton
             variant="text"
             size="small"
@@ -501,7 +400,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   return (
     <FlexColumn
       gap={GAP.spacious}
-      sx={{ width: "100%", maxWidth: SCRIPT_REVIEW_WIDTH }}
+      className="nt-web-review-step-192ef5-sx-8"
     >
       {/* The heading on the left, the step's one paid action on the right:
           the layout the storyboard's Find entities uses. */}
@@ -525,7 +424,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
         </FlexColumn>
         <FlexColumn gap={GAP.tight} align="flex-end">
           <FlexRow gap={GAP.normal} align="center">
-            <Box sx={{ width: MODEL_PICKER_WIDTH }}>
+            <Box className="nt-script-review-model-picker">
               <LanguageModelSelect
                 value={writerModel?.id ?? ""}
                 provider={writerModel?.provider}
@@ -612,7 +511,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
           />
         ))}
         {lineCount === 0 && sections.length === 0 ? (
-          <Box sx={{ paddingX: SPACING.md }}>
+          <Box className="nt-web-review-step-192ef5-sx-9">
             <EditorButton
               variant="outlined"
               startIcon={<AddIcon />}

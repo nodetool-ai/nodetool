@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Picks one resource out of a bound collection.
  *

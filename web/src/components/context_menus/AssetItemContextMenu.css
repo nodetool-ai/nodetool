@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-asset-item-context-menu-paper {
+    display: flex;
+    overflow: visible;
+  }
+}

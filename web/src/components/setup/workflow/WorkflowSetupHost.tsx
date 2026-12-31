@@ -308,7 +308,7 @@ const WorkflowSetupHost: React.FC<WorkflowSetupHostProps> = ({
         align="center"
         justify="center"
         gap={GAP.comfortable}
-        sx={{ padding: PADDING.section }}
+        padding={PADDING.section}
       >
         <ThinkingIndicator label={t("pass3_15.setupHost.checking")} announce />
         <EditorButton
@@ -341,7 +341,7 @@ const WorkflowSetupHost: React.FC<WorkflowSetupHostProps> = ({
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ padding: PADDING.section }}
+        padding={PADDING.section}
       >
         <ThinkingIndicator label={t("pass3_15.setupHost.opening")} announce />
       </FlexColumn>

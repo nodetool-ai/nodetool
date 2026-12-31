@@ -11,4 +11,9 @@ assert.deepEqual(compilePresets([preset.id], {
   catalog, modelId: "dreamina_seedance_45_pro", mode: "video", prompt: "A subject"
 }).applied, [preset.id]);
 assert.equal(modelFamily("dreamina_seedance_45_pro"), "seedance");
-assert.ok(JSON.parse(readFileSync(new URL(import.meta.resolve("@nodetool-ai/presets/preset.schema.json")), "utf8")).properties);
+const schema = JSON.parse(readFileSync(new URL(import.meta.resolve("@nodetool-ai/presets/preset.schema.json")), "utf8"));
+const kinds = schema.oneOf.flatMap(({ properties, required }) => {
+  assert.ok(required.includes("kind") && required.includes("id"));
+  return properties.kind.enum ?? [properties.kind.const];
+});
+assert.deepEqual(kinds.sort(), ["camera", "effect", "look", "studio"]);

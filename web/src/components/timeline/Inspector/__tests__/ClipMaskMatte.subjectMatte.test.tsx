@@ -7,17 +7,16 @@
  * trip — that is `TimelineStore.generatedMatte.test.ts`.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { ClipGeneratedMatte, TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipSubjectMatte } from "../ClipMaskMatte";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { ClipSubjectMatte } from "../../../../editor_host/timeline/components/Inspector/ClipMaskMatte";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const CLIP_ID = "shot-1";
 
@@ -69,11 +68,11 @@ const Harness: React.FC = () => {
 
 const renderSection = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <Harness />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 function seed(matte?: ClipGeneratedMatte, over: Partial<TimelineClip> = {}) {
@@ -363,11 +362,11 @@ describe("Subject matte — switching clips", () => {
     return clip ? <ClipSubjectMatte clip={clip} /> : null;
   };
   const renderFor = (clipId: string) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <SelectedHarness clipId={clipId} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   it("keeps a pending run on its own clip", async () => {

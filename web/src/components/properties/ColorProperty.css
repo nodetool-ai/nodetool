@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-color-property-1d314b-inline-1 {
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-body);
+  }
+}

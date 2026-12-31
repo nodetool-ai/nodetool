@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css, keyframes } from "@emotion/react";
 import { colorForType } from "../../config/data_types";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import { useUndoGroup } from "../../hooks/useUndoGroup";
 
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -18,15 +14,9 @@ import {
 } from "@xyflow/react";
 import {
   Container,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  getSpacingPx,
-  reducedMotion,
-  runningGradientAnimation,
-  runningGradientBackground,
-  Z_INDEX
+  runningGradientBackground
 } from "../ui_primitives";
+import "./BaseNode.css";
 import FalPricingFooter from "./FalPricingFooter";
 import KieCreditsFooter from "./KieCreditsFooter";
 import { NodeData } from "../../stores/NodeData";
@@ -150,96 +140,6 @@ const ResizeOverlay = memo(function ResizeOverlay({
  * @param props
  */
 
-// Ambient-liveness ring: a breathing halo shown when a node is executing in one
-// or more runs the user is NOT currently focused on. Visually distinct from the
-// primary running ring (a tight, rotating type-color conic gradient): this one
-// is a single-hue halo that pulses opacity/scale, so "running in my focused run"
-// and "also running elsewhere" read as different signals.
-const ambientPulseKeyframes = keyframes`
-  0% { opacity: 0.9; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(1.015); }
-  100% { opacity: 0.9; transform: scale(1); }
-`;
-
-const getAmbientRingCss = (color: string) =>
-  css({
-    position: "absolute",
-    inset: 0,
-    borderRadius: BORDER_RADIUS.lg,
-    pointerEvents: "none",
-    // Pure box-shadow halo (no fill), so it only paints outside the node body
-    // regardless of stacking order — robust to whether the container is a
-    // positioned ancestor.
-    zIndex: 0,
-    boxShadow: `0 0 0 2px ${color}, 0 0 16px 2px color-mix(in srgb, ${color} 55%, transparent)`,
-    animation: `${ambientPulseKeyframes} ${MOTION.pulse} infinite`,
-    ...reducedMotion({ animation: "none" })
-  });
-
-const getAmbientBadgeStyle = (theme: Theme): React.CSSProperties => ({
-  position: "absolute",
-  top: -8,
-  right: -8,
-  minWidth: 16,
-  height: 16,
-  boxSizing: "border-box",
-  padding: `0 ${getSpacingPx(SPACING.xs)}`,
-  display: "grid",
-  placeItems: "center",
-  borderRadius: BORDER_RADIUS.lg,
-  backgroundColor: theme.vars.palette.secondary.main,
-  color: theme.vars.palette.secondary.contrastText,
-  border: `1px solid ${theme.vars.palette.c_node_bg}`,
-  fontSize: "var(--fontSizeSmaller)",
-  fontWeight: 600,
-  lineHeight: 1,
-  zIndex: Z_INDEX.sticky,
-  pointerEvents: "none"
-});
-
-const getNodeStyles = (colors: string[]) =>
-  css({
-    "&::before": {
-      display: "none"
-    },
-    "&.loading": {
-      position: "relative",
-      "--glow-offset": "-4px",
-      "--ring": "3px",
-
-      "&::before": {
-        opacity: 0,
-        content: '""',
-        display: "block",
-        position: "absolute",
-        top: "var(--glow-offset)",
-        left: "var(--glow-offset)",
-        right: "var(--glow-offset)",
-        bottom: "var(--glow-offset)",
-        background: runningGradientBackground(colors),
-        borderRadius: BORDER_RADIUS.lg,
-        zIndex: -20,
-        pointerEvents: "none",
-        // Show only a thin ring (border area), not full fill
-        // by excluding the content box via masks
-        WebkitMask:
-          "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
-        WebkitMaskComposite: "xor",
-        maskComposite: "exclude",
-        padding: "var(--ring)",
-        backgroundClip: "border-box",
-        animation: `${runningGradientAnimation} ${MOTION.pulse} infinite`,
-        ...reducedMotion({ animation: "none" }),
-        transition: MOTION.opacity
-      }
-    },
-
-    "&.is-loading::before": {
-      opacity: 1,
-      borderRadius: BORDER_RADIUS.xl
-    }
-  });
-
 const getVisibleInputHandleCount = (
   metadata: NodeMetadata | undefined,
   data: NodeData
@@ -337,12 +237,11 @@ const getNodeColors = (metadata: NodeMetadata | undefined): string[] => {
 
 const getHeaderColors = (
   metadata: NodeMetadata,
-  theme: Theme,
   nodeType: string
 ) => {
   // Override colors for input and output nodes
   if (nodeType.startsWith("nodetool.input.")) {
-    const baseColor = theme.vars.palette.success.main;
+    const baseColor = "var(--nt-color-success)";
     return {
       headerColor: baseColor,
       baseColor
@@ -350,7 +249,7 @@ const getHeaderColors = (
   }
 
   if (nodeType.startsWith("nodetool.output.")) {
-    const baseColor = theme.vars.palette.info.main;
+    const baseColor = "var(--nt-color-info)";
     return {
       headerColor: baseColor,
       baseColor
@@ -374,7 +273,6 @@ const getHeaderColors = (
 
 const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const isDarkMode = useIsDarkMode();
   const { id, type, data, selected, parentId, dragging, height: nodeHeight } = props;
   const { workflow_id, title } = data;
@@ -382,22 +280,6 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   const isFocused = useNodeFocusStore(
     (state: ReturnType<typeof useNodeFocusStore.getState>) =>
       state.focusedNodeId === id
-  );
-  const focusedIndicatorStyle = useMemo<React.CSSProperties>(
-    () => ({
-      position: "absolute",
-      top: -20,
-      left: "50%",
-      transform: "translateX(-50%)",
-      backgroundColor: theme.vars.palette.warning.main,
-      color: theme.vars.palette.warning.contrastText,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 600,
-      zIndex: Z_INDEX.toast
-    }),
-    [theme.vars.palette.warning.main, theme.vars.palette.warning.contrastText]
   );
   const updateNode = useNodes((state: NodeStoreState) => state.updateNode);
   const hasParent = Boolean(parentId);
@@ -437,11 +319,6 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   // Ambient ring marks a node active in a non-focused run when the primary
   // (focused-run) ring isn't already drawn, so two rings never stack.
   const showAmbientRing = otherActiveRunCount > 0 && !isLoading;
-  const ambientRingCss = useMemo(
-    () => getAmbientRingCss(theme.vars.palette.secondary.main),
-    [theme.vars.palette.secondary.main]
-  );
-  const ambientBadgeStyle = useMemo(() => getAmbientBadgeStyle(theme), [theme]);
 
   // Metadata
   const metadata = useMetadataStore((state) => state.getMetadata(type));
@@ -618,27 +495,8 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   const nodeColors = useMemo(() => getNodeColors(metadata), [metadata]);
 
   const { headerColor, baseColor } = useMemo(
-    () => getHeaderColors(metadata, theme, type),
-    [metadata, theme, type]
-  );
-
-  // Use useMemo to cache the styles based on nodeColors
-  const styles = useMemo(() => getNodeStyles(nodeColors), [nodeColors]);
-  const toolCallStyles = useMemo(
-    () =>
-      css({
-        ".tool-call-container": {
-          margin: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-          padding: getSpacingPx(SPACING.md),
-          background: `rgba(${theme.vars.palette.info.mainChannel} / 0.1)`,
-          borderRadius: BORDER_RADIUS.sm,
-          border: `1px solid rgba(${theme.vars.palette.primary.mainChannel} / 0.2)`,
-          fontSize: "0.75em",
-          color: theme.vars.palette.primary.light,
-          wordBreak: "break-word"
-        }
-      }),
-    [theme]
+    () => getHeaderColors(metadata, type),
+    [metadata, type]
   );
 
   // Cap the body's minHeight at the node's measured height so the body never
@@ -649,23 +507,30 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
       ? Math.min(styleProps.minHeight, nodeHeight)
       : styleProps.minHeight;
 
-  // Memoize the container sx prop to prevent object recreation on every render
-  const containerSx = useMemo(
-    () =>
-      getBaseNodeSelectionStyles({
-        selected,
-        isFocused,
-        isLoading,
-        hasAmbientRing: showAmbientRing,
-        hasParent,
-        hasToggleableResult: Boolean(hasToggleableResult),
-        baseColor,
-        parentColor,
-        theme,
-        minHeight: bodyMinHeight,
-        collapsed: Boolean(data.collapsed)
-      }),
-    [
+  const runningGradient = useMemo(
+    () => (isLoading ? runningGradientBackground(nodeColors) : undefined),
+    [isLoading, nodeColors]
+  );
+
+  // Memoize the container style prop to prevent object recreation on every render
+  const containerStyle = useMemo(() => {
+    const style = getBaseNodeSelectionStyles({
+      selected,
+      isFocused,
+      isLoading,
+      hasAmbientRing: showAmbientRing,
+      hasParent,
+      hasToggleableResult: Boolean(hasToggleableResult),
+      baseColor,
+      parentColor,
+      minHeight: bodyMinHeight,
+      collapsed: Boolean(data.collapsed)
+    });
+    if (runningGradient) {
+      style["--nt-running-gradient"] = runningGradient;
+    }
+    return style as React.CSSProperties;
+  }, [
       selected,
       isFocused,
       isLoading,
@@ -674,9 +539,9 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
       hasToggleableResult,
       baseColor,
       parentColor,
-      theme,
       bodyMinHeight,
-      data.collapsed
+      data.collapsed,
+      runningGradient
     ]
   );
 
@@ -745,9 +610,8 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   return (
     <NodeSelectionContext.Provider value={selected || isNodeHovered}>
     <Container
-      css={isLoading ? [toolCallStyles, styles] : toolCallStyles}
-      className={styleProps.className}
-      sx={containerSx}
+      className={`nt-web-base-node ${styleProps.className}${hasToggleableResult ? " has-toggleable-result" : ""}`}
+      style={containerStyle}
       onMouseEnter={handleNodeMouseEnter}
       onMouseLeave={handleNodeMouseLeave}
     >
@@ -845,7 +709,7 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
       )}
 
       {isFocused && (
-        <div style={focusedIndicatorStyle}>
+        <div className="nt-base-node-focused-indicator">
           {t("i18n-next82.node.base.focused")}
         </div>
       )}
@@ -853,13 +717,12 @@ const BaseNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
       {showAmbientRing && (
         <div
           className="node-ambient-ring"
-          css={ambientRingCss}
           aria-hidden="true"
         />
       )}
       {showConcurrencyBadge && (
         <div
-          style={ambientBadgeStyle}
+          className="nt-base-node-ambient-badge"
           title={t("i18n-next82.node.base.runningInRunsAtOnce", {
             count: concurrentRunCount
           })}

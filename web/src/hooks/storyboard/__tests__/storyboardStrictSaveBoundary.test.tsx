@@ -56,14 +56,14 @@ jest.mock("../../../trpc/client", () => ({
 import {
   __resetStartingShotsForTests,
   useGenerateShot
-} from "../useGenerateShot";
-import { boardToDocument } from "../useStoryboardServerSync";
+} from "../../../editor_host/storyboard/useGenerateShot";
+import { boardToDocument } from "../../../editor_host/storyboard/useStoryboardServerSync";
 import {
   blankStoryboardFields,
   useStoryboardStore,
   type StoryboardBoard
-} from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 import type { ImageModelValue, VideoModelValue } from "../../../stores/ApiTypes";
 
 const BOARD_ID = "board-strict-boundary";

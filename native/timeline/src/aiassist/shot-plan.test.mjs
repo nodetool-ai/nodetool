@@ -6,7 +6,7 @@ import {isString,isObjectLike} from '../../../../web/src/utils/typePredicates.ts
 import {spawnSync} from 'node:child_process';
 import {keyframePrompt, clipPromptFor, sceneForShot, shotRenderMode, CLIP_RESOLUTION, STILL_RESOLUTION, currentRenderInputs, entitiesForShot, injectEntities, assertProductionGenerationAllowed, productionRequirement} from '@nodetool-ai/protocol';
 import {compileProductionCandidates} from '@nodetool-ai/timeline';
-import {boardRenderContext} from '../../../../web/src/lib/storyboard/boardRenderContext.ts';
+import {boardRenderContext} from '../../../../packages/storyboard-editor/src/parsers/boardRenderContext.ts';
 // Compile the actual pure mapper declarations without loading the React hook's
 // browser-only stores (import.meta.env is unavailable in the Node oracle).
 const entityModule = ts.createSourceFile('useEntities.ts',readFileSync(new URL('../../../../web/src/serverState/useEntities.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);

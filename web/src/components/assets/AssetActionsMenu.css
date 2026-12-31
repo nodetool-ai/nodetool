@@ -1,0 +1,48 @@
+@layer nt.editors {
+  .nt-web-asset-actions-menu-11899c-sx-1 {
+    max-width: 200px;
+  }
+
+  .nt-web-asset-actions-menu-11899c-sx-2 {
+    font-size: inherit;
+  }
+
+  .nt-web-asset-actions-menu-11899c-sx-3 {
+    margin-left: auto;
+  }
+
+  .nt-web-asset-actions-menu-11899c-sx-4 {
+    margin-left: auto;
+    padding-left: var(--nt-space-micro);
+  }
+
+  .nt-web-asset-actions-menu-11899c-sx-5 {
+    width: 100%;
+  }
+
+  .nt-web-asset-actions-menu-11899c-sx-6 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-asset-actions-menu-11899c-sx-7 {
+    padding-inline: var(--nt-space-micro);
+    padding-block: var(--nt-space-micro);
+  }
+
+  .nt-web-asset-actions-menu-11899c-sx-8 {
+    padding-inline: var(--nt-space-micro);
+    padding-block: var(--nt-space-xs);
+  }
+  @container (max-width: 520px) {
+    .nt-web-asset-actions-menu-11899c-sx-8 .asset-search-input-container {
+      max-width: none;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .nt-web-asset-actions-menu-11899c-sx-5 .nt-chip {
+      height: var(--nt-control-height-md);
+    }
+  }
+}

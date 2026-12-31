@@ -1,0 +1,688 @@
+@layer nt.editors {
+  @keyframes ntTextEditorModalSlideIn {
+    0% {
+      opacity: 0;
+      transform: scale(0.97) translateY(8px);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  @keyframes ntTextEditorPulseGlow {
+    0%, 100% {
+      opacity: 0.6;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  .text-editor-modal .modal-overlay {
+    position: fixed;
+    top: 72px;
+    left: var(--workspace-toolbar-width, 72px);
+    width: calc(100vw - var(--workspace-toolbar-width, 72px));
+    height: fit-content;
+    padding: var(--nt-space-md) var(--nt-space-md) 0 var(--nt-space-md);
+    background-color: color-mix(in srgb, var(--nt-color-bg) 60%, transparent);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    z-index: var(--nt-z-modal);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .text-editor-modal .modal-overlay.fullscreen {
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100dvh;
+    padding: 0;
+    background-color: color-mix(in srgb, var(--nt-color-bg) 85%, transparent);
+  }
+
+  .text-editor-modal .modal-content {
+    background: linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--nt-color-surface) 96%, transparent),
+      color-mix(in srgb, var(--nt-color-bg) 99%, transparent)
+    );
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-title);
+    width: 100%;
+    max-width: 2400px;
+    height: 100%;
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-dialog);
+    box-shadow:
+      var(--nt-shadow-xl),
+      0 0 0 1px var(--nt-color-overlay) inset,
+      0 1px 0 0 var(--nt-color-overlay) inset;
+    overflow: hidden;
+    transition: all var(--nt-motion-normal) ease;
+    animation: ntTextEditorModalSlideIn var(--nt-motion-slow) forwards;
+  }
+
+  .text-editor-modal .modal-content.fullscreen {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+    background: var(--nt-color-bg);
+    animation: none;
+  }
+
+  .text-editor-modal .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--nt-space-xl);
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    min-height: 3.4em;
+    position: relative;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--nt-color-bg) 50%, transparent) 0%,
+      color-mix(in srgb, var(--nt-color-bg) 15%, transparent) 100%
+    );
+    z-index: var(--nt-z-raised);
+  }
+
+  .text-editor-modal .modal-header::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      var(--nt-color-divider),
+      var(--nt-color-overlay-subtle) 60%,
+      transparent 100%
+    );
+  }
+
+  .text-editor-modal .header-left {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-lg);
+    min-width: 0;
+    flex: 1;
+  }
+
+  .text-editor-modal .editor-icon-badge {
+    flex-shrink: 0;
+    width: 2.4em;
+    height: 2.4em;
+    border-radius: var(--nt-radius-lg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary) 25%, transparent);
+  }
+
+  .text-editor-modal .editor-icon-badge svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .text-editor-modal .title-and-description {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .text-editor-modal .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .text-editor-modal .breadcrumb .crumb-sep {
+    margin: 0 var(--nt-space-xs);
+    opacity: 0.5;
+  }
+
+  .text-editor-modal .breadcrumb .crumb-current {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .text-editor-modal .title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    min-width: 0;
+  }
+
+  .text-editor-modal .title-row h4 {
+    cursor: default;
+    font-weight: var(--nt-font-weight-semibold);
+    margin: 0;
+    font-size: var(--nt-font-size-title);
+    letter-spacing: -0.01em;
+    color: var(--nt-color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .text-editor-modal .type-badge {
+    flex-shrink: 0;
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    border-radius: var(--nt-radius-pill);
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    letter-spacing: 0.03em;
+    color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-overlay);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .text-editor-modal .actions {
+    display: flex;
+    gap: var(--nt-space-xs);
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+
+  .text-editor-modal .modal-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-sm) var(--nt-space-xl);
+    background-color: color-mix(in srgb, var(--nt-color-bg) 30%, transparent);
+    border-bottom: 1px solid var(--nt-color-overlay-subtle);
+    flex-wrap: wrap;
+  }
+
+  .text-editor-modal .modal-toolbar .toolbar-side {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+  }
+
+  .text-editor-modal .modal-toolbar .toolbar-divider {
+    width: 1px;
+    height: 1.4em;
+    margin: 0 var(--nt-space-xs);
+    background: var(--nt-color-divider);
+  }
+
+  .text-editor-modal .tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    cursor: pointer;
+    color: var(--nt-color-text-secondary);
+    border-radius: var(--nt-radius-md);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-medium);
+    background: transparent;
+    border: 1px solid transparent;
+    transition: all var(--nt-motion-normal) ease;
+    white-space: nowrap;
+  }
+
+  .text-editor-modal .tool-btn svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .text-editor-modal .tool-btn:hover {
+    color: var(--nt-color-text);
+    background: var(--nt-color-overlay);
+  }
+
+  .text-editor-modal .tool-btn.active {
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
+    background: color-mix(in srgb, var(--nt-color-primary) 14%, transparent);
+    border-color: color-mix(in srgb, var(--nt-color-primary) 35%, transparent);
+  }
+
+  .text-editor-modal .tool-btn.icon-only {
+    padding: var(--nt-space-sm);
+  }
+
+  .text-editor-modal .font-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    background: color-mix(in srgb, var(--nt-color-surface) 35%, transparent);
+  }
+
+  .text-editor-modal .font-controls .font-size-value {
+    min-width: 2.6em;
+    text-align: center;
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .text-editor-modal .modal-body {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    padding: 0;
+    background: transparent;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .text-editor-modal .modal-body .editor {
+    flex: 1;
+    width: 100%;
+    font-size: var(--editor-font-size, var(--nt-font-size-body));
+    line-height: 1.7;
+    color: var(--nt-color-text-secondary);
+    outline: none;
+    overflow: auto;
+    height: 100%;
+    padding: 1.5em 2em 1.5em 3em;
+  }
+
+  .text-editor-modal .modal-body .editor pre {
+    height: 100%;
+    overflow-wrap: break-word;
+    font-family: var(--nt-font-mono);
+    font-variant-ligatures: common-ligatures;
+  }
+
+  .text-editor-modal .modal-body .editor textarea {
+    overflow-wrap: break-word;
+    height: 100%;
+    width: 100%;
+    font-family: inherit;
+  }
+
+  .text-editor-modal .modal-body .editor.word-wrap {
+    white-space: pre-wrap;
+  }
+
+  .text-editor-modal .modal-body .editor.word-wrap pre,
+  .text-editor-modal .modal-body .editor.word-wrap textarea {
+    white-space: pre-wrap;
+  }
+
+  .text-editor-modal .modal-body .editor.no-wrap {
+    white-space: pre;
+  }
+
+  .text-editor-modal .modal-body .editor.no-wrap pre,
+  .text-editor-modal .modal-body .editor.no-wrap textarea {
+    white-space: pre;
+  }
+
+  .text-editor-modal .modal-body .editor .editor-code {
+    background-color: var(--nt-color-bg);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    line-height: 1.5;
+    display: block;
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    margin: var(--nt-space-md) 0;
+    border-radius: var(--nt-radius-md);
+    tab-size: 2;
+    overflow: auto;
+  }
+
+  .text-editor-modal .modal-body .editor .token.comment,
+  .text-editor-modal .modal-body .editor .token.prolog,
+  .text-editor-modal .modal-body .editor .token.doctype,
+  .text-editor-modal .modal-body .editor .token.cdata {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .text-editor-modal .modal-body .editor .token.punctuation,
+  .text-editor-modal .modal-body .editor .token.operator,
+  .text-editor-modal .modal-body .editor .token.entity,
+  .text-editor-modal .modal-body .editor .token.url {
+    color: var(--nt-color-text);
+  }
+
+  .text-editor-modal .modal-body .editor .token.property,
+  .text-editor-modal .modal-body .editor .token.tag,
+  .text-editor-modal .modal-body .editor .token.constant,
+  .text-editor-modal .modal-body .editor .token.symbol,
+  .text-editor-modal .modal-body .editor .token.keyword {
+    color: var(--nt-color-primary);
+  }
+
+  .text-editor-modal .modal-body .editor .token.boolean,
+  .text-editor-modal .modal-body .editor .token.number {
+    color: var(--nt-color-success);
+  }
+
+  .text-editor-modal .modal-body .editor .token.string,
+  .text-editor-modal .modal-body .editor .token.char,
+  .text-editor-modal .modal-body .editor .token.attr-value,
+  .text-editor-modal .modal-body .editor .token.important {
+    color: var(--nt-color-warning);
+  }
+
+  .text-editor-modal .modal-body .editor .token.function,
+  .text-editor-modal .modal-body .editor .token.class-name {
+    color: var(--nt-color-info);
+  }
+
+  .text-editor-modal .modal-body .editor .token.regex {
+    color: var(--nt-color-error);
+  }
+
+  .text-editor-modal .modal-body .editor .token.atrule,
+  .text-editor-modal .modal-body .editor .token.attr-name,
+  .text-editor-modal .modal-body .editor .token.selector {
+    color: var(--nt-color-secondary);
+  }
+
+  /* highlighted {{ variable }} tokens inside Monaco */
+  .text-editor-modal .modal-body .editor-variable-token {
+    /* Override Monaco injected unlayered .mtk* token color */
+    color: var(--nt-color-primary) !important;
+    background-color: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    border-radius: var(--nt-radius-sm);
+    font-weight: var(--nt-font-weight-semibold);
+  }
+
+  .text-editor-modal .modal-body .editor-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    position: relative;
+    background-color: color-mix(in srgb, var(--nt-color-bg) 30%, transparent);
+    box-shadow: inset 0 1px 0 var(--nt-color-overlay-subtle);
+  }
+
+  .text-editor-modal .editor-monaco-wrapper {
+    height: 100%;
+  }
+
+  .text-editor-modal .editor-lexical-wrapper {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .text-editor-modal .editor-monaco-error {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--nt-color-warning);
+  }
+
+  .text-editor-modal .editor-monaco-loading {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--nt-color-surface) 60%, transparent) 0%,
+      color-mix(in srgb, var(--nt-color-surface) 40%, transparent) 100%
+    );
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    box-shadow: -1px 0 0 var(--nt-color-overlay), var(--nt-shadow-panel-right);
+    position: relative;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-lg);
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--nt-color-overlay-subtle);
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header .assistant-id {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    min-width: 0;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header .assistant-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.9em;
+    height: 1.9em;
+    border-radius: var(--nt-radius-md);
+    color: var(--nt-color-primary);
+    background: color-mix(in srgb, var(--nt-color-primary) 14%, transparent);
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header .assistant-avatar svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header .assistant-meta {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    min-width: 0;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header .assistant-name {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text);
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header .assistant-sub {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .assistant-header .assistant-head-actions {
+    display: flex;
+    gap: var(--nt-space-micro);
+    flex-shrink: 0;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .chat-view {
+    padding: 0 var(--nt-space-lg) var(--nt-space-lg) var(--nt-space-lg);
+    min-height: 0;
+    flex: 1;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .chat-thread-container {
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .chat-input-section {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .text-editor-modal .modal-body .assistant-pane .chat-composer-wrapper {
+    width: 100%;
+  }
+
+  .text-editor-modal .button {
+    padding: var(--nt-space-sm);
+    min-width: var(--nt-control-height-md);
+    min-height: var(--nt-control-height-md);
+    cursor: pointer;
+    color: var(--nt-color-text-secondary);
+    border-radius: var(--nt-radius-lg);
+    font-size: var(--nt-font-size-body);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid transparent;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .text-editor-modal .button:hover {
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--nt-color-primary) 15%, transparent);
+    transform: scale(1.05);
+  }
+
+  .text-editor-modal .button.active {
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
+    background: color-mix(in srgb, var(--nt-color-primary) 16%, transparent);
+  }
+
+  .text-editor-modal .button:active {
+    transform: scale(0.97);
+  }
+
+  .text-editor-modal .button-close {
+    margin-left: var(--nt-space-xs);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .text-editor-modal .button-close:hover {
+    background-color: var(--nt-color-error);
+    border-color: var(--nt-color-error);
+    color: var(--nt-color-primary-contrast);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--nt-color-error) 40%, transparent);
+    transform: scale(1.05);
+  }
+
+  .text-editor-modal .button-ghost {
+    padding: var(--nt-space-xs);
+    cursor: pointer;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-body);
+    border-radius: var(--nt-radius-md);
+    background: transparent;
+    border: 1px solid transparent;
+    min-width: var(--nt-control-height-sm);
+    min-height: var(--nt-control-height-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .text-editor-modal .button-ghost svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .text-editor-modal .button-ghost:hover {
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
+    background: color-mix(in srgb, var(--nt-color-primary) 10%, transparent);
+  }
+
+  .text-editor-modal .loading-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100%;
+    animation: ntTextEditorPulseGlow var(--nt-motion-pulse) infinite;
+  }
+
+  @media (max-width: 1200px) {
+    .text-editor-modal .modal-content {
+      width: 96%;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .text-editor-modal .modal-body {
+      flex-direction: column;
+    }
+
+    .text-editor-modal .modal-body .assistant-pane {
+      width: 100%;
+      min-width: unset;
+      max-width: unset;
+      border-left: none;
+      border-top: 1px solid var(--nt-color-overlay);
+      height: 40%;
+    }
+  }
+
+  @media (max-width: 599.95px) {
+    .text-editor-modal .modal-overlay {
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
+      padding: 0;
+      align-items: stretch;
+    }
+
+    .text-editor-modal .modal-content,
+    .text-editor-modal .modal-content.fullscreen {
+      width: 100vw;
+      max-width: 100vw;
+      /* Override modal-content inline height set by resize state */
+      height: 100dvh !important;
+      max-height: 100dvh;
+      margin: 0;
+      border-radius: 0;
+      border: none;
+      animation: none;
+    }
+
+    .text-editor-modal .modal-resize-handle,
+    .text-editor-modal .breadcrumb {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .text-editor-modal .modal-overlay,
+    .text-editor-modal .modal-content,
+    .text-editor-modal .tool-btn,
+    .text-editor-modal .button,
+    .text-editor-modal .button-ghost {
+      transition: none;
+    }
+
+    .text-editor-modal .modal-content,
+    .text-editor-modal .loading-container {
+      animation: none;
+    }
+  }
+}

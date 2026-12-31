@@ -3,11 +3,10 @@
  * tab store so keyboard selection proves the selected scope changes before a
  * caller starts loading the project's saved session.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   creationProjectId,
   useWorkspaceTabsStore
@@ -114,9 +113,9 @@ import ProjectSelector from "../ProjectSelector";
 
 const renderSelector = (inline = false, mobile = false) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectSelector inline={inline} mobile={mobile} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeAll(() => {

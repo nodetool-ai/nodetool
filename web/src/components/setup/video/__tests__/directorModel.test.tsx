@@ -9,7 +9,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import {
   directorModelKey,
   resolveDirectorModel,

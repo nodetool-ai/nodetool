@@ -1,38 +1,8 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { css } from "@emotion/react";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import DeveloperBoardIcon from "@mui/icons-material/DeveloperBoard";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import {
-  FlexColumn,
-  FlexRow,
-  Card,
-  Chip,
-  Text,
-  Caption,
-  LoadingSpinner,
-  CopyButton,
-  EditorButton,
-  ConfirmDialog,
-  Dialog,
-  SelectField,
-  AlertBanner,
-  PanelHeader,
-  getSpacingPx, SPACING, BORDER_RADIUS,
-  EmptyState,
-  SectionHeader,
-  EditorMenu,
-  MenuItemPrimitive,
-  ToolbarIconButton,
-  Tooltip,
-  TruncatedText
-} from "../ui_primitives";
+import { ContentCopyIcon, DeleteOutlineIcon, DeveloperBoardIcon, MoreVertIcon, PauseIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
+import { FlexColumn, FlexRow, Card, Chip, Text, Caption, LoadingSpinner, CopyButton, EditorButton, ConfirmDialog, Dialog, SelectField, AlertBanner, PanelHeader, SPACING, EmptyState, SectionHeader, EditorMenu, MenuItemPrimitive, ToolbarIconButton, Tooltip, TruncatedText } from "../ui_primitives";
 import {
   useWorkers,
   useWorkerHealth,
@@ -46,6 +16,7 @@ import WorkerProfilesDialog from "./WorkerProfilesDialog";
 import ErrorBanner from "../support/ErrorBanner";
 import ReportBugButton from "../support/ReportBugButton";
 import WorkerApiKeySetup from "./WorkerApiKeySetup";
+import "./WorkersPanel.css";
 
 /**
  * Workers panel — the live GPU-worker surface. Lists provisioned instances with
@@ -75,59 +46,6 @@ function readNumberField(
   const val = spec?.[key];
   return typeof val === "number" && Number.isFinite(val) ? val : null;
 }
-
-const embeddedStyles = css({
-  "&": { height: "auto" },
-  ".workers-body": { overflowY: "visible", paddingInline: 0 }
-});
-
-const panelStyles =
-  css({
-    "&": {
-      height: "100%"
-    },
-    ".workers-body": {
-      flex: 1,
-      minHeight: 0,
-      overflowY: "auto",
-      overflowX: "hidden",
-      padding: getSpacingPx(SPACING.lg)
-    },
-    ".workers-presets": {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".workers-table": {
-      border: "1px solid var(--palette-divider)",
-      borderRadius: BORDER_RADIUS.md,
-      overflow: "hidden"
-    },
-    ".workers-row": {
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1fr) auto",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.lg),
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-      borderTop: "1px solid var(--palette-divider)"
-    },
-    ".workers-head": {
-      borderTop: "none",
-      paddingTop: getSpacingPx(SPACING.sm),
-      paddingBottom: getSpacingPx(SPACING.sm)
-    },
-    ".scrollable-content": {
-      flexShrink: 0
-    },
-    ".empty-state .empty-action": {
-      color: "var(--palette-text-primary)",
-      borderColor: "var(--palette-divider)",
-      "&:hover": {
-        borderColor: "var(--palette-text-secondary)",
-        backgroundColor: "var(--palette-action-hover)"
-      }
-    }
-  });
 
 function formatUptime(
   createdAt: string,
@@ -357,7 +275,7 @@ const ComfyPresetsSection: React.FC<ComfyPresetsSectionProps> = ({
   if (presets.length === 0) return null;
   const lifetimeHours = Math.round(presets[0].maxLifetimeMinutes / 60);
   return (
-    <FlexColumn gap={SPACING.sm} sx={{ mt: SPACING.xl }}>
+    <FlexColumn gap={SPACING.sm} className="nt-web-workers-panel-1c7b94-sx-1">
       <SectionHeader
         title={t("screens4_8.workers.presets.sectionTitle")}
         subtitle={t("screens4_8.workers.presets.sectionSubtitle", {
@@ -376,14 +294,14 @@ const ComfyPresetsSection: React.FC<ComfyPresetsSectionProps> = ({
                   <Text size="normal" weight={600}>
                     {preset.label}
                   </Text>
-                  <Caption size="small" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                  <Caption size="small" className="nt-web-workers-panel-1c7b94-sx-2">
                     {t("screens4_8.workers.presets.priceRange", {
                       min: money.format(preset.hourlyUsd.min),
                       max: money.format(preset.hourlyUsd.max)
                     })}
                   </Caption>
                 </FlexRow>
-                <FlexColumn gap={SPACING.xs} sx={{ flex: 1 }}>
+                <FlexColumn gap={SPACING.xs} className="nt-web-workers-panel-1c7b94-sx-3">
                   {preset.gpus.map((gpu) => (
                     <GpuStock key={gpu} gpuId={gpu} availability={availability} />
                   ))}
@@ -631,11 +549,11 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
 
   return (
     <div className="workers-row" role="row">
-      <FlexColumn gap={SPACING.micro} role="cell" sx={{ minWidth: 0 }}>
+      <FlexColumn gap={SPACING.micro} role="cell" className="nt-web-workers-panel-1c7b94-sx-4">
         <Tooltip title={detailsTooltip}>
-          <FlexRow gap={SPACING.sm} align="center" sx={{ minWidth: 0 }}>
+          <FlexRow gap={SPACING.sm} align="center" className="nt-web-workers-panel-1c7b94-sx-4">
             {statusIcon}
-            <TruncatedText variant="body2" sx={{ fontWeight: 500 }}>
+            <TruncatedText variant="body2" className="nt-web-workers-panel-1c7b94-sx-5">
               {instance.profile_name}
             </TruncatedText>
             {isComfy && (
@@ -644,12 +562,12 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
           </FlexRow>
         </Tooltip>
         <Caption size="small">
-          <span css={{ fontFamily: "var(--fontFamily2)" }}>{instance.provider_ref}</span>
+          <span className="nt-web-workers-panel-1c7b94-inline-1">{instance.provider_ref}</span>
           {` · ${displayLabel}`}
         </Caption>
         {statusHint && <Caption size="small">{statusHint}</Caption>}
         {healthError && (
-          <Caption size="small" sx={{ color: "error.main" }}>
+          <Caption size="small" className="nt-web-workers-panel-1c7b94-sx-6">
             {healthError}
           </Caption>
         )}
@@ -661,7 +579,7 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
             {gpu ?? (vcpu ? `${vcpu} vCPU` : t("screens4_8.workers.instance.gpuUnknown"))}
           </Text>
           {gpu && (
-            <Caption size="small" sx={{ fontFamily: "var(--fontFamily2)" }}>
+            <Caption size="small" className="nt-web-workers-panel-1c7b94-sx-7">
               x{gpuCount ?? 1}
             </Caption>
           )}
@@ -669,10 +587,10 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
         <Caption size="small">{TARGET_LABEL[instance.target]}</Caption>
       </FlexColumn>
       <FlexColumn gap={SPACING.micro} role="cell">
-        <Text size="normal" sx={{ fontVariantNumeric: "tabular-nums" }}>
+        <Text size="normal" className="nt-web-workers-panel-1c7b94-sx-2">
           {hourlyText}
         </Text>
-        <Caption size="small" sx={{ fontVariantNumeric: "tabular-nums" }}>
+        <Caption size="small" className="nt-web-workers-panel-1c7b94-sx-2">
           {runningCostText && timerText
             ? `${runningCostText} · ${timerText}`
             : isPaused
@@ -995,7 +913,7 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
     <FlexColumn
       gap={0}
       fullHeight={!embedded}
-      css={[panelStyles, embedded && embeddedStyles]}
+      className={["nt-web-workers-panel-1c7b94-panel-styles", (embedded && "nt-web-workers-panel-1c7b94-embedded-styles")].filter(Boolean).join(" ")}
     >
       <PanelHeader
         title={embedded ? undefined : t("screens4_8.workers.panelTitle")}
@@ -1089,7 +1007,7 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
                 </EditorButton>
               </FlexRow>
             }
-            sx={{ mt: SPACING.md }}
+            className="nt-web-workers-panel-1c7b94-sx-8"
           >
             {error}
           </AlertBanner>
@@ -1111,9 +1029,9 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
         )}
 
         <FlexColumn
-          className="scrollable-content"
+          className="scrollable-content nt-web-workers-panel-1c7b94-sx-8"
           gap={SPACING.sm}
-          sx={{ mt: SPACING.md }}
+         
         >
           <SectionHeader
             title={t("screens4_8.workers.list.title")}
@@ -1121,7 +1039,7 @@ const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
             size="small"
           />
           {instancesQuery.isLoading ? (
-            <FlexRow justify="center" sx={{ py: SPACING.xl }}>
+            <FlexRow justify="center" className="nt-web-workers-panel-1c7b94-sx-9">
               <LoadingSpinner size="small" />
             </FlexRow>
           ) : instancesQuery.isError ? (

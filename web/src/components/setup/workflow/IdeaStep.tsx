@@ -35,6 +35,7 @@ import { useWorkflowSetupDocument } from "../../../hooks/workflow/useWorkflowSet
 import type { Workflow } from "../../../stores/ApiTypes";
 import ReportBugButton from "../../support/ReportBugButton";
 import { WorkflowExamplePicker } from "./ExamplePicker";
+import "./IdeaStep.css";
 
 export interface WorkflowIdeaStepProps {
   workflowId: string;
@@ -85,7 +86,7 @@ const IdeaStepInternal: React.FC<WorkflowIdeaStepProps> = ({
   const setup = useWorkflowSetupDocument(workflowId);
   const brief = setup?.brief ?? "";
   const importInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   const handleChange = useCallback(
     (value: string) => {
@@ -157,17 +158,7 @@ const IdeaStepInternal: React.FC<WorkflowIdeaStepProps> = ({
   }
 
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
-          xs: "1fr",
-          md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
-    >
+    <Box className="nt-web-idea-step-00c834-sx-1">
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">

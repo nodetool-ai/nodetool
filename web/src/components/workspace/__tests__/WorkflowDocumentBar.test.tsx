@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import WorkflowDocumentBar from "../WorkflowDocumentBar";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import { useMiniMapStore } from "../../../stores/MiniMapStore";
@@ -112,9 +111,9 @@ const tab = {
 
 const renderBar = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkflowDocumentBar tab={tab} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -132,16 +131,16 @@ it("reads the autosave state", () => {
   expect(screen.getByText("Saved")).toBeInTheDocument();
   dirty = true;
   view.rerender(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkflowDocumentBar tab={{ ...tab, title: "Flow 2" }} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   saveStates = { "wf-1": "saving" };
   view.rerender(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkflowDocumentBar tab={tab} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByText("Saving…")).toBeInTheDocument();
 });

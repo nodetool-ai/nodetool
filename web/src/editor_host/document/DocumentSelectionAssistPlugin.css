@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-document-selection-assist-plugin-3762c0-sx-1 {
+    position: fixed;
+    z-index: var(--nt-z-overlay);
+    display: inline-flex;
+    align-items: center;
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-md);
+    box-shadow: var(--nt-shadow-md);
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-document-selection-assist-plugin-paper {
+    width: 400px;
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-web-document-selection-assist-plugin-3762c0-sx-2 {
+    background-color: var(--nt-color-action-hover);
+    border-radius: var(--nt-radius-md);
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-document-selection-assist-plugin-3762c0-sx-3 {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

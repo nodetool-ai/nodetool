@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Property } from "../../../stores/ApiTypes";
 
 jest.mock("../../../config/data_types", () => ({}));
@@ -23,7 +22,7 @@ const property = {
 
 const renderFor = (nodeType: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoProperty
         property={property}
         propertyIndex="0"
@@ -32,7 +31,7 @@ const renderFor = (nodeType: string) =>
         nodeId="node1"
         nodeType={nodeType}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("VideoProperty", () => {

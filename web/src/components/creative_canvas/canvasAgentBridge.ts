@@ -48,9 +48,9 @@ import {
   type TextItem
 } from "./types";
 import { createAgentHandlerRegistry } from "../../lib/tools/agentHandlerRegistry";
-import { sceneOrder } from "../../lib/storyboard/sceneOrder";
+import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { useAssetStore } from "../../stores/AssetStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
 
 export interface CanvasPlacement {
@@ -218,7 +218,7 @@ const summarizeStoryboardStrip = (
   summary.storyboard_id = item.storyboardId;
   summary.scene_id = item.sceneId;
   summary.focus_shot_id = item.focusShotId;
-  const board = useStoryboardStore.getState().boards[item.storyboardId];
+  const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
   if (!board) {
     return;
   }
@@ -259,7 +259,7 @@ const summarizeStoryboardShot = (
     state.items.filter(
       (c) => c.type === "ink" && c.parentId === item.id && isVisibleItem(state, c)
     ).length || undefined;
-  const board = useStoryboardStore.getState().boards[item.storyboardId];
+  const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
   if (!board) {
     return;
   }
@@ -379,7 +379,7 @@ const summarize = (state: CreativeCanvasState, item: CanvasItem): ItemSummary =>
       summary.asset_id = item.assetId;
       summary.content = describeTake(
         item,
-        useStoryboardStore.getState().boards[item.storyboardId]
+        getCanvasStoryboardStore().getState().boards[item.storyboardId]
       );
       break;
   }
@@ -768,7 +768,7 @@ export const createCanvasAgentHandler = (
           continue;
         }
         if (found.type === "storyboard-shot") {
-          const shot = useStoryboardStore
+          const shot = getCanvasStoryboardStore()
             .getState()
             .boards[found.storyboardId]?.shots.find((candidate) => candidate.id === found.shotId);
           const assetId = shot?.keyframe?.asset_id;

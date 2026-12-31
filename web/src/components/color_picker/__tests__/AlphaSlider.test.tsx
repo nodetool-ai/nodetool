@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AlphaSlider from "../AlphaSlider";
 
 const sliderOf = (container: HTMLElement): HTMLElement => {
@@ -38,9 +39,9 @@ const touchAt = (target: HTMLElement, clientX: number, clientY: number): Touch =
 describe("AlphaSlider", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -66,8 +67,11 @@ describe("AlphaSlider", () => {
       );
 
       const slider = sliderOf(container);
-      expect(slider).toHaveStyle({ width: "100%" });
-      expect(slider).toHaveStyle({ height: "24px" });
+      expect(slider).toHaveClass("nt-alpha-slider", "nt-alpha-slider--horizontal");
+      const css = readFileSync(join(__dirname, "../AlphaSlider.css"), "utf8");
+      const rule = css.match(/\.nt-alpha-slider--horizontal\s*\{([^}]*)\}/)?.[1];
+      expect(rule).toMatch(/width:\s*100%/);
+      expect(rule).toMatch(/height:\s*24px/);
     });
 
     it("renders with vertical orientation", () => {
@@ -76,8 +80,11 @@ describe("AlphaSlider", () => {
       );
 
       const slider = sliderOf(container);
-      expect(slider).toHaveStyle({ width: "24px" });
-      expect(slider).toHaveStyle({ height: "100%" });
+      expect(slider).toHaveClass("nt-alpha-slider", "nt-alpha-slider--vertical");
+      const css = readFileSync(join(__dirname, "../AlphaSlider.css"), "utf8");
+      const rule = css.match(/\.nt-alpha-slider--vertical\s*\{([^}]*)\}/)?.[1];
+      expect(rule).toMatch(/width:\s*24px/);
+      expect(rule).toMatch(/height:\s*100%/);
     });
 
     it("renders alpha gradient layer", () => {

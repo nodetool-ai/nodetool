@@ -1,8 +1,9 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
+import { WarningAmberOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
-import { Text, Tooltip, getSpacingPx, SPACING, ICON_SIZE } from "../ui_primitives";
+import { Text, Tooltip } from "../ui_primitives";
+import "./InputNodeNameWarning.css";
 
 const INPUT_PREFIX = "nodetool.input.";
 
@@ -50,24 +51,10 @@ const InputNodeNameWarning: React.FC<InputNodeNameWarningProps> = ({
       placement="top"
     >
       <Text
-        className="input-name-warning nodrag"
+        className="input-name-warning nodrag nt-web-input-node-name-warning-720418-sx-1"
         size="smaller"
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: getSpacingPx(SPACING.xs),
-          width: "100%",
-          textAlign: "center",
-          textTransform: "uppercase",
-          padding: `${getSpacingPx(SPACING.md)} !important`,
-          marginBottom: "0",
-          color: "var(--palette-warning-main)",
-          backgroundColor: "rgba(var(--palette-warning-mainChannel) / 0.1)",
-          cursor: "help"
-        }}
       >
-        <WarningAmberOutlinedIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <WarningAmberOutlinedIcon size="xs" />
         {isMissing
           ? t("i18n-next36.nodeEditor.inputNodeNameWarning.nameRequired")
           : t("i18n-next36.nodeEditor.inputNodeNameWarning.duplicateName")}

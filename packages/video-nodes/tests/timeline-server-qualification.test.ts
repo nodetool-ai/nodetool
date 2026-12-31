@@ -5,7 +5,9 @@ import { expect, it } from "vitest";
 it("reports a missing Vulkan driver and exits without forced termination", async () => {
   const child = spawn(process.execPath, ["--import", "tsx",
     fileURLToPath(new URL("./_fixtures/server-qualification.mjs", import.meta.url)), "missing"], {
-    env: { ...process.env, DISPLAY: "", VK_DRIVER_FILES: "/nonexistent/a42-icd.json",
+    // Restrict only this child to Vulkan. Otherwise Dawn can render through
+    // Metal or D3D despite the deliberately missing ICD.
+    env: { ...process.env, DISPLAY: "", DAWNNODE_BACKEND: "vulkan", VK_DRIVER_FILES: "/nonexistent/a42-icd.json",
       VK_ICD_FILENAMES: "/nonexistent/a42-icd.json" },
     stdio: ["ignore", "pipe", "pipe"]
   });

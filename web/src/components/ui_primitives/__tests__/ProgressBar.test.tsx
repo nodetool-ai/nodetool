@@ -1,13 +1,11 @@
+import { ThemeRoot, ProgressBar } from "@nodetool-ai/ui";
 import React from "react";
 import { describe, expect, it } from "@jest/globals";
 import "@testing-library/jest-dom/jest-globals";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { ProgressBar } from "../ProgressBar";
 
 const renderBar = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("ProgressBar", () => {
   it("exposes one progressbar named by its label", () => {
@@ -22,14 +20,20 @@ describe("ProgressBar", () => {
 
   it("draws the medium bar at 6px and the small bar at 4px", () => {
     const { rerender } = renderBar(<ProgressBar value={10} showValue={false} />);
-    expect(screen.getByRole("progressbar")).toHaveStyle({ height: "6px" });
+    expect(screen.getByRole("progressbar")).toHaveClass(
+      "nt-progress-track",
+      "nt-progress-track--medium"
+    );
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProgressBar value={10} showValue={false} size="small" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
-    expect(screen.getByRole("progressbar")).toHaveStyle({ height: "4px" });
+    expect(screen.getByRole("progressbar")).toHaveClass(
+      "nt-progress-track",
+      "nt-progress-track--small"
+    );
   });
 
   it("tints the track and fills the bar with an accent colour", () => {
@@ -40,7 +44,7 @@ describe("ProgressBar", () => {
     expect(screen.getByRole("progressbar")).toHaveStyle({
       backgroundColor: "rgba(255, 0, 0, 0.16)"
     });
-    expect(container.querySelector(".MuiLinearProgress-bar")).toHaveStyle({
+    expect(container.querySelector(".nt-progress-bar")).toHaveStyle({
       backgroundColor: "#ff0000"
     });
   });

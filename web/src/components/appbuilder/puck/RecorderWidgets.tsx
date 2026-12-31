@@ -15,21 +15,13 @@ import { useTranslation } from "react-i18next";
 import { Asset } from "../../../stores/ApiTypes";
 import WaveRecorder from "../../audio/WaveRecorder";
 import VideoRecorder from "../../video/VideoRecorder";
-import {
-  AudioPlayback,
-  Box,
-  Caption,
-  FlexColumn,
-  Label,
-  VideoPlayer,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
+import { AudioPlayback, Box, Caption, FlexColumn, Label, VideoPlayer, SPACING } from "../../ui_primitives";
 import { mediaRefFromAsset } from "../../../utils/mediaRef";
 import { isRecord, isString } from "../../../utils/typePredicates";
 import { AppEvent } from "../types";
 import { useAppRuntimeContext, useBindingRef } from "../runtime/AppRuntimeContext";
 import { useWidgetRuntime } from "./useWidgetRuntime";
+import "./RecorderWidgets.css";
 
 export interface RecorderWidgetProps {
   id: string;
@@ -47,12 +39,7 @@ const DesignPlaceholder: React.FC<{ text: string }> = ({ text }) => (
     align="center"
     justify="center"
     fullWidth
-    sx={{
-      height: PLACEHOLDER_HEIGHT,
-      border: "1px dashed",
-      borderColor: "divider",
-      borderRadius: BORDER_RADIUS.md
-    }}
+    style={{ height: PLACEHOLDER_HEIGHT }} className="nt-web-recorder-widgets-02d607-sx-1"
   >
     <Caption color="secondary">{text}</Caption>
   </FlexColumn>
@@ -152,12 +139,7 @@ export const CameraCaptureWidget: React.FC<RecorderWidgetProps> = (props) => {
       )}
       {locator && !designMode ? (
         <Box
-          sx={{
-            width: "100%",
-            height: PLAYBACK_HEIGHT,
-            borderRadius: BORDER_RADIUS.md,
-            overflow: "hidden"
-          }}
+          style={{ height: PLAYBACK_HEIGHT }} className="nt-web-recorder-widgets-02d607-sx-2"
         >
           <VideoPlayer locator={locator} label={t("i18n-next53.appBuilder.recorder.recordedVideo")} />
         </Box>

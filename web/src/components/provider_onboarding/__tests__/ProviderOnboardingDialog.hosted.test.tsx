@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { stub } from "../../../test-utils/doubles";
 
 import ProviderOnboardingDialog from "../ProviderOnboardingDialog";
@@ -45,9 +44,9 @@ describe("ProviderOnboardingDialog on a hosted deployment", () => {
     );
     openProviderOnboarding();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProviderOnboardingDialog />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("article", { name: "OpenAI" })).toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "Gemini" })).toBeNull();

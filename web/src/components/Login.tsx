@@ -1,7 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import useAuth from "../stores/useAuth";
@@ -16,79 +12,17 @@ import {
   ExternalLink,
   EditorButton,
   AlertBanner,
-  BORDER_RADIUS,
-  CONTROL,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "./ui_primitives";
+import "./Login.css";
 
 const STUDIO_URL = "https://nodetool.ai/studio";
-const CONTENT_WIDTH = "380px";
-const LOGO_SIZE = "64px";
-
-const styles = (theme: Theme) =>
-  css({
-    minHeight: "100vh",
-    textAlign: "center",
-    ".login-card": {
-      width: "100%",
-      maxWidth: CONTENT_WIDTH
-    },
-    ".logo": {
-      display: "block",
-      width: LOGO_SIZE,
-      height: LOGO_SIZE
-    },
-    ".alpha-badge": {
-      color: theme.vars.palette.warning.main,
-      border: `1px solid ${theme.vars.palette.warning.main}`,
-      borderRadius: BORDER_RADIUS.pill,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-      textTransform: "uppercase",
-      letterSpacing: "0.08em"
-    },
-    ".headline": {
-      color: theme.vars.palette.grey[0]
-    },
-    ".subhead": {
-      color: theme.vars.palette.grey[200]
-    },
-    ".marketing-opt-in": {
-      alignItems: "flex-start",
-      marginLeft: 0,
-      marginRight: 0,
-      textAlign: "left"
-    },
-    ".footnotes": {
-      maxWidth: CONTENT_WIDTH
-    },
-    // The shared Google button styles set a fixed width and an uppercase
-    // label. Here it fills the card and reads in sentence case.
-    ".gsi-material-button": {
-      width: "100%",
-      maxWidth: "none",
-      height: `${CONTROL.height.xl}px`,
-      border: "none",
-      background: theme.vars.palette.grey[0]
-    },
-    ".gsi-material-button:hover": {
-      background: theme.vars.palette.grey[100]
-    },
-    ".gsi-material-button .gsi-material-button-content-wrapper": {
-      justifyContent: "center"
-    },
-    ".gsi-material-button .gsi-material-button-contents": {
-      flexGrow: 0,
-      textTransform: "none"
-    }
-  });
 
 /**
  * The sign-in card of a self-hosted server that uses single sign-on. It names
  * the operator's identity provider and leaves out the cloud copy.
  */
 function SsoLogin() {
-  const theme = useTheme();
   const { t } = useTranslation();
   const signInWithSso = useAuth((state) => state.signInWithSso);
   const authState = useAuth((state) => state.state);
@@ -100,7 +34,7 @@ function SsoLogin() {
 
   return (
     <FlexColumn
-      css={styles(theme)}
+      className="nt-login-page"
       align="center"
       justify="center"
       gap={SPACING.xl}
@@ -135,7 +69,6 @@ function SsoLogin() {
 }
 
 function Login() {
-  const theme = useTheme();
   const { t } = useTranslation();
   // Unchecked by default: marketing email needs an active yes.
   const [marketingOptIn, setMarketingOptIn] = useState(false);
@@ -152,7 +85,7 @@ function Login() {
 
   return (
     <FlexColumn
-      css={styles(theme)}
+      className="nt-login-page"
       align="center"
       justify="center"
       gap={SPACING.xl}

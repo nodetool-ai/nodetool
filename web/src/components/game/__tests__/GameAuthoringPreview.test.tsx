@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { applyAnyGameOps, createTopDownRoomGame } from "@nodetool-ai/game-runtime";
 import { gameAuthoring, type GameDocument } from "@nodetool-ai/protocol";
 import { getGameDraftStore } from "../../../stores/game/GameDraftStore";
 import GameAuthoringPreview from "../panels/authoring/GameAuthoringPreview";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockPreview = jest.fn();
 const mockApply = jest.fn();
@@ -32,7 +31,7 @@ it("previews without changing the draft and applies only after an explicit actio
   mockPreview.mockResolvedValue({ candidate, document, conflicts: [], affected_entities: ["coin"], changed_dependencies: ["sprite"], restart_required: true });
   mockApply.mockResolvedValue({ game: { draftUpdatedAt: "rebuilt" }, document });
   const flush = jest.fn(async () => undefined);
-  render(<ThemeProvider theme={mockTheme}><GameAuthoringPreview gameId={document.id} document={document} flush={flush} onHighlight={jest.fn()} /></ThemeProvider>);
+  render(<ThemeRoot><GameAuthoringPreview gameId={document.id} document={document} flush={flush} onHighlight={jest.fn()} /></ThemeRoot>);
   const user = userEvent.setup();
   await user.click(screen.getByText("Retained construction"));
   await user.click(screen.getByRole("button", { name: "Preview rebuild" }));
@@ -54,7 +53,7 @@ it("blocks conflicts and rejects a preview after the draft changes", async () =>
   const candidate = { base_updated_at: "original", base_digest: "a".repeat(64), digest: "b".repeat(64), program: document.authoring?.program };
   mockPreview.mockResolvedValue({ candidate, document, conflicts: [{ sceneId: "level", entityId: "coin", code: "removed", message: "Referenced entity was removed" }],
     affected_entities: ["coin"], changed_dependencies: [], restart_required: true });
-  render(<ThemeProvider theme={mockTheme}><GameAuthoringPreview gameId={document.id} document={document} flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeProvider>);
+  render(<ThemeRoot><GameAuthoringPreview gameId={document.id} document={document} flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeRoot>);
   const user = userEvent.setup();
   await user.click(screen.getByText("Retained construction"));
   await user.click(screen.getByRole("button", { name: "Preview rebuild" }));
@@ -72,8 +71,8 @@ it("restores a suppressed generated entity only when requested", async () => {
   const suppressed = applyAnyGameOps(document, [{ op: "remove_entity", scene_id: scene.id, entity_id: entityId }]);
   const store = getGameDraftStore(document.id);
   store.getState().load(suppressed, "original");
-  render(<ThemeProvider theme={mockTheme}><GameAuthoringPreview gameId={document.id} document={suppressed}
-    flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeProvider>);
+  render(<ThemeRoot><GameAuthoringPreview gameId={document.id} document={suppressed}
+    flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeRoot>);
   const user = userEvent.setup();
   await user.click(screen.getByText("Retained construction"));
   expect(screen.getByText(`${scene.id}/${entityId}: Suppressed`)).toBeInTheDocument();
@@ -99,8 +98,8 @@ it("keeps a local edit made during apply as an override of the accepted new base
   mockPreview.mockResolvedValue({ candidate, document: rebuilt, conflicts: [], affected_entities: [entity.id], changed_dependencies: [], restart_required: true });
   let complete!: (result: { game: { draftUpdatedAt: string }; document: GameDocument }) => void;
   mockApply.mockReturnValue(new Promise((resolve) => { complete = resolve; }));
-  render(<ThemeProvider theme={mockTheme}><GameAuthoringPreview gameId={document.id} document={document}
-    flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeProvider>);
+  render(<ThemeRoot><GameAuthoringPreview gameId={document.id} document={document}
+    flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeRoot>);
   const user = userEvent.setup();
   await user.click(screen.getByText("Retained construction"));
   await user.click(screen.getByRole("button", { name: "Preview rebuild" }));
@@ -137,8 +136,8 @@ it("stages a removed entity conflict and keeps its local edit only after explici
   mockPreview.mockResolvedValue({ candidate, document: rebuilt, conflicts: [], affected_entities: [entity.id], changed_dependencies: [], restart_required: true });
   let complete!: (result: { game: { draftUpdatedAt: string }; document: GameDocument }) => void;
   mockApply.mockReturnValue(new Promise((resolve) => { complete = resolve; }));
-  render(<ThemeProvider theme={mockTheme}><GameAuthoringPreview gameId={document.id} document={document}
-    flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeProvider>);
+  render(<ThemeRoot><GameAuthoringPreview gameId={document.id} document={document}
+    flush={jest.fn(async () => undefined)} onHighlight={jest.fn()} /></ThemeRoot>);
   const user = userEvent.setup();
   await user.click(screen.getByText("Retained construction"));
   await user.click(screen.getByRole("button", { name: "Preview rebuild" }));

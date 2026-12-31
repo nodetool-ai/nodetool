@@ -24,7 +24,6 @@ import GenerationSummary, {
 } from "../GenerationSummary";
 import { PlanReview } from "../PlanReview";
 import type { PlanReviewGroup, PlanReviewSection } from "../PlanReview";
-import { REVIEW_CONTENT_WIDTH } from "../reviewStyles";
 import ErrorBanner from "../../support/ErrorBanner";
 import type { AppSpec } from "../../../utils/applicationBuild";
 import {
@@ -34,6 +33,7 @@ import {
   renameWidget,
   widgetTypeLabel
 } from "./appSetupModel";
+import "./ReviewStep.css";
 
 export interface AppReviewStepProps {
   spec: AppSpec;
@@ -208,7 +208,7 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
           gap={GAP.tight}
           component="section"
           aria-label={t("appSetup.review.testsHeading")}
-          sx={{ maxWidth: REVIEW_CONTENT_WIDTH }}
+          className="nt-app-review-step-tests"
         >
           <Text size="normal" component="h3">
             {t("appSetup.review.testsHeading")}
@@ -216,7 +216,7 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
           <Caption color="secondary" component="p">
             {t("appSetup.review.testsDescription")}
           </Caption>
-          <FlexColumn component="ul" gap={GAP.tight} sx={{ margin: 0 }}>
+          <FlexColumn component="ul" gap={GAP.tight} className="nt-web-review-step-82d5db-sx-1">
             {spec.interactions.map((interaction) => (
               <Text key={interaction.name} size="normal" component="li">
                 {describeInteraction(spec, interaction, t, i18n.language)}

@@ -6,13 +6,9 @@ import {
   ToolbarIconButton,
   SelectField,
   Box,
-  BORDER_RADIUS,
-  CONTROL,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "../../ui_primitives";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import { ArrowUpwardIcon, ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
 import SearchInput from "../../search/SearchInput";
 import { useModelManagerStore } from "../../../stores/ModelManagerStore";
 import type {
@@ -20,14 +16,13 @@ import type {
   ModelScope,
   ModelSource
 } from "../../../stores/ModelManagerStore";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { ScopeToggle } from "./ScopeToggle";
 import { SourceToggle } from "./SourceToggle";
 import { HUB_RESULT_LIMIT } from "./useModels";
 import { useModelDownloadTarget } from "../../../hooks/useModelDownloadTarget";
 import { Caption, Tooltip } from "../../ui_primitives";
+import "./ModelListHeader.css";
 
 interface ModelListHeaderProps {
   totalCount: number;
@@ -49,42 +44,6 @@ const SORT_OPTION_KEYS: { value: ModelSortField; key: string }[] = [
   { value: "downloads", key: "sortOptions.downloads" },
   { value: "likes", key: "sortOptions.likes" }
 ];
-
-/**
- * Toolbar look for the general SelectField (not the editor-scoped NodeSelect,
- * which forces an 11px font). The fit-content wrapper defeats SelectField's
- * internal `FormControl fullWidth` so the control shrink-wraps its value and
- * the chevron sits right after the text.
- */
-const toolbarSelectSx = (theme: Theme) => ({
-  display: "inline-flex",
-  width: "fit-content",
-  "& .MuiInputBase-root": {
-    height: CONTROL.height.md,
-    minWidth: 92,
-    backgroundColor: theme.vars.palette.action.hover,
-    borderRadius: BORDER_RADIUS.lg,
-    fontSize: "var(--fontSizeNormal)"
-  },
-  "& .MuiSelect-select": {
-    display: "flex",
-    alignItems: "center",
-    minHeight: 0,
-    boxSizing: "border-box",
-    padding: `0 ${getSpacingPx(SPACING.xxxl)} 0 ${getSpacingPx(SPACING.lg)}`,
-    lineHeight: 1
-  },
-  "& .MuiOutlinedInput-notchedOutline": {
-    borderColor: theme.vars.palette.divider
-  },
-  "&:hover .MuiOutlinedInput-notchedOutline": {
-    borderColor: theme.vars.palette.text.secondary
-  },
-  "& .MuiSelect-icon": {
-    color: theme.vars.palette.text.secondary,
-    right: 6
-  }
-});
 
 const ModelListHeader: React.FC<ModelListHeaderProps> = ({
   totalCount,
@@ -125,7 +84,6 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
       toggleSortDirection: state.toggleSortDirection
     }))
   );
-  const theme = useTheme();
   const isOnboarding = source === "onboarding";
   // The Local/Worker toggle changes what you browse; downloads always land on
   // the attached worker while one is connected. State that explicitly so the
@@ -142,7 +100,7 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
 
   if (isOnboarding) {
     return (
-      <FlexRow align="center" justify="flex-end" sx={{ flex: 1 }}>
+      <FlexRow align="center" justify="flex-end" className="nt-web-model-list-header-e9537c-sx-1">
         <SourceToggle source={source} onChange={onSourceChange} />
       </FlexRow>
     );
@@ -163,12 +121,12 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
       <Text
         size="small"
         color="secondary"
-        sx={{ whiteSpace: "nowrap", mr: "auto", ml: SPACING.md }}
+        className="nt-web-model-list-header-e9537c-sx-2"
       >
         {resultLabel}
       </Text>
 
-      <FlexRow align="center" gap={SPACING.md} sx={{ flexShrink: 0 }}>
+      <FlexRow align="center" gap={SPACING.md} className="nt-web-model-list-header-e9537c-sx-3">
         <SourceToggle source={source} onChange={onSourceChange} />
 
         <ScopeToggle
@@ -183,11 +141,7 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
             title={t("i18n-next29.downloadTarget.tooltip", { target: downloadTargetLabel })}
           >
             <Caption
-              sx={{
-                whiteSpace: "nowrap",
-                color: "text.secondary",
-                flexShrink: 0
-              }}
+              className="nt-web-model-list-header-e9537c-sx-4"
             >
               {t("i18n-next29.downloadTarget.label", { target: downloadTargetLabel })}
             </Caption>
@@ -195,10 +149,10 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
         )}
 
         <FlexRow align="center" gap={SPACING.xs}>
-          <Text size="small" color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Text size="small" color="secondary" className="nt-web-model-list-header-e9537c-sx-5">
             {t("i18n-next29.sort.label")}
           </Text>
-          <Box sx={toolbarSelectSx(theme)}>
+          <Box className="nt-model-list-header-sort-select">
             <SelectField
               label={t("i18n-next29.sort.ariaLabel")}
               hideLabel
@@ -220,10 +174,7 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
             onClick={toggleSortDirection}
             size="small"
             aria-label={t("i18n-next29.sort.toggleDirection")}
-            sx={{
-              color: theme.vars.palette.text.secondary,
-              "&:hover": { color: theme.vars.palette.text.primary }
-            }}
+            className="nt-model-list-header-sort-dir"
           />
         </FlexRow>
       </FlexRow>

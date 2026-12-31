@@ -4,7 +4,7 @@ import type {
   PackageActionResult,
   PackageInfo
 } from "./stores/NodePacksStore";
-import type { VstBridge } from "./components/timeline/daw/devices/vstBridge";
+import type { VstBridge } from "./editor_host/timeline/components/daw/devices/vstBridge";
 
 interface WindowControls {
   minimize: () => void;

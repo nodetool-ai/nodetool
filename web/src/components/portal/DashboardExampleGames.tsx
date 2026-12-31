@@ -1,6 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { memo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -15,39 +12,11 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import useOnboardingStore from "../../stores/OnboardingStore";
-import {
-  AutoGrid,
-  FlexRow,
-  BORDER_RADIUS,
-  Caption,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  LoadingSpinner,
-  PADDING,
-  ResponsiveImage,
-  SPACING,
-  Text,
-  TYPOGRAPHY,
-  getSpacingPx
-} from "../ui_primitives";
+import { AutoGrid, FlexRow, Caption, EditorButton, EmptyState, FlexColumn, LoadingSpinner, PADDING, ResponsiveImage, SPACING, Text } from "../ui_primitives";
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
-import { DashboardSectionHeader, useSectionWrap } from "./dashboardChrome";
+import { DashboardSectionHeader, SECTION_WRAP_CLASS } from "./dashboardChrome";
 import ExampleNeedsPill from "./ExampleNeedsPill";
-
-const styles = (theme: Theme) =>
-  css({
-    paddingTop: getSpacingPx(SPACING.xxl),
-    paddingBottom: getSpacingPx(SPACING.xxxl),
-    ".game-card": {
-      minWidth: 0,
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.md,
-      background: theme.vars.palette.c_node_bg
-    },
-    ".game-poster": { background: theme.vars.palette.common.black }
-  });
+import "./DashboardExampleGames.css";
 
 interface GameCardProps {
   game: ExampleGameSummary;
@@ -76,7 +45,7 @@ const GameCard = memo(function GameCard({
         preferThumbnail
       />
       <FlexColumn gap={SPACING.xs} padding={PADDING.normal}>
-        <Text sx={TYPOGRAPHY.sans.label}>{game.name}</Text>
+        <Text className="nt-game-card-title">{game.name}</Text>
         <Caption size="smaller" color="secondary">
           {game.description}
         </Caption>
@@ -97,7 +66,7 @@ const GameCard = memo(function GameCard({
             density="compact"
             loading={installing}
             onClick={handleClick}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-dashboard-example-games-a9867c-sx-1"
           >
             {installing
               ? t("pass3_16.portal.games.adding")
@@ -127,8 +96,6 @@ const DashboardExampleGames = ({ onMakeGame }: DashboardExampleGamesProps) => {
     );
     useOnboardingStore.getState().markStep("keep-creating");
   }, []);
-  const theme = useTheme();
-  const sectionWrap = useSectionWrap();
   const navigate = useNavigate();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
   const addNotification = useNotificationStore(
@@ -173,10 +140,10 @@ const DashboardExampleGames = ({ onMakeGame }: DashboardExampleGamesProps) => {
   const games = data ?? [];
   return (
     <section
-      css={styles(theme)}
+      className="nt-web-dashboard-example-games-a9867c-styles"
       aria-label={t("pass3_16.portal.games.ariaLabel")}
     >
-      <div css={sectionWrap}>
+      <div className={SECTION_WRAP_CLASS}>
         <DashboardSectionHeader
           title={t("pass3_16.portal.games.title")}
           count={t("pass3_16.portal.games.count", { count: games.length })}
@@ -193,7 +160,7 @@ const DashboardExampleGames = ({ onMakeGame }: DashboardExampleGamesProps) => {
         </DashboardSectionHeader>
         <Caption
           color="secondary"
-          sx={{ marginBottom: getSpacingPx(SPACING.sm) }}
+          className="nt-web-dashboard-example-games-a9867c-sx-2"
         >
           {t("pass3_16.portal.games.description")}
         </Caption>

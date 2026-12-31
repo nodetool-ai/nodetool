@@ -18,7 +18,7 @@ import type { TimelineSetup } from "@nodetool-ai/timeline";
 
 import { STUDIO_DIRECTOR_MODEL } from "../../../studio/curatedModels";
 import { useLanguageModelsByProvider } from "../../../hooks/useModelsByProvider";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import type { LanguageModelValue } from "../../../stores/ApiTypes";
 
 export type DirectorModelRef = NonNullable<TimelineSetup["directorModel"]>;

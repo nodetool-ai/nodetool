@@ -10,17 +10,11 @@ import React from "react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { midiAudition } from "@nodetool-ai/timeline-editor/midi";
 import { x, y, patternOf, stepsOf, undoDepth, setup } from "../../../../test-utils/stepSequencerHarness";
 
-jest.mock("../../preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
 
 beforeAll(() => {
   HTMLElement.prototype.setPointerCapture = jest.fn();

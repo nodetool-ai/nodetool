@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { createEmptyDocument } from "@nodetool-ai/app-runtime";
-import mockTheme from "../../../__mocks__/themeMock";
 import AppInstanceManager from "../AppInstanceManager";
 
 const instance = {
@@ -71,13 +70,13 @@ beforeEach(() => {
 it("keeps owner controls keyboard accessible and renames through the revision-aware instance action", async () => {
   const user = userEvent.setup();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppInstanceManager
         applicationId="app"
         latestVersion={2}
         onAdvanced={jest.fn()}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   for (const name of [
     "New instance",
@@ -121,9 +120,9 @@ it("keeps owner controls keyboard accessible and renames through the revision-aw
 it("does not expose owner management controls to visitors", () => {
   visitor = true;
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppInstanceManager applicationId="app" onAdvanced={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });

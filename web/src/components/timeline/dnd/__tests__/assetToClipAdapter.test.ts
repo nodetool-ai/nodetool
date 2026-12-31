@@ -9,7 +9,7 @@ import { DEFAULT_MODEL3D_STYLE, clipFitsTrack } from "@nodetool-ai/timeline";
 import {
   assetMediaType,
   assetToClip
-} from "../assetToClipAdapter";
+} from "@nodetool-ai/timeline-editor/tracks";
 import type { Asset } from "../../../../stores/ApiTypes";
 
 // ── Helpers ────────────────────────────────────────────────────────────────

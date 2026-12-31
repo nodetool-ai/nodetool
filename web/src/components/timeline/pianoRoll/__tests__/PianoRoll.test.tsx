@@ -7,30 +7,23 @@
  * x = 100" assertable as "beat two".
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack } from "@nodetool-ai/timeline";
 import type { MidiNote, TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { PianoRollPanel } from "../PianoRollPanel";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { PianoRollPanel, midiAudition } from "@nodetool-ai/timeline-editor/midi";
 
-jest.mock("../../preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
-
-import { playAuditionNote } from "../../preview/audition";
+const playAuditionNote = jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
 
 const GRID_WIDTH_PX = 768;
 const GRID_HEIGHT_PX = 240;
@@ -110,11 +103,11 @@ const undoDepth = (instance: TimelineInstance): number =>
 function setup(): TimelineInstance {
   const instance = createTimelineInstance();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <PianoRollPanel />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   seed(instance);
   return instance;

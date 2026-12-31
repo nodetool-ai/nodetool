@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TextCommitField } from "../InspectorMotionFields";
+import { TextCommitField } from "@nodetool-ai/timeline-editor/inspector";
 
 describe("TextCommitField", () => {
   it("shows the stored value again when the commit is rejected", () => {
     const onCommit = jest.fn();
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <TextCommitField ariaLabel="Dash pattern" value="4 2" onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Dash pattern" });
     fireEvent.focus(input);
@@ -26,7 +25,7 @@ describe("TextCommitField", () => {
       const [value, setValue] = useState("4 2");
       return <TextCommitField ariaLabel="Dash pattern" value={value} onCommit={setValue} />;
     };
-    render(<ThemeProvider theme={mockTheme}><Stateful /></ThemeProvider>);
+    render(<ThemeRoot><Stateful /></ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Dash pattern" });
     fireEvent.focus(input);

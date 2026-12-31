@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Panel } from "../components/ui_primitives/Panel";
+import { Panel } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Surfaces/Panel",
@@ -15,7 +15,7 @@ const meta = {
         Panel body content goes here.
       </div>
     ),
-    sx: { width: 320 }
+    style: { width: 320 }
   },
   argTypes: {
     padding: {

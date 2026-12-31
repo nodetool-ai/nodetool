@@ -1,0 +1,170 @@
+export default {
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "settings": "Settings"
+  },
+  "i18n-next25": {
+    "script": {
+      "line": {
+        "voicingFailed": "Voicing failed",
+        "noStoryboardShotTooltip": "No storyboard shot covers this line",
+        "noShot": "No shot",
+        "directionPlaceholder": "Direction (e.g. whispering, tired)…",
+        "directionLabel": "Direction",
+        "textPlaceholder": "Write a line…",
+        "textLabel": "Line text",
+        "pauseCaption": "{{pause}} pause",
+        "staleTakeTooltip": "The text or voice changed since this take",
+        "stale": "Stale",
+        "takeNumber_one": "Take {{count}}",
+        "takeNumber_other": "Take {{count}}",
+        "draft": "Draft",
+        "revoice": "Re-voice line",
+        "voice": "Voice line",
+        "assignVoiceFirst": "Assign a voice to this speaker first",
+        "writeLineFirst": "Write the line first",
+        "voiceShortcut": "{{action}} ({{shortcut}})",
+        "moreActions": "More line actions",
+        "pauseOption": {
+          "0": "No pause after",
+          "500": "0.5s pause",
+          "1000": "1s pause",
+          "2000": "2s pause"
+        },
+        "duplicate": "Duplicate line",
+        "delete": "Delete line",
+        "deleteDirection": "Delete direction",
+        "addDirection": "Add direction",
+        "playCurrentTake": "Play current take",
+        "sendTakeToWorkflow": "Send current take to a workflow",
+        "takes_one": "Takes ({{count}})",
+        "takes_other": "Takes ({{count}})",
+        "dragToReorder": "Drag to reorder",
+        "dragToReorderLine": "Drag to reorder line"
+      },
+      "document": {
+        "insertLineHere": "Insert line here",
+        "untitledSection": "Untitled section",
+        "sectionTitle": "Section title",
+        "deleteSection": "Delete section",
+        "addLine": "Add line",
+        "everyLineVoiced": "Every line is already voiced.",
+        "voiceEstimate_one": "{{count}} line · {{characters}} characters{{price}}{{partial}}",
+        "voiceEstimate_other": "{{count}} lines · {{characters}} characters{{price}}{{partial}}",
+        "aboutPrice": " · about {{price}}",
+        "partialPricing": " ({{pricedLineCount}} of {{lineCount}} lines priced)",
+        "providerListPriceNote": "List price from the provider catalog. Voicing is billed by the provider at its own rates.",
+        "voiceAllPrice": "Voice all · ~{{price}}",
+        "voiceAll": "Voice all",
+        "voicingQueued_one": "Voicing queued for {{count}} line.",
+        "voicingQueued_other": "Voicing queued for {{count}} lines.",
+        "voicingProgress_one": "Voicing {{completed}} of {{total}} line ({{failed}} failed)",
+        "voicingProgress_other": "Voicing {{completed}} of {{total}} lines ({{failed}} failed)",
+        "voicedComplete_one": "Voiced {{count}} line.",
+        "voicedComplete_other": "Voiced {{count}} lines.",
+        "retry": "Retry",
+        "retrying": "Retrying…",
+        "retryAll_one": "Retry all {{count}} failed line",
+        "retryAll_other": "Retry all {{count}} failed lines",
+        "emptyLine": "an empty line",
+        "lineLabel": "“{{text}}”",
+        "assembleVideo": "Assemble video",
+        "updateTimeline": "Update timeline",
+        "sendToTimeline": "Send to timeline",
+        "exportSubtitlesSrt": "Export Subtitles (SRT)",
+        "exportAudioWav": "Export Audio (WAV)",
+        "exportAudioMp3": "Export Audio (MP3)",
+        "scriptContext": "Script",
+        "titledScript": "{{title}} — Script",
+        "untitledScript": "Untitled script",
+        "lineWordCount": "{{lines}} · {{words}}",
+        "lineCount_one": "{{count}} line",
+        "lineCount_other": "{{count}} lines",
+        "wordCount_one": "{{count}} word",
+        "wordCount_other": "{{count}} words",
+        "voiceCount_one": "{{count}} voice",
+        "voiceCount_other": "{{count}} voices",
+        "undo": "Undo (⌘Z)",
+        "redo": "Redo (⌘⇧Z)",
+        "voicing": "Voicing…",
+        "writing": "Writing…",
+        "stop": "Stop",
+        "playCurrentTakesTooltip": "Play current takes in order",
+        "voiceToPlayTooltip": "Voice at least one line to play",
+        "playThrough": "Play through",
+        "exportingAudio": "Exporting {{format}}…",
+        "assembleStoryboardTooltip": "Cut the linked storyboard's shots and these takes into one timeline",
+        "voiceToTimelineTooltip": "Voice at least one line to send it to a timeline",
+        "assembling": "Assembling…",
+        "sendTakesToWorkflow": "Send every current take to a workflow",
+        "moreActions": "More actions",
+        "exportSrt": "Export SRT",
+        "voiceToExportSubtitles": "Voice at least one line to export subtitles",
+        "exportFormat": "Export {{format}}",
+        "voiceToExportAudio": "Voice at least one line to export audio",
+        "emptyScript": "Empty script",
+        "emptyScriptDescription": "Add a line to start writing. Enter splits a line. Assign speakers from the gutter, then voice them.",
+        "addFirstLine": "Add first line",
+        "addSection": "Add section",
+        "voicingSummary_one": "{{stoppedPrefix}}Voiced {{voiced}} of {{total}} line.{{failureSummary}}{{continuePrompt}}",
+        "voicingSummary_other": "{{stoppedPrefix}}Voiced {{voiced}} of {{total}} lines.{{failureSummary}}{{continuePrompt}}",
+        "stoppedPrefix": "Stopped early. ",
+        "failureSummary_one": " {{count}} line failed.",
+        "failureSummary_other": " {{count}} lines failed.",
+        "continuePrompt": " You can continue later."
+      }
+    }
+  },
+  "i18n-next62": {
+    "scriptSpeakerPicker": {
+      "speakerDefaultName": "Speaker {{count}}",
+      "noSpeaker": "No speaker",
+      "changeSpeaker": "Change speaker",
+      "addSpeaker": "Add a speaker",
+      "changeSpeakerAria": "{{name}}, change speaker",
+      "assignSpeaker": "Assign speaker"
+    },
+    "scriptTakeGallery": {
+      "currentTake": "Current take",
+      "useTake": "Use this take",
+      "empty": "(empty)",
+      "duration": "{{seconds}}s",
+      "credits": "{{credits}} cr",
+      "playTake": "Play take",
+      "sendToWorkflow": "Send take to a workflow",
+      "unfavorite": "Unfavorite",
+      "favorite": "Favorite",
+      "deleteTake": "Delete take",
+      "noTakes": "No takes yet",
+      "noTakesDescription": "Voice this line to create the first take.",
+      "takeCount_one": "{{count}} take",
+      "takeCount_other": "{{count}} takes"
+    },
+    "scriptTakeWaveform": {
+      "playTake": "Play take"
+    }
+  },
+  "screen_scripts_text": {
+    "script": {
+      "save": {
+        "unsaved": "Unsaved changes — saving shortly",
+        "error": "Couldn't sync with the server. Your changes are kept locally.",
+        "saved": "All changes saved",
+        "reloadedTooltip": "This script was edited elsewhere, so the newer server version was loaded.",
+        "reloaded": "Reloaded newer version"
+      },
+      "shot": {
+        "label": "Shot {{number}}{{slug}}",
+        "openTooltip": "{{label}} — open on the storyboard",
+        "openAria": "Open {{label}} on the storyboard"
+      }
+    }
+  },
+  "editor": {
+    "loadFailure": "The script could not be opened.",
+    "retry": "Try again",
+    "shotLabel": "Shot {{number}}"
+  }
+};

@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -9,7 +8,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../../../hooks/storyboard/useExtractScriptFromBoard", () => ({
+jest.mock("../../../editor_host/storyboard/useExtractScriptFromBoard", () => ({
   useExtractScriptFromBoard: () => ({
     extract: jest.fn().mockResolvedValue({}),
     extracting: false,
@@ -17,8 +16,8 @@ jest.mock("../../../hooks/storyboard/useExtractScriptFromBoard", () => ({
   })
 }));
 
-import ScriptLinkControl from "../ScriptLinkControl";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ScriptLinkControl from "../../../editor_host/storyboard/ScriptLinkControl";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 
 const BOARD = "link-board";
@@ -53,9 +52,9 @@ const seedBoard = (scriptId?: string): void => {
 
 const renderControl = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptLinkControl boardId={BOARD} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptLinkControl", () => {

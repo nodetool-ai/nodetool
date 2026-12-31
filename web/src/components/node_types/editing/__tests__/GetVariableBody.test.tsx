@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../../test-utils/nodeStore";
 import React from "react";
 import { stub } from "../../../../test-utils/doubles";
 import { screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { GetVariableBody } from "../GetVariableBody";
 import {
   useGraphVariableNames,
   useGraphVariableTypes
 } from "../useGraphVariables";
-import mockTheme from "../../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 
 const mockSetProperty = jest.fn();
@@ -51,7 +50,7 @@ jest.mock("../../../node/NodeProgress", () => ({
 }));
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 const makeProps = (overrides: Record<string, unknown> = {}) => ({
   id: "get-1",

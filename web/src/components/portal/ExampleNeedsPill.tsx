@@ -5,6 +5,7 @@ import { useSecrets } from "../../hooks/useSecrets";
 import type { OnboardingCapability } from "../../stores/ProviderOnboardingStore";
 import { providersForCapability } from "../provider_onboarding/providerOnboardingCatalog";
 import type { ExampleNeeds } from "../../utils/exampleNeeds";
+import "./ExampleNeedsPill.css";
 
 const KIND_CAPABILITY: Record<string, OnboardingCapability> = {
   language_model: "generate_message",
@@ -91,7 +92,7 @@ const ExampleNeedsPill = ({ needs }: ExampleNeedsPillProps) => {
     <StatusPill
       tone={runsAsIs || connected ? "done" : "neutral"}
       data-testid="example-needs"
-      sx={{ alignSelf: "flex-start" }}
+      className="nt-web-example-needs-pill-4f392a-sx-1"
     >
       {label}
     </StatusPill>

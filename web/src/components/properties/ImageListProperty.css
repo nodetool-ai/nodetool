@@ -1,0 +1,107 @@
+@layer nt.editors {
+  .image-list-property {
+    width: 100%;
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .image-list-property .property-label {
+    margin-bottom: var(--nt-space-sm);
+  }
+
+  .image-list-property .image-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+    gap: var(--nt-space-md);
+    margin-top: var(--nt-space-md);
+  }
+
+  .image-list-property .image-item {
+    position: relative;
+    width: 100%;
+    padding-top: 100%;
+    background-color: var(--nt-color-scrim-soft);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .image-list-property .image-item:hover {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .image-list-property .image-item:hover .remove-button,
+  .image-list-property .image-item:hover .image-dimensions {
+    opacity: 1;
+  }
+
+  .image-list-property .image-item.is-upstream {
+    border-style: dashed;
+    border-color: var(--nt-color-primary);
+  }
+
+  .image-list-property .image-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .image-list-property .image-content img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    cursor: pointer;
+  }
+
+  .image-list-property .remove-button {
+    position: absolute;
+    top: var(--nt-space-micro);
+    right: var(--nt-space-micro);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    padding: var(--nt-space-micro);
+    width: 20px;
+    height: 20px;
+    z-index: var(--nt-z-raised);
+  }
+
+  .image-list-property .remove-button:hover {
+    background-color: var(--nt-color-error);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .image-list-property .remove-button .nt-icon {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .image-list-property .image-dimensions {
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-image-list-property-e9d8b5-inline-1 {
+    color: var(--nt-color-text-disabled);
+    font-size: var(--nt-font-size-label);
+    text-align: center;
+    padding: var(--nt-space-xl) var(--nt-space-md);
+    outline: 1px dashed var(--nt-color-overlay-strong);
+    border-radius: var(--nt-radius-md);
+    margin: var(--nt-space-sm) 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .image-list-property .image-item,
+    .image-list-property .remove-button,
+    .image-list-property .image-dimensions {
+      transition: none;
+    }
+  }
+}

@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-image-setup-overlay-d3abef-sx-1 {
+    position: absolute;
+    inset: 0;
+    z-index: var(--nt-z-sticky);
+    overflow: hidden;
+    outline: none;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-image-setup-overlay-d3abef-sx-2 {
+    padding: var(--nt-space-xxl);
+  }
+}

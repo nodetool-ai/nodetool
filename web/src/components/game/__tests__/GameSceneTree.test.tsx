@@ -1,10 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument, type GameDocument } from "@nodetool-ai/protocol/game.js";
 import { applyGameOps, type GameDocumentOp } from "@nodetool-ai/game-runtime";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import GameSceneTree from "../panels/hierarchy/GameSceneTree";
 
 function fixture(): GameDocument {
@@ -25,10 +26,10 @@ function renderTree(document = fixture(), scriptErrorEntityId?: string, activeSc
   const onOps = jest.fn<void, [GameDocumentOp[]]>();
   const onSelect = jest.fn();
   const onSelectScene = jest.fn();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <GameSceneTree document={document} activeSceneId={activeSceneId} selectedIds={[]} scriptErrorEntityId={scriptErrorEntityId}
       onSelect={onSelect} onSelectScene={onSelectScene} onOps={onOps} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   return { onOps, onSelect, onSelectScene };
 }
 
@@ -50,16 +51,29 @@ describe("GameSceneTree", () => {
     const group = screen.getByRole("button", { name: "Entities in Room" });
     const parent = screen.getByRole("button", { name: "Parent" });
     const child = screen.getByRole("button", { name: "Child" });
-    const groupIndent = parseFloat(getComputedStyle(group.parentElement!).paddingLeft) +
-      parseFloat(getComputedStyle(group).paddingLeft);
-    const parentIndent = parseFloat(getComputedStyle(parent.parentElement!).paddingLeft);
-    const childIndent = parseFloat(getComputedStyle(child.parentElement!).paddingLeft);
+    const groupIndent = parseFloat(
+      group.parentElement!.style.getPropertyValue("--nt-tree-row-pl") || "0"
+    );
+    const parentIndent = parseFloat(
+      parent.parentElement!.style.getPropertyValue("--nt-tree-row-pl") || "0"
+    );
+    const childIndent = parseFloat(
+      child.parentElement!.style.getPropertyValue("--nt-tree-row-pl") || "0"
+    );
 
-    expect(parent).toHaveStyle({ fontSize: "var(--fontSizeSmall)" });
+    const treeCss = fs.readFileSync(
+      path.resolve(__dirname, "../panels/hierarchy/GameSceneTree.css"),
+      "utf8"
+    );
+    expect(parent).toHaveClass("nt-game-scene-tree-row-button");
+    expect(treeCss).toMatch(/\.nt-game-scene-tree-row-button\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\);/);
     expect(parentIndent).toBeGreaterThan(groupIndent);
     expect(childIndent).toBeGreaterThan(parentIndent);
-    expect(parent.querySelector("svg")).toHaveStyle({ fontSize: "var(--fontSizeNormal)" });
-    expect(screen.getByRole("textbox", { name: "Search entities" })).toHaveStyle({ fontSize: "var(--fontSizeSmall)" });
+    expect(parent.querySelector("svg")).toHaveClass("nt-game-scene-tree-icon");
+    expect(treeCss).toMatch(/\.nt-game-scene-tree-icon\s*\{[^}]*--nt-icon-size:\s*var\(--nt-font-size-body\);/);
+    const searchInput = screen.getByRole("textbox", { name: "Search entities" });
+    expect(searchInput.closest(".nt-game-scene-tree-search")).toBeTruthy();
+    expect(treeCss).toMatch(/\.nt-game-scene-tree-search input\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\);/);
   });
 
   it("selects a scene without collapsing it and marks the active scene", async () => {

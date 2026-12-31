@@ -14,6 +14,7 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 
 const SRC = join(__dirname, "..");
+const TIMELINE = join(SRC, "../../packages/timeline-editor/src");
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -68,8 +69,8 @@ function isDereferenced(node: ts.Identifier): boolean {
 }
 
 /** `file:line name` for each module-scope dereference of a render import. */
-function moduleScopeDereferences(path: string): string[] {
-  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+function moduleScopeDereferences(path: string, source: string): string[] {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const imports = timelineValueImports(file);
   if (imports.size === 0) {
     return [];
@@ -93,15 +94,28 @@ function moduleScopeDereferences(path: string): string[] {
 }
 
 describe("timeline render imports at module scope", () => {
-  const importers = sourceFiles(SRC).filter((path) =>
-    readFileSync(path, "utf8").includes('"@nodetool-ai/timeline/render"')
-  );
+  const importers = [SRC, TIMELINE].flatMap(sourceFiles).flatMap((path) => {
+    const source = readFileSync(path, "utf8");
+    return source.includes("@nodetool-ai/timeline/render") ? [{ path, source }] : [];
+  });
 
   it("inspects the files that import the render entry", () => {
     expect(importers.length).toBeGreaterThan(10);
+    expect(importers.map(({ path }) => path)).toContain(
+      join(TIMELINE, "components/preview/Model3DOrbitOverlay.tsx")
+    );
+  });
+
+  it("detects an overlay reading the render entry before initialization", () => {
+    const path = join(SRC, "overlay.ts");
+    const source = [
+      "import { PREVIEW_OVERLAY_Z as layers } from '@nodetool-ai/timeline/render'",
+      "const value = layers.gizmo"
+    ].join("\n");
+    expect(moduleScopeDereferences(path, source)).toEqual(["overlay.ts:2 layers"]);
   });
 
   it("dereferences render values only inside functions", () => {
-    expect(importers.flatMap(moduleScopeDereferences)).toEqual([]);
+    expect(importers.flatMap(({ path, source }) => moduleScopeDereferences(path, source))).toEqual([]);
   });
 });

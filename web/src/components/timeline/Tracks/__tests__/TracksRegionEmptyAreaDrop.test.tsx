@@ -7,6 +7,7 @@
  * Regression: the empty-area path used to call addImportedClip directly, so
  * dropping a video to create a new track skipped audio extraction.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../../test-utils/doubles";
 import { describe, it, expect, beforeEach, jest } from "@jest/globals";
 import {
@@ -16,18 +17,16 @@ import {
   render,
   screen
 } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TRACK_HEADER_WIDTH_VAR } from "../TrackHeader";
+import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TRACK_HEADER_WIDTH_VAR } from "@nodetool-ai/timeline-editor/tracks";
 import {
   createTimelineInstance,
-  TimelineProvider,
   type TimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 import type { Asset } from "../../../../stores/ApiTypes";
 import { makeClip } from "@nodetool-ai/timeline";
 
@@ -79,11 +78,11 @@ function dataTransferFor(asset: Asset): DataTransfer {
 
 const renderRegion = (instance?: TimelineInstance) =>
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={instance}>
+    <ThemeRoot>
+      <WebTimelineTestProvider instance={instance}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
-    </ThemeProvider>
+      </WebTimelineTestProvider>
+    </ThemeRoot>
   );
 
 describe("TracksRegion empty-area drop", () => {

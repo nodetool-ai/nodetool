@@ -1,12 +1,9 @@
+import { ThemeRoot, GradientEditor, type GradientStop } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameParticleGradient } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { installGlobal } from "../../../test-utils/doubles";
-import { GradientEditor } from "../GradientEditor";
-import type { GradientStop } from "../keyframeEditing";
 
 // jsdom has no PointerEvent: fireEvent would drop pointerId and the coordinates.
 if (!window.PointerEvent) {
@@ -28,12 +25,12 @@ beforeAll(() => {
 
 function Harness({ initial, onChange, maxStops }: { initial: GradientStop[]; onChange: (stops: GradientStop[]) => void; maxStops?: number }) {
   const [stops, setStops] = useState(initial);
-  return <ThemeProvider theme={mockTheme}>
+  return <ThemeRoot>
     <GradientEditor label="Colour over lifetime" value={stops} maxStops={maxStops} onChange={(next) => {
       onChange(next);
       setStops(next);
     }} />
-  </ThemeProvider>;
+  </ThemeRoot>;
 }
 
 const blackToWhite: GradientStop[] = [{ t: 0, color: "#000000" }, { t: 1, color: "#ffffff" }];
@@ -45,7 +42,7 @@ function stopHandle(index: number): HTMLElement {
 describe("GradientEditor", () => {
   it("renders one labelled slider per stop and forwards its ref", () => {
     const ref = React.createRef<HTMLDivElement>();
-    render(<ThemeProvider theme={mockTheme}><GradientEditor ref={ref} label="Colour over lifetime" value={blackToWhite} onChange={jest.fn()} /></ThemeProvider>);
+    render(<ThemeRoot><GradientEditor ref={ref} label="Colour over lifetime" value={blackToWhite} onChange={jest.fn()} /></ThemeRoot>);
     expect(ref.current).toBeInstanceOf(HTMLDivElement);
     expect(screen.getByRole("group", { name: "Colour over lifetime" })).toBeInTheDocument();
     expect(stopHandle(1)).toHaveAttribute("aria-valuetext", "Position 0, colour #000000");
@@ -181,7 +178,7 @@ describe("GradientEditor", () => {
 
   it("ignores keys, pointer and buttons when disabled", () => {
     const onChange = jest.fn();
-    render(<ThemeProvider theme={mockTheme}><GradientEditor label="Colour over lifetime" value={blackToWhite} onChange={onChange} disabled /></ThemeProvider>);
+    render(<ThemeRoot><GradientEditor label="Colour over lifetime" value={blackToWhite} onChange={onChange} disabled /></ThemeRoot>);
     const bar = screen.getByTestId("gradient-editor-bar");
     bar.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 24, right: 200, bottom: 24, x: 0, y: 0, toJSON: () => ({}) });
     const handle = stopHandle(2);

@@ -31,11 +31,11 @@ import {
 import ImageModelSelect from "../../properties/ImageModelSelect";
 import { PresetTileGrid, type PresetTile } from "../PresetTileGrid";
 import { SetupFooterField } from "../SetupFooterField";
-import { SETUP_FIELD_WIDTH } from "../layout";
 import { STYLE_DESCRIPTIONS } from "../styleDescriptions";
 import ErrorBanner from "../../support/ErrorBanner";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import { NO_GAME_STYLE_ID } from "./gameSetupModel";
+import "./LookStep.css";
 
 const styleDescription = (
   presetId: string,
@@ -225,7 +225,7 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
         </AlertBanner>
       ) : null}
 
-      <Box sx={{ maxWidth: SETUP_FIELD_WIDTH }}>
+      <Box className="nt-game-look-step-field">
         <TextInput
           label={t("pass3_6.game.look.gameNameLabel")}
           value={name}
@@ -287,7 +287,7 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
           <FlexColumn
             gap={GAP.tight}
             component="ul"
-            sx={{ listStyle: "none", m: 0, p: 0, "& li": { listStyle: "none" } }}
+            className="nt-web-look-step-80ce5d-sx-1"
           >
             {imageSlots.map((line) => (
               <Caption key={line} component="li" color="secondary">

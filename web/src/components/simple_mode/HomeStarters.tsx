@@ -5,24 +5,12 @@
  */
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
-import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
+import { ImageOutlinedIcon, MusicNoteOutlinedIcon, VideocamOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { CreateKind } from "../../stores/CreateViewStore";
 import { openPageTab } from "../workspace/openPageTab";
-import {
-  AutoGrid,
-  Caption,
-  Card,
-  FlexColumn,
-  FlexRow,
-  SPACING,
-  Text,
-  TextLink,
-  TYPOGRAPHY
-} from "../ui_primitives";
+import { AutoGrid, Caption, Card, FlexColumn, FlexRow, SPACING, Text, TextLink } from "../ui_primitives";
+import "./HomeStarters.css";
 
 /** Each starter's kind, keyed by its `simple_entry.starters.*` id. */
 const STARTERS: readonly { id: string; kind: CreateKind }[] = [
@@ -42,8 +30,6 @@ const KIND_ICONS: Record<CreateKind, React.ReactNode> = {
 
 /** Narrowest starter card before the grid drops a column, in px. */
 const STARTER_MIN_WIDTH = 220;
-/** Widest the starter block grows, in px. */
-const STARTERS_WIDTH = 900;
 
 interface HomeStartersProps {
   onPick: (kind: CreateKind, prompt: string) => void;
@@ -52,7 +38,6 @@ interface HomeStartersProps {
 
 const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const handleOpenExamples = useCallback(() => {
     if (onOpenExamples) {
       onOpenExamples();
@@ -64,13 +49,13 @@ const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
     <FlexColumn
       gap={SPACING.lg}
       align="center"
-      sx={{ maxWidth: STARTERS_WIDTH, mx: "auto", pt: SPACING.xxl, width: "100%" }}
+      className="nt-web-home-starters-3f64c2-sx-1"
     >
       <FlexColumn gap={SPACING.xs} align="center">
-        <Text size="giant" component="h1" sx={{ textAlign: "center" }}>
+        <Text size="giant" component="h1" className="nt-web-home-starters-3f64c2-sx-2">
           {t("simple_entry.starters.title")}
         </Text>
-        <Text color="secondary" sx={{ textAlign: "center" }}>
+        <Text color="secondary" className="nt-web-home-starters-3f64c2-sx-2">
           {t("simple_entry.starters.subtitle")}
         </Text>
       </FlexColumn>
@@ -79,7 +64,7 @@ const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
         gap={SPACING.md}
         role="list"
         aria-label={t("simple_entry.starters.label")}
-        sx={{ width: "100%" }}
+        className="nt-web-home-starters-3f64c2-sx-3"
       >
         {STARTERS.map(({ id, kind }) => {
           const prompt = t(`simple_entry.starters.${id}`);
@@ -93,10 +78,10 @@ const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
               component="button"
               type="button"
               onClick={() => onPick(kind, prompt)}
-              sx={{ textAlign: "left", height: "100%" }}
+              className="nt-web-home-starters-3f64c2-sx-4"
             >
               <FlexColumn gap={SPACING.sm}>
-                <FlexRow gap={SPACING.xs} align="center" sx={{ color: "text.secondary" }}>
+                <FlexRow gap={SPACING.xs} align="center" className="nt-web-home-starters-3f64c2-sx-5">
                   {KIND_ICONS[kind]}
                   <Caption color="secondary">{t(`create_view.kinds.${kind}`)}</Caption>
                 </FlexRow>
@@ -110,10 +95,7 @@ const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
         asButton
         type="button"
         onClick={handleOpenExamples}
-        sx={{
-          ...TYPOGRAPHY.sans.label,
-          color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main
-        }}
+        className="nt-web-home-starters-3f64c2-sx-6"
       >
         {t("simple_entry.starters.openExample", {
           defaultValue: "Or open a ready-made example"

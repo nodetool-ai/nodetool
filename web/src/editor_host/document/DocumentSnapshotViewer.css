@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-document-snapshot-viewer-f40477-sx-1 {
+    flex: 1;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nt-web-document-snapshot-viewer-f40477-sx-2 {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .nt-web-document-snapshot-viewer-f40477-sx-3 {
+    flex: 1;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+    padding: var(--nt-space-md);
+  }
+
+  .doc-snapshot-viewer {
+    flex: 1;
+    min-height: 0;
+  }
+}

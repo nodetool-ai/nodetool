@@ -9,7 +9,7 @@
  */
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
+import { PsychologyOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ReportBugButton from "../support/ReportBugButton";
 import {
   AlertBanner,
@@ -23,13 +23,13 @@ import {
   SearchInput,
   Text,
   PageLayout,
-  SPACING,
-  ICON_SIZE
+  SPACING
 } from "../ui_primitives";
 import { trpc } from "../../trpc/client";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { openChatThread } from "../workspace/openChatThread";
 import MemoryCard, { type Memory } from "./MemoryCard";
+import "./MemoryPage.css";
 
 /** Every kind present, so the filter offers what the data actually holds. */
 function kindsOf(memories: readonly Memory[]): string[] {
@@ -97,7 +97,7 @@ const MemoryPage: React.FC = () => {
   const content = (() => {
     if (activeQuery.isLoading) {
       return (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.xl }}>
+        <FlexRow align="center" justify="center" padding={SPACING.xl}>
           <LoadingSpinner />
         </FlexRow>
       );
@@ -147,11 +147,11 @@ const MemoryPage: React.FC = () => {
 
   return (
     <PageLayout
-      icon={<PsychologyOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+      icon={<PsychologyOutlinedIcon size="lg" />}
       title={t("screen_chat.memory.title")}
       subtitle={t("screen_chat.memory.subtitle")}
     >
-      <FlexColumn gap={SPACING.md} sx={{ width: "100%" }}>
+      <FlexColumn gap={SPACING.md} fullWidth>
         <FlexRow align="center" justify="space-between" gap={SPACING.md}>
           <SearchInput
             value={query}
@@ -160,14 +160,14 @@ const MemoryPage: React.FC = () => {
             ariaLabel={t("screen_chat.memory.searchLabel")}
             size="small"
             debounceMs={250}
-            sx={{ maxWidth: 360, width: "100%" }}
+            className="nt-web-memory-page-f31255-sx-1"
           />
-          <Text size="small" sx={{ opacity: 0.6, flexShrink: 0 }}>
+          <Text size="small" className="nt-web-memory-page-f31255-sx-2">
             {t("screen_chat.memory.count", { count: visible.length })}
           </Text>
         </FlexRow>
         {(kinds.length > 1 || kind !== null) && (
-          <FlexRow gap={SPACING.sm} sx={{ flexWrap: "wrap" }}>
+          <FlexRow gap={SPACING.sm} wrap>
             <Chip
               label={t("screen_chat.common.all")}
               compact

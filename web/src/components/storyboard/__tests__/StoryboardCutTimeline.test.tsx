@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
@@ -24,44 +23,40 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
-jest.mock("../../../stores/storyboard/timelineSync", () => ({
+jest.mock("../../../editor_host/storyboardTimelineSync", () => ({
   invalidateTimelineGetQuery: jest.fn()
 }));
 
-jest.mock("../../timeline/TimelineEditor", () => ({
-  __esModule: true,
-  default: ({
-    sequenceId,
-    embedded
-  }: {
-    sequenceId?: string;
-    embedded?: boolean;
-  }) => (
-    <div
-      data-testid="mock-timeline-editor"
-      data-sequence-id={sequenceId}
-      data-embedded={String(Boolean(embedded))}
-    />
-  )
-}));
-
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { StoryboardCutTimeline } from "../StoryboardCutTimeline";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { StoryboardCrossEditorProvider } from "../../../editor_host/storyboard/storyboardCrossEditorContext";
+import { StoryboardCutTimeline } from "../../../editor_host/storyboard/StoryboardCutTimeline";
 import {
   buildInitialBoardTimeline,
   resetSyncedTimelineSignatures
-} from "../../../hooks/storyboard/useEnsureBoardTimeline";
+} from "../../../editor_host/storyboard/useEnsureBoardTimeline";
 
 const BOARD_ID = "board-cut-1";
 
 function renderCut(onOpenTimelineTab?: () => void) {
   return render(
-    <ThemeProvider theme={mockTheme}>
-      <StoryboardCutTimeline
-        boardId={BOARD_ID}
-        onOpenTimelineTab={onOpenTimelineTab}
-      />
-    </ThemeProvider>
+    <ThemeRoot>
+      <StoryboardCrossEditorProvider
+        value={{
+          renderCutTimelineEditor: ({ sequenceId, embedded }) => (
+            <div
+              data-testid="mock-timeline-editor"
+              data-sequence-id={sequenceId}
+              data-embedded={String(Boolean(embedded))}
+            />
+          )
+        }}
+      >
+        <StoryboardCutTimeline
+          boardId={BOARD_ID}
+          onOpenTimelineTab={onOpenTimelineTab}
+        />
+      </StoryboardCrossEditorProvider>
+    </ThemeRoot>
   );
 }
 

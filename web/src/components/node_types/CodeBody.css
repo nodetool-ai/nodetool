@@ -1,0 +1,84 @@
+@layer nt.editors {
+  .nt-web-code-body-3d226b-sx-1 {
+    position: relative;
+    min-height: 0;
+  }
+
+  .code-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro);
+    min-height: 0;
+  }
+
+  .code-body .node-inputs .react-flow__handle-left {
+    left: calc(-6px - var(--node-body-padding, 0px) - var(--nt-space-micro));
+  }
+
+  .code-body .code-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-micro);
+    padding: 0 var(--nt-space-micro);
+  }
+
+  .code-body .code-language {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1;
+  }
+
+  .code-body .code-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+  }
+
+  .code-body .editor-area {
+    flex: 1 1 auto;
+    min-height: 180px;
+    position: relative;
+    overflow: hidden;
+    background-color: var(--nt-color-action-hover);
+    border: 1px solid transparent;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .code-body .editor-area:focus-within {
+    border-color: var(--nt-color-primary);
+  }
+
+  .code-body .editor-loading,
+  .code-body .editor-error,
+  .code-body .editor-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .code-body .editor-placeholder {
+    padding: var(--nt-space-xs);
+    font-family: var(--nt-font-mono);
+    white-space: pre-wrap;
+    overflow: hidden;
+    align-items: flex-start;
+    cursor: text;
+  }
+
+  .code-body .outputs-row {
+    flex: 0 0 auto;
+  }
+}

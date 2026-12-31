@@ -8,16 +8,17 @@
  */
 
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { fireEvent, render as renderReact, screen } from "@testing-library/react";
+import { render } from "./renderTimeline";
+import { TimelineProvider, type TimelineInstance } from "../editor_host/timeline/TimelineInstance";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../__mocks__/themeMock";
 import { installPointerEvent } from "./pointerEvent";
-import { TrackLane } from "../components/timeline/Tracks/TrackLane";
-import { useTimelineStore } from "../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../stores/timeline/TimelinePlaybackStore";
+import { TrackLane } from "@nodetool-ai/timeline-editor/tracks";
+import { useTimelineStore } from "../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../editor_host/timeline/TimelinePlaybackStore";
 
 export { installPointerEvent };
 
@@ -69,44 +70,56 @@ export const clipState = (id: string) => {
   };
 };
 
-export const seedTimeline = (
-  tracks: TimelineTrack[],
-  clips: TimelineClip[],
-  durationMs = 12_000
-): void => {
-  useTimelineStore.setState({ tracks, clips, durationMs });
-  useTimelineUIStore.setState({
-    msPerPx: MS_PER_PX,
-    scrollLeftPx: 0,
-    activeTool: "select",
-    selectedClipIds: new Set<string>(),
-    rubberBand: null,
-    snapGuideMs: null,
-    gestureReadout: null
-  });
-  useTimelinePlaybackStore.setState({ currentTimeMs: 0 });
-};
+export function createLaneFixture(instance?: TimelineInstance) {
+  const doc = instance?.doc ?? useTimelineStore;
+  const ui = instance?.ui ?? useTimelineUIStore;
+  const playback = instance?.playback ?? useTimelinePlaybackStore;
 
-/**
- * Render every seeded track's lane. `wrap` lets a suite put the lanes inside
- * its own scroll container.
- */
-export const renderLanes = (
-  wrap: (lanes: React.ReactNode) => React.ReactNode = (lanes) => lanes
-) => {
-  const { tracks } = useTimelineStore.getState();
-  return render(
-    <ThemeProvider theme={mockTheme}>
-      {wrap(
-        <div data-timeline-lanes="true">
-          {tracks.map((t) => (
-            <TrackLane key={t.id} track={t} />
-          ))}
-        </div>
-      )}
-    </ThemeProvider>
-  );
-};
+  const seedTimeline = (
+    tracks: TimelineTrack[],
+    clips: TimelineClip[],
+    durationMs = 12_000
+  ): void => {
+    doc.setState({ tracks, clips, durationMs });
+    ui.setState({
+      msPerPx: MS_PER_PX,
+      scrollLeftPx: 0,
+      activeTool: "select",
+      selectedClipIds: new Set<string>(),
+      rubberBand: null,
+      snapGuideMs: null,
+      gestureReadout: null
+    });
+    playback.setState({ currentTimeMs: 0 });
+  };
+
+  /**
+   * Render every seeded track's lane. `wrap` lets a suite put the lanes inside
+   * its own scroll container.
+   */
+  const renderLanes = (
+    wrap: (lanes: React.ReactNode) => React.ReactNode = (lanes) => lanes
+  ) => {
+    const { tracks } = doc.getState();
+    const lanes = (
+      <ThemeRoot>
+        {wrap(
+          <div data-timeline-lanes="true">
+            {tracks.map((t) => (
+              <TrackLane key={t.id} track={t} />
+            ))}
+          </div>
+        )}
+      </ThemeRoot>
+    );
+    return instance
+      ? renderReact(<TimelineProvider instance={instance}>{lanes}</TimelineProvider>)
+      : render(lanes);
+  };
+  return { seedTimeline, renderLanes };
+}
+
+export const { seedTimeline, renderLanes } = createLaneFixture();
 
 interface PointerOptions {
   altKey?: boolean;

@@ -1,20 +1,9 @@
 import { createHash } from "node:crypto";
 
-const HASH_INPUT_VERSION_PREFIX = "v1:";
+import type { HashableValue } from "./types.js";
+export type { HashableValue } from "./types.js";
 
-/**
- * A value the digest can canonicalize: decoded JSON, plus `undefined`, which a
- * param override may hold and which the digest keeps distinct from `null` and
- * from an absent key.
- */
-export type HashableValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | HashableValue[]
-  | { [key: string]: HashableValue };
+const HASH_INPUT_VERSION_PREFIX = "v1:";
 
 /** Workflow param overrides as the digest reads them. */
 export type ParamOverrides = Record<string, HashableValue>;

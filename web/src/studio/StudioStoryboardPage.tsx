@@ -14,27 +14,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import {
-  Box,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  AlertBanner,
-  STUDIO_ASSISTANT_WIDTH
-} from "../components/ui_primitives";
-import StoryboardBoard from "../components/storyboard/StoryboardBoard";
-import type { StoryboardReviewRequest } from "../components/storyboard/StoryboardBoard";
-import StoryboardAgentPanel from "../components/storyboard/StoryboardAgentPanel";
-import StoryboardQueueOverlay from "../components/storyboard/StoryboardQueueOverlay";
-import { useStoryboardStore } from "../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../stores/storyboard/StoryboardGenerationStore";
-import { useStoryboardServerSync } from "../hooks/storyboard/useStoryboardServerSync";
+import { Box, EditorButton, FlexColumn, FlexRow, AlertBanner } from "../components/ui_primitives";
+import StoryboardBoard from "../editor_host/storyboard/StoryboardBoard";
+import type { StoryboardReviewRequest } from "../editor_host/storyboard/StoryboardBoard";
+import StoryboardAgentPanel from "../editor_host/storyboard/StoryboardAgentPanel";
+import StoryboardQueueOverlay from "../editor_host/storyboard/StoryboardQueueOverlay";
+import { useStoryboardStore } from "../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationSubscriptions } from "../editor_host/storyboard/StoryboardGenerationStore";
+import { useStoryboardServerSync } from "../editor_host/storyboard/useStoryboardServerSync";
 import { useDocumentUndoShortcuts } from "../hooks/useDocumentUndoShortcuts";
-import { useStoryboardAgentBridge } from "../hooks/storyboard/useStoryboardAgentBridge";
-import { useExtractScriptFromBoard } from "../hooks/storyboard/useExtractScriptFromBoard";
-import { useDirectScreenplay } from "../hooks/storyboard/useDirectScreenplay";
-import { useAssembleTimeline } from "../hooks/storyboard/useAssembleTimeline";
+import { useStoryboardAgentBridge } from "../editor_host/storyboard/useStoryboardAgentBridge";
+import { useExtractScriptFromBoard } from "../editor_host/storyboard/useExtractScriptFromBoard";
+import { useDirectScreenplay } from "../editor_host/storyboard/useDirectScreenplay";
+import { useAssembleTimeline } from "../editor_host/storyboard/useAssembleTimeline";
 import { SetupFlow } from "../components/setup/SetupFlow";
 import {
   useStoryboardSetupFlow,
@@ -48,6 +40,7 @@ import {
   STUDIO_DIRECTOR_MODEL,
   STUDIO_STILL_MODEL
 } from "./curatedModels";
+import "./StudioStoryboardPage.css";
 
 /** Stamp the curated models onto a board that has none selected. */
 const useStudioModelPolicy = (
@@ -73,7 +66,6 @@ const useStudioModelPolicy = (
 const StudioStoryboardPage = () => {
   const { t } = useTranslation();
   const { boardId = "" } = useParams<{ boardId: string }>();
-  const theme = useTheme();
   const navigate = useNavigate();
   const ensureBoard = useStoryboardStore((state) => state.ensureBoard);
   const [reviewRequest, setReviewRequest] =
@@ -194,11 +186,7 @@ const StudioStoryboardPage = () => {
         </AlertBanner>
       )}
       <FlexRow
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          position: "relative"
-        }}
+        className="nt-web-studio-storyboard-page-8a2d4f-sx-1"
       >
         <StoryboardQueueOverlay
           boardId={boardId}
@@ -207,7 +195,7 @@ const StudioStoryboardPage = () => {
             setReviewRequest(target);
           }}
         />
-        <Box sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+        <Box className="nt-web-studio-storyboard-page-8a2d4f-sx-2">
           <StoryboardBoard
             boardId={boardId}
             readOnly={false}
@@ -225,12 +213,7 @@ const StudioStoryboardPage = () => {
         </Box>
         <FlexColumn
           fullHeight
-          sx={{
-            width: STUDIO_ASSISTANT_WIDTH,
-            flexShrink: 0,
-            minHeight: 0,
-            borderLeft: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-studio-storyboard-page-8a2d4f-sx-3"
         >
           <StoryboardAgentPanel boardId={boardId} />
         </FlexColumn>

@@ -1,12 +1,8 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { AddOutlinedIcon as AddIcon, ForumOutlinedIcon, MoreVertIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import {
   EditorMenu,
   MenuItemPrimitive,
@@ -21,6 +17,7 @@ import ThreadList from "../thread/ThreadList";
 import type { ThreadInfo } from "../types/thread.types";
 import { threadPreview } from "../utils/threadUtils";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
+import "./ChatPanelHeader.css";
 
 interface ChatPanelHeaderProps {
   /** Start a fresh chat. Panel-specific (the app builder re-binds its workflow). */
@@ -157,10 +154,7 @@ const ChatPanelHeader: React.FC<ChatPanelHeaderProps> = ({
     <PanelHeader
       title={title}
       description={description}
-      sx={{
-        // Match the header's own title icon instead of MUI's 20px "small".
-        "& .panel-header-actions svg": { fontSize: "var(--fontSizeNormal)" }
-      }}
+      className="nt-web-chat-panel-header-674f5f-sx-1"
       actions={
         <>
           {extraActions}
@@ -203,9 +197,9 @@ const ChatPanelHeader: React.FC<ChatPanelHeaderProps> = ({
         open={threadsOpen}
         onClose={() => setThreadsOpen(false)}
         placement="bottom-right"
-        paperSx={{ width: 320, maxHeight: 420 }}
+        paperStyle={{ width: 320, maxHeight: 420 }}
       >
-        <ScrollArea style={{ maxHeight: 420 }}>
+        <ScrollArea className="chat-panel-threads-scroll">
           <ThreadList
             threads={threadsWithMessages}
             currentThreadId={selectedThreadId}

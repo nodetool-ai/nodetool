@@ -1,21 +1,44 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider, CssBaseline } from "@mui/material";
 import mockTheme from "../../../__mocks__/themeMock";
 import { EditorUiProvider } from "../EditorUiContext";
 import EditorButton from "../EditorButton";
 
+const interactiveControlsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/interactiveControls.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
+
 const renderWithThemeProvider = (component: React.ReactElement, scope?: "node" | "inspector") => {
   return render(
-    <ThemeProvider theme={mockTheme}>
-      <CssBaseline />
+    <ThemeRoot>
       <EditorUiProvider scope={scope}>{component}</EditorUiProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
 describe("EditorButton", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  });
+
   it("gives a large button body text and a small one the editor text size", () => {
     renderWithThemeProvider(
       <>
@@ -23,11 +46,22 @@ describe("EditorButton", () => {
         <EditorButton>Small</EditorButton>
       </>
     );
-    expect(getComputedStyle(screen.getByRole("button", { name: "Large" })).fontSize).toBe(
-      mockTheme.fontSizeNormal
+    const large = screen.getByRole("button", { name: "Large" });
+    const small = screen.getByRole("button", { name: "Small" });
+    expect(large).toHaveClass("nt-editor-button", "nt-editor-button--size-large");
+    expect(small).toHaveClass("nt-editor-button");
+    expect(small).not.toHaveClass("nt-editor-button--size-large");
+    expect(cssRuleBody(interactiveControlsCss, ".nt-editor-button--size-large")).toContain(
+      "font-size: var(--nt-font-size-body)"
     );
-    expect(getComputedStyle(screen.getByRole("button", { name: "Small" })).fontSize).toBe(
-      mockTheme.fontSizeSmaller
+    expect(cssRuleBody(interactiveControlsCss, ".nt-editor-button")).toContain(
+      "font-size: var(--nt-font-size-caption)"
+    );
+    expect(uiTokensCss).toContain(
+      `--nt-font-size-body: ${mockTheme.fontSizeNormal};`
+    );
+    expect(uiTokensCss).toContain(
+      `--nt-font-size-caption: ${mockTheme.fontSizeSmaller};`
     );
   });
 
@@ -72,9 +106,9 @@ describe("EditorButton", () => {
     expect(button).toBeInTheDocument();
   });
 
-  it("applies custom sx styles", () => {
+  it("applies custom inline styles", () => {
     renderWithThemeProvider(
-      <EditorButton sx={{ marginLeft: "10px" }}>Click me</EditorButton>
+      <EditorButton style={{ marginLeft: "10px" }}>Click me</EditorButton>
     );
     const button = screen.getByRole("button", { name: /click me/i });
     expect(button).toBeInTheDocument();
@@ -87,22 +121,20 @@ describe("EditorButton", () => {
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton variant="outlined">Outlined</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton variant="text">Text</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
@@ -114,22 +146,20 @@ describe("EditorButton", () => {
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton color="secondary">Secondary</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton color="error">Error</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
@@ -321,7 +351,7 @@ describe("EditorButton", () => {
       );
       const button = screen.getByRole("button", { name: "Save" });
       expect(screen.queryByTestId("save-icon")).not.toBeInTheDocument();
-      expect(button.querySelector(".MuiCircularProgress-root")).not.toBeNull();
+      expect(button).toContainElement(screen.getByRole("progressbar"));
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute("aria-busy", "true");
     });
@@ -333,13 +363,13 @@ describe("EditorButton", () => {
         </EditorButton>
       );
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <EditorUiProvider>
             <EditorButton loading={false} startIcon={<span data-testid="save-icon" />}>
               Save
             </EditorButton>
           </EditorUiProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       const button = screen.getByRole("button", { name: "Save" });
       expect(screen.getByTestId("save-icon")).toBeInTheDocument();

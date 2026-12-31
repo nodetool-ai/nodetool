@@ -1,0 +1,171 @@
+/* Opt-in semantic control part modifiers for Slider, TextInput, and ToggleGroup.
+ * Scoped strictly to explicit modifier classes so default callers keep identical
+ * @layer mui styling while @layer nt.editors can override any [data-nt-part] cleanly. */
+@layer nt.components {
+  /* ── Slider semantic modifiers ──────────────────────────────────────────── */
+
+  .nt-slider--density-micro {
+    padding: 0;
+  }
+
+  .nt-slider--custom-track [data-nt-part="rail"] {
+    background: var(--nt-slider-track-bg);
+    background-color: transparent;
+  }
+
+  .nt-slider--custom-thumb [data-nt-part="thumb"],
+  .nt-slider--custom-thumb [data-nt-part="thumb"]:hover,
+  .nt-slider--custom-thumb [data-nt-part="thumb"]:focus,
+  .nt-slider--custom-thumb [data-nt-part="thumb"]:active {
+    background-color: var(--nt-slider-thumb-color);
+  }
+
+  .nt-slider--hide-fill [data-nt-part="track"] {
+    display: none;
+  }
+
+  /* ── TextInput semantic modifiers ───────────────────────────────────────── */
+
+  .nt-text-input--density-compact [data-nt-part="field"] {
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-text-input--density-compact [data-nt-part="input"] {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .nt-text-input--density-micro [data-nt-part="field"] {
+    min-height: var(--nt-control-height-xs);
+  }
+
+  .nt-text-input--density-micro [data-nt-part="input"] {
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-text-input--density-micro [data-nt-part="input"]:not(textarea) {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+  }
+
+  .nt-text-input--align-left [data-nt-part="input"] {
+    text-align: left;
+  }
+
+  .nt-text-input--align-center [data-nt-part="input"] {
+    text-align: center;
+  }
+
+  .nt-text-input--align-right [data-nt-part="input"] {
+    text-align: right;
+  }
+
+  .nt-text-input--align-start [data-nt-part="input"] {
+    text-align: start;
+  }
+
+  .nt-text-input--align-end [data-nt-part="input"] {
+    text-align: end;
+  }
+
+  .nt-text-input--borderless [data-nt-part="field"] {
+    background-color: transparent;
+  }
+
+  .nt-text-input--borderless [data-nt-part="field"] fieldset {
+    border: none;
+  }
+
+  .nt-text-input--quiet [data-nt-part="field"] {
+    background-color: transparent;
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+
+  .nt-text-input--quiet [data-nt-part="field"] fieldset {
+    border-color: transparent;
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-text-input--quiet [data-nt-part="field"]:not(:has(:disabled)):hover fieldset {
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-text-input--quiet [data-nt-part="field"]:focus-within fieldset {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-text-input--subtle [data-nt-part="field"] {
+    background-color: var(--nt-color-action-hover);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-text-input--subtle [data-nt-part="field"] fieldset {
+    border-color: transparent;
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-text-input--subtle [data-nt-part="field"]:not(:has(:disabled)):hover fieldset {
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-text-input--subtle [data-nt-part="field"]:focus-within fieldset {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-text-input--quiet [data-nt-part="field"]:has([aria-invalid="true"]) fieldset,
+  .nt-text-input--subtle [data-nt-part="field"]:has([aria-invalid="true"]) fieldset {
+    border-color: var(--nt-color-error);
+  }
+
+  /* ── ToggleGroup semantic modifiers ─────────────────────────────────────── */
+
+  .nt-toggle-group--density-compact:not(.toggle-group-segmented) [data-nt-part="button"] {
+    min-height: var(--nt-control-height-sm);
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .nt-toggle-group--density-compact.toggle-group-segmented {
+    height: var(--nt-control-height-sm);
+  }
+
+  .nt-toggle-group--density-compact.toggle-group-segmented [data-nt-part="button"] {
+    min-height: 0;
+    padding: var(--nt-space-none) var(--nt-space-sm);
+  }
+
+  .nt-toggle-group--density-compact [data-nt-part="button"][data-nt-selected="true"] {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-text);
+  }
+
+  .nt-toggle-group--density-micro:not(.toggle-group-segmented) [data-nt-part="button"] {
+    min-height: var(--nt-control-height-xs);
+    padding: var(--nt-space-none) var(--nt-space-xs);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .nt-toggle-group--density-micro.toggle-group-segmented {
+    height: var(--nt-control-height-xs);
+  }
+
+  .nt-toggle-group--density-micro.toggle-group-segmented [data-nt-part="button"] {
+    min-height: 0;
+    padding: var(--nt-space-none) var(--nt-space-xs);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-toggle-group--density-micro [data-nt-part="button"][data-nt-selected="true"] {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-text);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-text-input--quiet [data-nt-part="field"],
+    .nt-text-input--quiet [data-nt-part="field"] fieldset,
+    .nt-text-input--subtle [data-nt-part="field"] fieldset {
+      transition: none;
+    }
+  }
+}

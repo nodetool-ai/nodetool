@@ -67,6 +67,8 @@ async function runTimelineCommand(...args: string[]): Promise<number | null> {
   return exitCode;
 }
 
+// The first open runs every SQLite migration. Give it the same budget as a
+// CLI command, independently of the lock checks that follow each command.
 beforeAll(async () => {
   await setupLocalDb({ unlockSecrets: false });
   const folder = await resolveProjectWorkspace(null, "1");
@@ -85,7 +87,7 @@ beforeAll(async () => {
   });
   seededSequenceId = seq.id;
   await closeLocalDb();
-});
+}, 30_000);
 
 afterAll(async () => {
   await closeLocalDb().catch(() => undefined);

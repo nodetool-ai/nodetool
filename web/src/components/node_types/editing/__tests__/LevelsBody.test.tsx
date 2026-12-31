@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { stub } from "../../../../test-utils/doubles";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import LevelsBody from "../LevelsBody";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ContextMenuProvider } from "../../../../providers/ContextMenuProvider";
 
 // Media sources resolve through TanStack Query; these suites render no
@@ -78,9 +77,9 @@ const defaultProps = {
 const renderWithTheme = (ui: React.ReactElement) =>
   render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContextMenuProvider active={false}>{ui}</ContextMenuProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 

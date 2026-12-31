@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
+import { LinkOffIcon } from "@nodetool-ai/ui/icons";
 
 import { restFetch } from "../../lib/rest-fetch";
 import { isGoogleWorkspaceEnabled } from "../../lib/runtimeConfig";
@@ -19,6 +19,7 @@ import {
   Text,
   SPACING
 } from "../ui_primitives";
+import "./GoogleWorkspaceCard.css";
 
 interface GoogleTokensResponse {
   enabled: boolean;
@@ -96,14 +97,14 @@ const GoogleWorkspaceCard = () => {
   return (
     <Card variant="outlined" padding="spacious" radius="lg">
       <FlexRow align="center" justify="space-between" gap={SPACING.lg} wrap>
-        <FlexRow align="center" gap={SPACING.lg} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexRow align="center" gap={SPACING.lg} className="nt-web-google-workspace-card-dbf8b0-sx-1">
           <Box
             component="img"
             src={googleColorIcon}
             alt=""
-            sx={{ width: 24, height: 24, flexShrink: 0 }}
+            className="nt-web-google-workspace-card-dbf8b0-sx-2"
           />
-          <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+          <FlexColumn gap={SPACING.xs} className="nt-web-google-workspace-card-dbf8b0-sx-3">
             <FlexRow align="center" gap={SPACING.sm} wrap>
               <Text>{t("screens4_4.googleWorkspace.title")}</Text>
               <Chip
@@ -112,7 +113,7 @@ const GoogleWorkspaceCard = () => {
                 size="small"
               />
             </FlexRow>
-            <Caption size="small" sx={{ lineHeight: 1.5 }}>
+            <Caption size="small" className="nt-web-google-workspace-card-dbf8b0-sx-4">
               {isConnected
                 ? account
                   ? t("screens4_4.googleWorkspace.connectedServicesAccount", {
@@ -132,7 +133,7 @@ const GoogleWorkspaceCard = () => {
             size="small"
             startIcon={<LinkOffIcon />}
             onClick={disconnect}
-            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+            className="nt-web-google-workspace-card-dbf8b0-sx-5"
           >
             {t("screens4_4.googleWorkspace.disconnect")}
           </EditorButton>
@@ -143,7 +144,7 @@ const GoogleWorkspaceCard = () => {
             color="inherit"
             size="small"
             onClick={connect}
-            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+            className="nt-web-google-workspace-card-dbf8b0-sx-5"
           >
             {t("screens4_4.googleWorkspace.connect")}
           </EditorButton>

@@ -1,13 +1,7 @@
 import { useCallback, memo, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import SelectAllIcon from "@mui/icons-material/SelectAll";
-import SortIcon from "@mui/icons-material/Sort";
-import StraightenIcon from "@mui/icons-material/Straighten";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import ViewListIcon from "@mui/icons-material/ViewList";
-import GridViewIcon from "@mui/icons-material/GridView";
-import PhotoSizeSelectSmallIcon from "@mui/icons-material/PhotoSizeSelectSmall";
+import { SelectAllIcon, SortIcon, StraightenIcon, ArrowDropDownIcon, ViewListIcon, GridViewIcon, PhotoSizeSelectSmallIcon } from "@nodetool-ai/ui/icons";
 
 import useAssets from "../../serverState/useAssets";
 import { useSettingsStore } from "../../stores/SettingsStore";
@@ -22,10 +16,10 @@ import {
   ToggleGroup,
   ToggleOption,
   Tooltip,
-  SPACING,
-  ICON_SIZE
+  SPACING
 } from "../ui_primitives";
 import { SIZE_FILTERS, SizeFilterKey } from "../../utils/formatUtils";
+import "./AssetActions.css";
 
 type AssetsOrder = "name" | "date" | "size";
 
@@ -104,11 +98,11 @@ const AssetActions = ({
 
   return (
     <FlexRow
-      className="asset-actions"
+      className="asset-actions nt-web-asset-actions-a803d9-sx-1"
       align="center"
       gap={SPACING.sm}
       wrap
-      sx={{ flexGrow: 1, minWidth: 0 }}
+     
     >
       <EditorButton
         variant="text"
@@ -158,9 +152,9 @@ const AssetActions = ({
           <FlexRow
             align="center"
             gap={SPACING.sm}
-            sx={{ width: 140, flexShrink: 0, color: "text.secondary" }}
+            className="nt-web-asset-actions-a803d9-sx-2"
           >
-            <PhotoSizeSelectSmallIcon sx={{ fontSize: ICON_SIZE.sm }} />
+            <PhotoSizeSelectSmallIcon size="sm" />
             <Slider
               size="small"
               aria-label={t("actions.thumbnailSize")}

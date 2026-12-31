@@ -7,11 +7,10 @@
  * pass-through of an HTTPS URL, which a stored locator and a signed URL both
  * end up as.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { ResponsiveImage } from "../ResponsiveImage";
 import { VideoPlayer } from "../VideoPlayer";
 import { AudioPlayback } from "../AudioPlayback";
@@ -21,7 +20,7 @@ import { asResolvedMediaUrl } from "../../../utils/resolveMediaUri";
 jest.mock("../../../hooks/useResolvedMediaUri");
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 const HTTPS_URL = asResolvedMediaUrl("https://cdn.test/clip.mp4") ?? "";
 

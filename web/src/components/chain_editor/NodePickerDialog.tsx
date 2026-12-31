@@ -1,32 +1,13 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Dialog for searching and selecting node types.
  * Shows quick action tiles when idle, uses the main node search engine when typing.
  */
 
-import { css } from "@emotion/react";
 import React, { useState, useMemo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import {
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  InputAdornment,
-  Box,
-  Dialog,
-  EmptyState,
-  FlexColumn,
-  Text,
-  TextInput,
-  HighlightText,
-  SHADOW,
-  ICON_SIZE
-} from "../ui_primitives";
-import SearchIcon from "@mui/icons-material/Search";
+import { BORDER_RADIUS, SPACING, getSpacingPx, Box, Dialog, EmptyState, FlexColumn, Text, TextInput, HighlightText } from "../ui_primitives";
+import { SearchIcon } from "@nodetool-ai/ui/icons";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import useMetadataStore from "../../stores/MetadataStore";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
@@ -36,6 +17,7 @@ import {
   type QuickActionDefinition
 } from "../node_menu/QuickActionTiles.constants";
 import type { NodeMetadata } from "../../stores/ApiTypes";
+import "./NodePickerDialog.css";
 
 interface NodePickerDialogProps {
   open: boolean;
@@ -43,46 +25,7 @@ interface NodePickerDialogProps {
   onClose: () => void;
 }
 
-const quickTileStyles = (theme: Theme) =>
-  css({
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))",
-    gap: theme.spacing(SPACING.xs),
-    padding: theme.spacing(SPACING.micro),
-
-    ".quick-tile": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: theme.spacing(SPACING.sm, SPACING.xs),
-      borderRadius: theme.spacing(1.5),
-      cursor: "pointer",
-      border: "1px solid transparent",
-      background: theme.vars.palette.action.hover,
-      transition: `all ${MOTION.fast}`,
-      minHeight: 70,
-      "&:hover": {
-        borderColor: theme.vars.palette.divider,
-        background: theme.vars.palette.action.selected,
-        transform: "translateY(-1px)",
-        boxShadow: SHADOW(theme).md
-      }
-    },
-    ".tile-icon": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      marginBottom: theme.spacing(SPACING.micro),
-      "& svg": { fontSize: "var(--fontSizeBig)" }
-    },
-    ".tile-label": {
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: 500,
-      textAlign: "center",
-      color: theme.vars.palette.text.primary
-    }
-  });
+const VIRTUAL_OVERSCAN_SMALL = 10;
 
 export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
   open,
@@ -90,7 +33,6 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
   onClose
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [searchQuery, setSearchQuery] = useState("");
   const autoFocusEnabled = useAutoFocusEnabled();
   const allMetadata = useMetadataStore((s) => s.metadata);
@@ -133,8 +75,6 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
     [getMetadata, handleSelect]
   );
 
-  const tileStyles = useMemo(() => quickTileStyles(theme), [theme]);
-
   const ROW_HEIGHT = 32;
   const LIST_HEIGHT = 400;
 
@@ -143,7 +83,7 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
     count: searchResults.length,
     getScrollElement: () => listScrollRef.current,
     estimateSize: () => ROW_HEIGHT,
-    overscan: theme.virtualScroll.overscan.small
+    overscan: VIRTUAL_OVERSCAN_SMALL
   });
 
   return (
@@ -154,7 +94,7 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
       maxWidth="sm"
       fullWidth
     >
-      <FlexColumn gap={SPACING.md} sx={{ minHeight: 400 }}>
+      <FlexColumn gap={SPACING.md} className="nt-web-node-picker-dialog-b057ea-sx-1">
         {/* autoFocus is skipped on touch, where the virtual keyboard would
             cover the node list the dialog just opened to show. */}
         <TextInput
@@ -168,26 +108,19 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
           slotProps={{
             input: {
               startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon
-                    sx={{
-                      fontSize: ICON_SIZE.md,
-                      color: theme.vars.palette.text.secondary
-                    }}
-                  />
-                </InputAdornment>
+                <SearchIcon className="nt-web-node-picker-dialog-b057ea-sx-2" />
               )
             }
           }}
         />
 
-        <Box sx={{ flex: 1 }}>
+        <Box className="nt-web-node-picker-dialog-b057ea-sx-3">
           {!hasSearch ? (
             <FlexColumn gap={SPACING.md}>
               <Text size="small" weight={600} color="secondary">
                 {t("pass3_1.nodePicker.quickActions")}
               </Text>
-              <div css={tileStyles}>
+              <div className="nt-web-node-picker-dialog-b057ea-quick-tile-styles">
                 {QUICK_ACTION_BUTTONS.map((action) => (
                   <div
                     key={action.key}
@@ -222,7 +155,7 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
               <Text
                 size="smaller"
                 color="secondary"
-                sx={{ mb: SPACING.micro, px: SPACING.micro }}
+                className="nt-web-node-picker-dialog-b057ea-sx-4"
               >
                 {t("pass3_1.nodePicker.searchResultCount", { count: searchResults.length })}
               </Text>
@@ -249,6 +182,7 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
                     return (
                       <div
                         key={vi.key}
+                        className="nt-node-picker-result-row"
                         style={{
                           position: "absolute",
                           top: 0,
@@ -271,13 +205,6 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ")
                             handleSelect(node);
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor =
-                            theme.vars.palette.action.hover;
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = "transparent";
                         }}
                       >
                         <Text size="small" weight={500} component="span">

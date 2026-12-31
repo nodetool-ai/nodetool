@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * PromptBar — the one shared prompt box used by Home, Create, Chat and every
  * editor assistant.
@@ -17,33 +16,11 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import AppsIcon from "@mui/icons-material/Apps";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import AttachFileOutlinedIcon from "@mui/icons-material/AttachFileOutlined";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import useMediaQuery, { mediaQueryDown } from "../../../hooks/useMediaQuery";
+import { AddOutlinedIcon as AddIcon, AppsIcon, ArrowUpwardIcon, AttachFileOutlinedIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { isModelSelected, type Entity } from "@nodetool-ai/protocol";
 
-import {
-  BORDER_RADIUS,
-  Caption,
-  CONTROL,
-  ContextMenu,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  FONT_WEIGHT,
-  ListSubheader,
-  LoadingSpinner,
-  MenuItemPrimitive,
-  SPACING,
-  StatusDot,
-  Text,
-  Tooltip,
-  TYPOGRAPHY
-} from "../../ui_primitives";
+import { Caption, ContextMenu, EditorButton, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, SPACING, StatusDot, Text, ToolbarIconButton, Tooltip } from "../../ui_primitives";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
 import type { MediaGenerationRequest } from "../../../stores/MediaGenerationStore";
@@ -91,7 +68,6 @@ import {
 } from "./ComposerAttachDialog";
 import { FilePreview } from "./FilePreview";
 import { insertPromptReference } from "./insertPromptReference";
-import { createMediaComposerStyles } from "./MediaChatComposer.styles";
 import MediaControlChip from "./MediaControlChip";
 import MediaCostEstimate from "./MediaCostEstimate";
 import { buildMediaGenerationRequest } from "./mediaGenerationRequest";
@@ -131,6 +107,8 @@ import { useTextareaSkillMention } from "./useTextareaSkillMention";
 import { useVoiceInput } from "./voice/useVoiceInput";
 import { VoiceInputControl } from "./voice/VoiceInputControl";
 import { VoiceRecordingBar } from "./voice/VoiceRecordingBar";
+import "./MediaChatComposer.css";
+import "./PromptBar.css";
 
 export type { PromptAttachment } from "./promptAttachment";
 export type { PromptKind, PromptMode } from "./PromptModeSwitch";
@@ -398,9 +376,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
   containerClassName
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const styles = useMemo(() => createMediaComposerStyles(theme), [theme]);
+  const isMobile = useMediaQuery(mediaQueryDown("sm"));
   const autoFocusEnabled = useAutoFocusEnabled();
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1541,7 +1517,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
       if (
         typeof document !== "undefined" &&
         document.querySelector(
-          ".MuiPopover-root, .MuiDialog-root, .asset-mention-menu"
+          ".nt-popover-popup, .nt-menu-popup, .nt-dialog, .asset-mention-menu"
         )
       ) {
         return;
@@ -1588,12 +1564,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
       loading={isSubmitting}
       disabled={disabled || isUploading}
       onClick={handleSend}
-      sx={{
-        fontWeight: FONT_WEIGHT.semibold,
-        borderRadius: BORDER_RADIUS.pill,
-        px: SPACING.lg,
-        flexShrink: 0
-      }}
+      className="nt-web-prompt-bar-ddb6ce-sx-1"
     >
       {t("create_view.generate")}
     </EditorButton>
@@ -1698,7 +1669,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
     .join(" ");
 
   return (
-    <div css={styles} className="media-chat-composer">
+    <div className="media-chat-composer">
       {allowChat && <ChatFirstRunSeeder />}
       {mediaMode && <MediaDefaultsSeeder mode={mediaMode} />}
 
@@ -1748,14 +1719,8 @@ const PromptBar: React.FC<PromptBarProps> = ({
                   ? t("i18n-next54.composer.mode.chat")
                   : t(`create_view.kinds.${kind}`)
               }
-              className="prompt-kind-button"
-              sx={{
-                ...TYPOGRAPHY.sans.label,
-                flexShrink: 0,
-                height: CONTROL.height.lg,
-                borderRadius: BORDER_RADIUS.pill,
-                px: SPACING.md
-              }}
+              className="prompt-kind-button nt-web-prompt-bar-ddb6ce-sx-2"
+             
             >
               <span className="prompt-kind-label">
                 {kind === "chat"
@@ -1813,7 +1778,11 @@ const PromptBar: React.FC<PromptBarProps> = ({
         )}
 
         {blocker === "no-prompt" && (
-          <Caption color="error" sx={{ px: surface === "embedded" ? 0 : SPACING.xs }}>
+          <Caption
+            color="error"
+            className="prompt-bar-no-prompt"
+            data-embedded={surface === "embedded" ? "true" : undefined}
+          >
             {t("create_view.blocker.noPrompt")}
           </Caption>
         )}
@@ -1854,7 +1823,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
           <FlexRow
             gap={SPACING.micro}
             align="center"
-            sx={{ px: SPACING.xs, color: "text.secondary" }}
+            className="nt-web-prompt-bar-ddb6ce-sx-3"
           >
             <Text size="small" color="secondary">
               {t("i18n-next54.composer.messageQueued", {
@@ -1866,14 +1835,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
                 size="small"
                 component="button"
                 type="button"
-                sx={{
-                  ml: "auto",
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                  color: "primary.main"
-                }}
+                className="nt-web-prompt-bar-ddb6ce-sx-4"
                 onClick={sendQueuedNow}
               >
                 {t("i18n-next54.composer.sendNow")}
@@ -1883,14 +1845,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
               size="small"
               component="button"
               type="button"
-              sx={{
-                ml: 0,
-                background: "none",
-                border: "none",
-                padding: 0,
-                cursor: "pointer",
-                color: "error.main"
-              }}
+              className="nt-web-prompt-bar-ddb6ce-sx-5"
               onClick={cancelQueued}
             >
               {t("common.cancel")}
@@ -1960,8 +1915,8 @@ const PromptBar: React.FC<PromptBarProps> = ({
                 anchorOrigin={{ vertical: "top", horizontal: "left" }}
                 transformOrigin={{ vertical: "bottom", horizontal: "left" }}
                 minWidth={260}
-                paperSx={{ maxWidth: 320 }}
                 slotProps={{
+                  paper: { style: { maxWidth: 320 } },
                   list: { "aria-label": t("i18n-next54.composer.addToMessage") }
                 }}
               >
@@ -1975,46 +1930,36 @@ const PromptBar: React.FC<PromptBarProps> = ({
                     openAttachDialog();
                   }}
                 />
-                <ListSubheader>
+                <li className="nt-menu-group-header" role="presentation">
                   {t("i18n-next22.chat.composer.permission.permissionMode")}
-                </ListSubheader>
-                {PERMISSION_MODE_OPTIONS.map((option) => {
-                  const dotColor =
-                    option.tone === "info"
-                      ? theme.vars.palette.grey[500]
-                      : option.tone === "success"
-                        ? theme.vars.palette.grey[200]
-                        : theme.vars.palette.grey[400];
-                  return (
-                    <MenuItemPrimitive
-                      key={option.id}
-                      label={t(
-                        `i18n-next22.chat.composer.permission.modes.${option.labelKey}`
-                      )}
-                      secondary={t(
-                        `i18n-next22.chat.composer.permission.modes.${option.descriptionKey}`
-                      )}
-                      icon={
-                        <StatusDot
-                          size="medium"
-                          sx={{
-                            bgcolor: dotColor,
-                            boxShadow: `0 0 6px ${dotColor}`
-                          }}
-                        />
-                      }
-                      checkable="radio"
-                      checked={permissionMode === option.id}
-                      onClick={() => {
-                        setPermissionMode?.(
-                          threadId ?? currentThreadId,
-                          option.id
-                        );
-                        closeAttachMenu();
-                      }}
-                    />
-                  );
-                })}
+                </li>
+                {PERMISSION_MODE_OPTIONS.map((option) => (
+                  <MenuItemPrimitive
+                    key={option.id}
+                    label={t(
+                      `i18n-next22.chat.composer.permission.modes.${option.labelKey}`
+                    )}
+                    secondary={t(
+                      `i18n-next22.chat.composer.permission.modes.${option.descriptionKey}`
+                    )}
+                    icon={
+                      <StatusDot
+                        size="medium"
+                        className="prompt-bar-permission-dot"
+                        data-tone={option.tone}
+                      />
+                    }
+                    checkable="radio"
+                    checked={permissionMode === option.id}
+                    onClick={() => {
+                      setPermissionMode?.(
+                        threadId ?? currentThreadId,
+                        option.id
+                      );
+                      closeAttachMenu();
+                    }}
+                  />
+                ))}
               </ContextMenu>
             )}
 
@@ -2059,19 +2004,14 @@ const PromptBar: React.FC<PromptBarProps> = ({
               {isBusy && onStop ? (
                 <StopGenerationButton onClick={onStop} />
               ) : isChatMode ? (
-                <Tooltip title={t("i18n-next54.composer.send")}>
-                  <span>
-                    <button
-                      type="button"
-                      className="media-send-btn"
-                      onClick={handleSend}
-                      disabled={isDisabled || (!canSendChat && !isVoiceActive)}
-                      aria-label={t("i18n-next54.composer.send")}
-                    >
-                      <ArrowUpwardIcon fontSize="small" />
-                    </button>
-                  </span>
-                </Tooltip>
+                <ToolbarIconButton
+                  className="media-send-btn"
+                  tooltip={t("i18n-next54.composer.send")}
+                  aria-label={t("i18n-next54.composer.send")}
+                  onClick={handleSend}
+                  disabled={isDisabled || (!canSendChat && !isVoiceActive)}
+                  icon={<ArrowUpwardIcon fontSize="small" />}
+                />
               ) : (
                 generateButton
               )}

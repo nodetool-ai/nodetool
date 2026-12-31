@@ -1,0 +1,68 @@
+@layer nt.editors {
+  .nt-web-mention-entity-tile-b499e3-styles {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-xl);
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    max-width: 100%;
+    transition: border-color var(--nt-motion-normal) ease, background-color var(--nt-motion-medium) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-mention-entity-tile-b499e3-styles {
+      transition: none;
+    }
+  }
+  .nt-web-mention-entity-tile-b499e3-styles:hover {
+    border-color: var(--nt-color-divider);
+    background: var(--nt-color-action-hover);
+  }
+  .nt-web-mention-entity-tile-b499e3-styles.selected {
+    border-color: var(--nt-color-primary);
+    background: var(--nt-color-action-selected);
+  }
+  .nt-web-mention-entity-tile-b499e3-styles .entity-avatar {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--nt-radius-circle);
+    object-fit: cover;
+    overflow: hidden;
+    background: var(--nt-color-bg);
+  }
+  .nt-web-mention-entity-tile-b499e3-styles .entity-avatar-icon {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--nt-radius-circle);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--nt-color-action-selected);
+  }
+  .nt-web-mention-entity-tile-b499e3-styles .entity-avatar-icon svg {
+    font-size: var(--nt-font-size-title);
+    --nt-icon-size: 18px;
+  }
+  .nt-web-mention-entity-tile-b499e3-styles .entity-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+  }
+  .nt-web-mention-entity-tile-b499e3-styles .entity-kind {
+    flex: 0 0 auto;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+}

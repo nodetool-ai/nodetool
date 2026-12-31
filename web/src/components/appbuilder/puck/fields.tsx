@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { CustomField } from "@puckeditor/core";

@@ -1,0 +1,69 @@
+@layer nt.editors {
+  .nt-web-input-context-menu-paper {
+    overflow: hidden;
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-1 {
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-2 {
+    color: var(--nt-color-action-disabled);
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3 {
+    min-height: 160px;
+    max-height: 360px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-inline: 0;
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3--empty {
+    min-height: 80px;
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3 .node-item-container {
+    padding-block: 0;
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3 .node {
+    margin: 0 var(--nt-space-xs);
+    padding: 0 var(--nt-space-micro);
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3 .node:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3 .node .node-button {
+    padding: 0;
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3 .node .icon-bg {
+    padding: 0;
+    width: var(--nt-icon-size-sm);
+    height: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-3 .node .icon-bg svg {
+    --nt-icon-size: var(--nt-font-size-label);
+    width: var(--nt-space-lg);
+    height: var(--nt-space-lg);
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-4 {
+    padding: var(--nt-space-md);
+    text-align: center;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-input-context-menu-0d1495-sx-5 {
+    position: relative;
+    width: 100%;
+  }
+}

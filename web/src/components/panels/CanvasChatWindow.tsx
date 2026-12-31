@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, {
   memo,
   useCallback,
@@ -6,30 +5,19 @@ import React, {
   useMemo,
   useState
 } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import EditNoteIcon from "@mui/icons-material/EditNote";
-import HistoryIcon from "@mui/icons-material/History";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { AutoAwesomeIcon, EditNoteIcon, HistoryIcon, OpenInFullIcon, CloseOutlinedIcon as CloseIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   EditorButton,
   FlexColumn,
   Text,
-  Tooltip,
+  ToolbarIconButton,
   FlexRow,
   ScrollArea,
   SearchInput,
-  MOTION,
-  BORDER_RADIUS,
-  Z_INDEX,
   SPACING,
   getSpacingPx,
   ResizeHandle
@@ -54,6 +42,7 @@ import { useDraggable } from "../../hooks/useDraggable";
 import { cn } from "../editor_ui/editorUtils";
 import ChatErrorBanner from "../chat/containers/ChatErrorBanner";
 import CanvasMediaComposer from "./CanvasMediaComposer";
+import "./CanvasChatWindow.css";
 
 type ThreadStatus = React.ComponentProps<typeof ChatThreadView>["status"];
 
@@ -100,185 +89,6 @@ const clampToViewport = (
   return { x, y };
 };
 
-const styles = (theme: Theme) =>
-  css({
-    position: "fixed",
-    zIndex: theme.zIndex.drawer,
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    pointerEvents: "auto",
-    borderRadius: BORDER_RADIUS.xl,
-    overflow: "hidden",
-    // theme.palette.mode is fixed to the default scheme under the CSS-vars
-    // theme, so the dark look goes through the `.dark` color-scheme selector.
-    background: theme.vars.palette.background.paper,
-    border: `1px solid ${theme.vars.palette.grey[600]}`,
-    boxShadow: `0 1px 2px rgb(${theme.vars.palette.common.blackChannel} / 0.04), 0 12px 32px rgb(${theme.vars.palette.common.blackChannel} / 0.12)`,
-    [theme.getColorSchemeSelector("dark")]: {
-      background: theme.vars.palette.background.default,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      boxShadow: `0 16px 48px rgb(${theme.vars.palette.common.blackChannel} / 0.55)`
-    },
-    // Closed windows stay mounted so a draft prompt, its attachments and the
-    // auto-add of finished generations survive.
-    "&.closed": { display: "none" },
-
-    ".chat-window-header": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      minHeight: "44px",
-      padding: `0 ${getSpacingPx(SPACING.sm)} 0 ${getSpacingPx(SPACING.md)}`,
-      flexShrink: 0,
-      cursor: "grab",
-      userSelect: "none",
-      "&:active": { cursor: "grabbing" }
-    },
-    "&.mobile .chat-window-header": { cursor: "default" },
-    ".chat-window-mark": {
-      display: "inline-flex",
-      color: theme.vars.palette.primary.main,
-      "& svg": { fontSize: "var(--fontSizeBig)" }
-    },
-
-    // The thread view paints `background.default` for the full-page chat;
-    // inside the window that reads as a mismatched slab, so let the window
-    // surface show through.
-    ".chat-thread-view-root": {
-      background: "transparent",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.sm)}`
-    },
-
-    ".chat-window-body": {
-      flex: 1,
-      minHeight: 0,
-      position: "relative",
-      display: "flex",
-      flexDirection: "column",
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-
-    // Friendly hint shown while the thread has no messages yet.
-    ".chat-window-empty": {
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: getSpacingPx(SPACING.xs),
-      padding: getSpacingPx(SPACING.xxl),
-      textAlign: "center",
-      color: theme.vars.palette.grey[500],
-      "& > svg": {
-        fontSize: "var(--fontSizeHuge)",
-        opacity: 0.4,
-        marginBottom: getSpacingPx(SPACING.sm)
-      }
-    },
-
-    // The prompt sits at the foot of the window, inset like a card.
-    ".chat-window-composer": {
-      flexShrink: 0,
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.sm),
-      padding: getSpacingPx(SPACING.sm)
-    },
-    // The card keeps the composer's own surface and border, which follow
-    // the color scheme. It sits inside the window rather than floating on
-    // the canvas, so it drops the floating shadow and focus shows as the
-    // border alone.
-    ".chat-window-composer .media-compose-card": {
-      borderRadius: BORDER_RADIUS.lg,
-      boxShadow: "none",
-      [theme.getColorSchemeSelector("dark")]: {
-        boxShadow: "none"
-      },
-      "&:focus-within": {
-        borderColor: theme.vars.palette.primary.main,
-        boxShadow: "none",
-        [theme.getColorSchemeSelector("dark")]: {
-          borderColor: theme.vars.palette.primary.main,
-          boxShadow: "none"
-        }
-      }
-    },
-    // The generation chips scroll sideways instead of wrapping in a narrow
-    // window, so the send button keeps its place at the end of the row.
-    ".chat-window-composer .media-chip-main": {
-      flexWrap: "nowrap",
-      overflowX: "auto",
-      overflowY: "hidden",
-      scrollbarWidth: "none",
-      "&::-webkit-scrollbar": { display: "none" },
-      "> *": { flexShrink: 0 },
-      // Important because the phone touch-target rule in styles/mobile.css
-      // sets its own important minimum.
-      "> .media-control-chip-grow": {
-        flexShrink: 1,
-        minWidth: "112px !important"
-      }
-    },
-
-    ".chat-window-btn": {
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: "28px",
-      height: "28px",
-      border: "none",
-      borderRadius: BORDER_RADIUS.md,
-      background: "transparent",
-      color: theme.vars.palette.grey[400],
-      cursor: "pointer",
-      transition: `${MOTION.background}, color ${MOTION.fast}`,
-      "& svg": { fontSize: "var(--fontSizeBig)" },
-      "&:hover, &.active": {
-        backgroundColor: theme.vars.palette.action.selected,
-        color: theme.vars.palette.grey[100]
-      },
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: 1
-      }
-    },
-
-    // Bottom-left corner handle. The window is anchored top-right, so it is
-    // the one corner that resizes both axes. The edges use ResizeHandle.
-    ".chat-window-resize-corner": {
-      position: "absolute",
-      left: 0,
-      bottom: 0,
-      width: "14px",
-      height: "14px",
-      zIndex: Z_INDEX.raised + 1,
-      cursor: "nesw-resize",
-      touchAction: "none"
-    },
-
-    // Inline thread list, overlaying the message area when toggled on.
-    ".chat-window-threads": {
-      position: "absolute",
-      inset: 0,
-      zIndex: Z_INDEX.overlay,
-      display: "flex",
-      flexDirection: "column",
-      background: theme.vars.palette.background.paper,
-      [theme.getColorSchemeSelector("dark")]: {
-        background: theme.vars.palette.background.default
-      }
-    },
-    ".chat-window-threads-head": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      flexShrink: 0
-    }
-  });
-
 interface CanvasChatWindowProps {
   /** Whether the window is shown. A closed window stays mounted. */
   open: boolean;
@@ -289,18 +99,6 @@ interface CanvasChatWindowProps {
   /** Phones pin the window as a sheet above the toolbar; no drag or resize. */
   isMobile: boolean;
 }
-
-/** Edges stop short of the bottom-left corner, which has its own handle. */
-const leftEdgeSx = {
-  top: 0,
-  bottom: getSpacingPx(SPACING.lg),
-  zIndex: Z_INDEX.raised + 1
-};
-const bottomEdgeSx = {
-  left: getSpacingPx(SPACING.lg),
-  right: 0,
-  zIndex: Z_INDEX.raised + 1
-};
 
 const MOBILE_POSITION: DockPosition = { x: 0, y: 0 };
 
@@ -321,8 +119,6 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
   isMobile
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const {
     windowWidth,
@@ -571,7 +367,6 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
   return (
     <div
       ref={windowRef}
-      css={cssStyles}
       className={cn(
         "canvas-chat-window",
         !open && "closed",
@@ -604,7 +399,7 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
             invisible
             thickness={SPACING.md}
             ariaLabel={t("i18n-next5.conversation.resizeWidth")}
-            sx={leftEdgeSx}
+            className="chat-window-resize-left"
             {...edgeResize.left}
           />
           <ResizeHandle
@@ -613,7 +408,7 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
             invisible
             thickness={SPACING.md}
             ariaLabel={t("i18n-next5.conversation.resizeHeight")}
-            sx={bottomEdgeSx}
+            className="chat-window-resize-bottom"
             {...edgeResize.bottom}
           />
           <div
@@ -633,59 +428,40 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
         </span>
         <Text
           size="small"
-          sx={{
-            color: theme.vars.palette.text.primary,
-            fontWeight: 500,
-            minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap"
-          }}
+          className="nt-web-canvas-chat-window-7d92c3-sx-1"
         >
           {title || t("i18n-next5.conversation.title")}
         </Text>
-        <FlexRow gap={SPACING.micro} align="center" sx={{ ml: "auto", flexShrink: 0 }}>
-          <Tooltip title={t("i18n-next5.conversation.openWorkspaceTab")}>
-            <button
-              type="button"
-              className="chat-window-btn"
-              onClick={handleExpand}
-              aria-label={t("i18n-next5.conversation.openWorkspaceTab")}
-            >
-              <OpenInFullIcon />
-            </button>
-          </Tooltip>
-          <Tooltip title={t("i18n-next5.conversation.showThreads")}>
-            <button
-              type="button"
-              className={cn("chat-window-btn", threadsOpen && "active")}
-              onClick={() => setThreadsOpen(!threadsOpen)}
-              aria-label={t("i18n-next5.conversation.showThreads")}
-              aria-pressed={threadsOpen}
-            >
-              <HistoryIcon />
-            </button>
-          </Tooltip>
-          <Tooltip title={t("i18n-next5.conversation.newConversation")}>
-            <button
-              type="button"
-              className="chat-window-btn"
-              onClick={() => void handleNewConversation()}
-              aria-label={t("i18n-next5.conversation.newConversation")}
-            >
-              <EditNoteIcon />
-            </button>
-          </Tooltip>
-          <Tooltip title={t("i18n-next5.conversation.close")}>
-            <button
-              type="button"
-              className="chat-window-btn"
-              onClick={onClose}
-              aria-label={t("i18n-next5.conversation.close")}
-            >
-              <CloseIcon />
-            </button>
-          </Tooltip>
+        <FlexRow gap={SPACING.micro} align="center" className="nt-web-canvas-chat-window-7d92c3-sx-2">
+          <ToolbarIconButton
+            className="chat-window-btn"
+            tooltip={t("i18n-next5.conversation.openWorkspaceTab")}
+            aria-label={t("i18n-next5.conversation.openWorkspaceTab")}
+            onClick={handleExpand}
+            icon={<OpenInFullIcon />}
+          />
+          <ToolbarIconButton
+            className={cn("chat-window-btn", threadsOpen && "active")}
+            tooltip={t("i18n-next5.conversation.showThreads")}
+            aria-label={t("i18n-next5.conversation.showThreads")}
+            aria-pressed={threadsOpen}
+            onClick={() => setThreadsOpen(!threadsOpen)}
+            icon={<HistoryIcon />}
+          />
+          <ToolbarIconButton
+            className="chat-window-btn"
+            tooltip={t("i18n-next5.conversation.newConversation")}
+            aria-label={t("i18n-next5.conversation.newConversation")}
+            onClick={() => void handleNewConversation()}
+            icon={<EditNoteIcon />}
+          />
+          <ToolbarIconButton
+            className="chat-window-btn"
+            tooltip={t("i18n-next5.conversation.close")}
+            aria-label={t("i18n-next5.conversation.close")}
+            onClick={onClose}
+            icon={<CloseIcon />}
+          />
         </FlexRow>
       </div>
 
@@ -697,11 +473,11 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
             <ForumOutlinedIcon />
             <Text
               size="small"
-              sx={{ color: theme.vars.palette.grey[200], fontWeight: 500 }}
+              className="nt-web-canvas-chat-window-7d92c3-sx-3"
             >
               {t("i18n-next5.conversation.toolBuilderTitle", "Tool builder")}
             </Text>
-            <Text size="small" sx={{ color: "inherit" }}>
+            <Text size="small" className="nt-web-canvas-chat-window-7d92c3-sx-4">
               {t(
                 "i18n-next5.conversation.toolBuilderDescription",
                 "Edit this workflow, expose inputs so anyone can reuse it, or turn it into an app."
@@ -709,7 +485,7 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
             </Text>
             <FlexColumn
               gap={SPACING.xs}
-              sx={{ width: "100%", maxWidth: 280, pt: SPACING.sm }}
+              className="nt-web-canvas-chat-window-7d92c3-sx-5"
             >
               {TOOL_BUILDER_STARTERS.map((starter) => (
                 <EditorButton
@@ -718,7 +494,7 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
                   color="inherit"
                   density="compact"
                   onClick={() => handleStarterPrompt(starter.prompt)}
-                  sx={{ justifyContent: "flex-start", textAlign: "left" }}
+                  className="nt-web-canvas-chat-window-7d92c3-sx-6"
                 >
                   {t(
                     `i18n-next5.conversation.toolBuilderStarters.${starter.key}`,
@@ -751,16 +527,13 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
                 fullWidth
                 showClear={false}
               />
-              <Tooltip title={t("i18n-next5.conversation.closeThreads")}>
-                <button
-                  type="button"
-                  className="chat-window-btn"
-                  onClick={() => setThreadsOpen(false)}
-                  aria-label={t("i18n-next5.conversation.closeThreads")}
-                >
-                  <CloseIcon />
-                </button>
-              </Tooltip>
+              <ToolbarIconButton
+                className="chat-window-btn"
+                tooltip={t("i18n-next5.conversation.closeThreads")}
+                aria-label={t("i18n-next5.conversation.closeThreads")}
+                onClick={() => setThreadsOpen(false)}
+                icon={<CloseIcon />}
+              />
             </div>
             <ScrollArea fullHeight>
               <ThreadList

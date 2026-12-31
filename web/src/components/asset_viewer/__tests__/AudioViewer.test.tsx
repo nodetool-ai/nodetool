@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import AudioViewer from "../AudioViewer";
 
@@ -14,7 +13,7 @@ jest.mock("../../audio/AudioPlayer", () => ({
 describe("AudioViewer", () => {
   it("plays the asset and leaves its name to the document bar", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AudioViewer
           asset={
             {
@@ -24,7 +23,7 @@ describe("AudioViewer", () => {
             } as Asset
           }
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("audio-player")).toHaveAttribute(
       "data-source",

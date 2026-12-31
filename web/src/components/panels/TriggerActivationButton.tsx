@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Editor toolbar control for arming a workflow's trigger nodes.
  *
@@ -17,29 +16,9 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  Popover,
-  ToolbarIconButton,
-  LabeledSwitch,
-  StatusIndicator,
-  FlexColumn,
-  FlexRow,
-  Text,
-  Label,
-  Caption,
-  Divider,
-  EditorButton,
-  TextInput,
-  CopyButton,
-  SPACING,
-  BORDER_RADIUS,
-  getSpacingPx,
-  AlertBanner
-} from "../ui_primitives";
+import { Popover, ToolbarIconButton, LabeledSwitch, StatusIndicator, FlexColumn, FlexRow, Text, Label, Caption, Divider, EditorButton, TextInput, CopyButton, SPACING, AlertBanner } from "../ui_primitives";
 import type { StatusType } from "../ui_primitives";
-import BoltIcon from "@mui/icons-material/Bolt";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
+import { BoltIcon, VisibilityIcon, VisibilityOffIcon } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
 import type { NodeStoreState } from "../../stores/NodeStore";
 import {
@@ -58,6 +37,7 @@ import {
   formatCronSchedule,
   formatSchedule
 } from "../../utils/triggerSchedule";
+import "./TriggerActivationButton.css";
 
 /** Stable empty fallback, so a pending query doesn't hand every render a new
  * array identity and re-create the callbacks that close over it. */
@@ -309,11 +289,7 @@ const TriggerActivationButton: React.FC = () => {
         <FlexColumn
           gap={SPACING.lg}
           padding={SPACING.xl}
-          sx={{
-            // Full 360px on a desktop toolbar; inset by one panel gutter on a
-            // phone, where the popover would otherwise overflow the viewport.
-            width: `min(360px, calc(100vw - ${getSpacingPx(SPACING.xxxl)}))`
-          }}
+          className="nt-web-trigger-activation-button-bc7208-sx-1"
           role="region"
           aria-label={t("i18n-next5.triggers.regionLabel")}
         >
@@ -363,10 +339,7 @@ const TriggerActivationButton: React.FC = () => {
                   gap={SPACING.xs}
                   role="group"
                   aria-label={t("i18n-next5.triggers.groupLabel", { kind: kindLabelKey[kind] ? t(kindLabelKey[kind]) : kind, id: nodeId })}
-                  sx={{
-                    borderRadius: BORDER_RADIUS.md,
-                    padding: SPACING.md
-                  }}
+                  className="nt-web-trigger-activation-button-bc7208-sx-2"
                 >
                   <FlexRow justify="space-between" align="center">
                     <Label>{kindLabelKey[kind] ? t(kindLabelKey[kind]) : kind}</Label>

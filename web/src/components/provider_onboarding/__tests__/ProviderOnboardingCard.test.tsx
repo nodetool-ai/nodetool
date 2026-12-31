@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { asMock } from "../../../test-utils/doubles";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ProviderOnboardingCard from "../ProviderOnboardingCard";
 import { ONBOARDING_PROVIDERS } from "../providerOnboardingCatalog";
@@ -54,13 +53,13 @@ const renderCard = (
   props: Partial<React.ComponentProps<typeof ProviderOnboardingCard>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProviderOnboardingCard
         provider={provider}
         configured={false}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

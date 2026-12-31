@@ -24,7 +24,7 @@ import {
   Model3DLayerSource,
   type Model3DRenderSession,
   type Model3DSessionOptions
-} from "../Model3DLayerSource";
+} from "@nodetool-ai/timeline-editor/preview";
 
 const SIZE = { width: 320, height: 180 };
 
@@ -89,6 +89,28 @@ function makeSource(
   });
   return { source, sessions, createSession };
 }
+
+it("preserves the asset ID when a memory host resolves a model to a blob URL", async () => {
+  const url = "blob:local-model";
+  const readBytes = jest.fn(async () => Uint8Array.from([1, 2, 3]).buffer);
+  const controller = new AbortController();
+  const { source, createSession } = makeSource({
+    resolveUrl: () => url,
+    fetchModel: undefined,
+    media: { readBytes },
+    signal: controller.signal
+  });
+  try {
+    await source.load(layer("model"));
+    expect(readBytes).toHaveBeenCalledWith(
+      { asset_id: "glb-1", uri: url },
+      controller.signal
+    );
+    expect(createSession).toHaveBeenCalledTimes(1);
+  } finally {
+    source.dispose();
+  }
+});
 
 /** Let every queued microtask and timer callback run. */
 const settle = (): Promise<void> =>

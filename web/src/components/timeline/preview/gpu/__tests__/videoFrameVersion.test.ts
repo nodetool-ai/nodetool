@@ -4,7 +4,7 @@ import {
   previewVideoFrameReady,
   seekPreviewShutterFrame,
   trackPreviewVideoFrames
-} from "../videoFrameVersion";
+} from "@nodetool-ai/timeline-editor/preview";
 
 describe("seekPreviewShutterFrame", () => {
   it("uploads a newly decoded shutter sample even when its callback is late", async () => {

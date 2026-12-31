@@ -4,14 +4,13 @@
  * unvoiced lines — and a script with nothing left to voice, or a voice the
  * catalog cannot price, must show the plain label rather than "$0".
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptTake,
   type VoiceBinding
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -20,7 +19,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
@@ -29,7 +28,7 @@ jest.mock("../../../utils/modelUnitPricing", () => ({
   getModelUnitPrice: (...args: unknown[]) => mockPrice(...args)
 }));
 
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-voice-cost";
 const VOICE: VoiceBinding = {
@@ -75,9 +74,9 @@ const seed = (takes: ScriptTake[]): void => {
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptDocumentPane voice cost", () => {

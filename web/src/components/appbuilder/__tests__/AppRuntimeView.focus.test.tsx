@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useCallback, useState } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Data } from "@puckeditor/core";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { ApplicationDocument } from "@nodetool-ai/app-runtime";
 import type { Workflow } from "../../../stores/ApiTypes";
 import AppRuntimeView from "../AppRuntimeView";
@@ -131,9 +130,9 @@ it.each([["pinned instance", "instance-1"], ["default instance", undefined]])("k
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <RuntimeView />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   const user = userEvent.setup();

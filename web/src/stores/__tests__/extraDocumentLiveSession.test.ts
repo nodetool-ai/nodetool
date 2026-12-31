@@ -9,12 +9,13 @@
  * - `jsscript` & `text-document` unified-diff undo/redo
  * - 500 ms `groupId` coalescing on rapid typing bursts
  * - Remote delta patching + `ui_hint` forwarding via `handleResourceChange` ->
- *   `dispatchExtraLiveResourceChange`
+ *   `publishResourceChange`
  * - `JsScriptStore` integration (`attachLiveSession` / `detachLiveSession`,
  *   bypassing `documentHistory.ts`, 500 ms `groupId` code-typing coalescing,
  *   offline fallback)
  * - Idempotent `dispose()` across React `StrictMode` double-unmount
  */
+import { webDocumentFeed, publishResourceChange } from "../../editor_host/documentFeed";
 import {
   EMPTY_DOCUMENT_HISTORY_SUMMARY,
   deriveDeterministicDocumentId,
@@ -35,8 +36,6 @@ import {
   WasmExtraOptimisticHandle,
   createExtraDocumentLiveSession,
   diffExtraDocuments,
-  dispatchExtraLiveResourceChange,
-  getExtraLiveSession,
   isModel3dAssetEnvelope,
   loadExtraWasmModule,
   resourceChangeToExtraChangeEvent,
@@ -45,11 +44,13 @@ import {
 import {
   emptyJsScriptDocument,
   jsScriptEntryToLiveDocument,
-  useJsScriptStore,
+  createJsScriptStore,
   type JsScriptLiveDocument
-} from "../jsScript/JsScriptStore";
+} from "@nodetool-ai/jsscript-editor/store";
 import { handleResourceChange } from "../resourceChangeHandler";
 import type { ResourceChangeUpdate } from "../ApiTypes";
+
+const useJsScriptStore = createJsScriptStore();
 
 jest.mock("../../queryClient", () => ({
   queryClient: {
@@ -506,7 +507,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
     await session.flush();
     expect(session.getConfirmedRevision()).toBe(1);
 
-    // Remote delta + ui_hint via handleResourceChange -> dispatchExtraLiveResourceChange
+    // Remote delta + ui_hint via handleResourceChange -> publishResourceChange
     const remoteUpdate: ResourceChangeUpdate = {
       type: "resource_change",
       event: "updated",
@@ -550,7 +551,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
     session.dispose();
     session.dispose();
     expect(session.isDisposed()).toBe(true);
-    expect(getExtraLiveSession("image_document", "sketch-1")).toBeUndefined();
+    expect(webDocumentFeed.has("image_document", "sketch-1")).toBe(false);
   });
 
   it("application, game, and model3d: 0 ms optimistic apply, deterministic idSeed, undo/redo, and WS dispatch", async () => {
@@ -723,7 +724,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
     expect(state.undoStack).toHaveLength(1);
 
     // Remote unified-diff delta arriving over "asset" resource_type
-    const handled = dispatchExtraLiveResourceChange("text-document", {
+    const handled = publishResourceChange({
       type: "resource_change",
       event: "updated",
       resource_type: "asset",
@@ -769,7 +770,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
     );
 
     const session: ExtraDocumentLiveSession<JsScriptLiveDocument> =
-      new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+      createExtraDocumentLiveSession<JsScriptLiveDocument>({
         kind: "jsscript",
         documentId: scriptId,
         initialDocument: initialLiveDoc,
@@ -886,7 +887,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
     failed.applyOp({ op: "setDescription", description: "buffered" });
     await expect(failed.ready).rejects.toThrow("Extras WASM failed");
     expect(failed.isDisposed()).toBe(true);
-    expect(getExtraLiveSession("jsscript", docId)).toBeUndefined();
+    expect(webDocumentFeed.has("jsscript", docId)).toBe(false);
     expect(onInitError).toHaveBeenCalledTimes(1);
     expect(onInitError.mock.calls[0]?.[1]).toHaveLength(1);
 
@@ -903,7 +904,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
       loadExtraCore: async () => core
     });
     await retried.ready;
-    expect(getExtraLiveSession("jsscript", docId)).toBe(retried);
+    expect(webDocumentFeed.has("jsscript", docId)).toBe(true);
     retried.dispose();
   });
 
@@ -921,7 +922,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
       initialLiveDoc,
       () => 1
     );
-    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
       kind: "jsscript",
       documentId: scriptId,
       initialDocument: initialLiveDoc,
@@ -984,7 +985,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
       return baseApplyOp(req);
     };
     const conflicts: unknown[] = [];
-    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
       kind: "jsscript",
       documentId: scriptId,
       initialDocument: initialLiveDoc,
@@ -1041,7 +1042,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
       () => 1
     );
     store().loadScript(scriptId, { name: "Pilot", document: bareDoc });
-    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
       kind: "jsscript",
       documentId: scriptId,
       initialDocument: { ...bareDoc, name: "Pilot" },
@@ -1080,7 +1081,7 @@ describe("ExtraDocumentLiveSession (real compiled extras.wasm)", () => {
       initialLiveDoc,
       () => 1
     );
-    const session = new ExtraDocumentLiveSession<JsScriptLiveDocument>({
+    const session = createExtraDocumentLiveSession<JsScriptLiveDocument>({
       kind: "jsscript",
       documentId: scriptId,
       initialDocument: initialLiveDoc,

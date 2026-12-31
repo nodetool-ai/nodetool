@@ -1,48 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css, keyframes } from "@emotion/react";
 import React from "react";
 import { useState, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertBanner,
-  FormField,
-  FlexRow,
-  FlexColumn,
-  TextInput,
-  EditorButton,
-  MOTION,
-  SPACING
-} from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { AlertBanner, FormField, FlexRow, FlexColumn, TextInput, EditorButton, SPACING } from "../ui_primitives";
 import { CollectionCreate } from "../../stores/ApiTypes";
 import { trpcClient } from "../../trpc/client";
-import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import { AddCircleOutlineIcon } from "@nodetool-ai/ui/icons";
 import EmbeddingModelSelect from "../properties/EmbeddingModelSelect";
 import { useTranslation } from "react-i18next";
-
-const slideIn = keyframes`
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-`;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.collection-form": {
-      width: "100%",
-      padding: theme.spacing(2, 3),
-      background: theme.vars.palette.background.paper,
-      position: "relative",
-      animation: `${slideIn} ${MOTION.normal}`,
-      boxSizing: "border-box"
-    }
-  });
+import "./CollectionForm.css";
 
 interface CollectionFormProps {
   onClose: () => void;
@@ -51,7 +16,6 @@ interface CollectionFormProps {
 
 const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState<CollectionCreate>({
     name: "",
@@ -104,13 +68,13 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
     <FlexColumn
       component="form"
       onSubmit={handleSubmit}
-      css={styles(theme)}
-      className="collection-form"
+     
+      className="collection-form nt-web-collection-form-f0d7fc-styles"
     >
       <FlexRow gap={SPACING.lg} align="center" wrap>
         <TextInput
           label={t("screen_assets.collections.name")}
-          sx={{ flex: 1, minWidth: 180 }}
+          className="nt-web-collection-form-f0d7fc-sx-1"
           value={formData.name}
           onChange={(e) =>
             setFormData((prev: { name: string; embedding_model: string }) => ({
@@ -129,7 +93,7 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
         <FormField
           label={t("screen_assets.collections.embeddingModel")}
           compact
-          sx={{ flex: 1, minWidth: 200 }}
+          className="nt-web-collection-form-f0d7fc-sx-2"
         >
           <EmbeddingModelSelect
             value={formData.embedding_model}
@@ -143,7 +107,7 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
           variant="contained"
           disabled={isSubmitDisabled}
           disableElevation
-          sx={{ alignSelf: "flex-end", mb: 0.5 }}
+          className="nt-web-collection-form-f0d7fc-sx-3"
           loading={createMutation.isPending}
           startIcon={<AddCircleOutlineIcon />}
         >
@@ -152,7 +116,7 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
       </FlexRow>
 
       {createMutation.isError && (
-        <AlertBanner severity="error" sx={{ mt: SPACING.lg }}>
+        <AlertBanner severity="error" className="nt-web-collection-form-f0d7fc-sx-4">
           {createMutation.error instanceof Error
             ? createMutation.error.message
             : t("screen_assets.collections.createFailed")}

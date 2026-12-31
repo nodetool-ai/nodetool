@@ -1,0 +1,44 @@
+@layer nt.editors {
+  .nt-web-generate-reference-dialog-217237-sx-1 {
+    flex-shrink: 0;
+    width: 48px;
+  }
+
+  .nt-generate-reference-take-tile {
+    padding: 0;
+    overflow: hidden;
+    cursor: pointer;
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition:
+      border-color var(--nt-motion-medium) ease,
+      background-color var(--nt-motion-medium) ease,
+      box-shadow var(--nt-motion-medium) ease;
+  }
+
+  .nt-generate-reference-take-tile:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-generate-reference-take-tile:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-generate-reference-take-tile--selected {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .nt-generate-reference-take-tile--selected:hover {
+    background-color: var(--nt-color-bg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-generate-reference-take-tile {
+      transition: none;
+    }
+  }
+}

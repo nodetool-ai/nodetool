@@ -1,0 +1,40 @@
+@layer nt.editors {
+  .nt-web-file-preview-7e334a-sx-1 {
+    position: relative;
+    width: 48px;
+    height: 48px;
+  }
+
+  .nt-web-file-preview-image {
+    width: 48px;
+    height: 48px;
+  }
+
+  .nt-web-file-preview-7e334a-sx-2 {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .nt-web-file-preview-7e334a-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-file-preview-7e334a-sx-4 {
+    width: 100%;
+  }
+
+  .nt-web-file-preview-7e334a-sx-5 {
+    position: absolute;
+    top: calc(-1 * var(--nt-space-xs));
+    right: calc(-1 * var(--nt-space-xs));
+    width: var(--nt-space-xl);
+    height: var(--nt-space-xl);
+    background-color: var(--nt-color-scrim);
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+  .nt-web-file-preview-7e334a-sx-5:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+}

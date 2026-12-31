@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { PageLayout, ICON_SIZE } from "../../ui_primitives";
 import ModelListIndex from "./ModelListIndex";
 import SystemLoadReadout from "./SystemLoadReadout";
@@ -13,7 +13,7 @@ const ModelsPage: React.FC = () => {
   const { t } = useTranslation();
   return (
     <PageLayout
-      icon={<ViewInArOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+      icon={<ViewInArOutlinedIcon size="lg" />}
       title={t("i18n-next29.page.title")}
       subtitle={t("i18n-next29.page.subtitle")}
       docsTopic="modelsManager"

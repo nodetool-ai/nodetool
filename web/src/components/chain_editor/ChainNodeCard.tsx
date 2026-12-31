@@ -1,38 +1,10 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css, keyframes } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import {
-  Collapse,
-  MOTION,
-  BORDER_RADIUS,
-  ProgressBar,
-  FlexRow,
-  FlexColumn,
-  Text,
-  Divider,
-  ToolbarIconButton,
-  Box,
-  Card,
-  reducedMotion,
-  activateOnKey,
-  SHADOW,
-  ICON_SIZE,
-  SPACING
-} from "../ui_primitives";
+import { Collapse, ProgressBar, FlexRow, FlexColumn, Text, Divider, ToolbarIconButton, Box, Card, activateOnKey, SPACING } from "../ui_primitives";
 import { PREVIEW_NODE_TYPE } from "../../constants/nodeTypes";
 import { getOutputFromResult } from "../node/outputResult";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import { ExpandMoreIcon, ExpandLessIcon, ArrowUpwardIcon, ArrowDownwardIcon, ContentCopyIcon, DeleteOutlineIcon, CheckCircleOutlineIcon, ErrorOutlineIcon } from "@nodetool-ai/ui/icons";
 import { ChainNodeProperties } from "./ChainNodeProperties";
 import { OutputSelector } from "./OutputSelector";
 import OutputRenderer from "../node/OutputRenderer";
@@ -42,6 +14,7 @@ import {
   useNodeResultValue
 } from "../../hooks/nodes/useNodeExecState";
 import type { ChainNode, InputSource } from "./chainTypes";
+import "./ChainNodeCard.css";
 
 interface ChainNodeCardProps {
   node: ChainNode;
@@ -74,30 +47,6 @@ function formatNs(ns: string): string {
   return parts.length > 1 ? parts.slice(1).join(" / ") : ns;
 }
 
-const pulseGlow = keyframes`
-  0%, 100% { box-shadow: 0 0 0 0 currentColor; }
-  50% { box-shadow: 0 0 8px 2px currentColor; }
-`;
-
-const runningCardStyles = (nsColor: string) =>
-  css({
-    borderColor: `${nsColor}80 !important`,
-    animation: `${pulseGlow} ${MOTION.pulse} infinite`,
-    ...reducedMotion({ animation: "none" }),
-    color: `${nsColor}60`,
-  });
-
-const completedCardStyles = (theme: Theme) =>
-  css({
-    borderColor: `${theme.vars.palette.success.main} !important`,
-    transition: `border-color ${MOTION.slow}`,
-  });
-
-const errorCardStyles = (theme: Theme) =>
-  css({
-    borderColor: `${theme.vars.palette.error.main} !important`,
-  });
-
 type NodeStatus = "idle" | "running" | "booting" | "starting" | "completed" | "error";
 
 function useNodeExecState(workflowId: string | null, nodeId: string) {
@@ -119,7 +68,6 @@ export const ChainNodeCard: React.FC<ChainNodeCardProps> = memo(function ChainNo
   onRemove, onDuplicate, onMoveUp, onMoveDown,
 }) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const nsColor = getNsColor(node.metadata.namespace);
 
   const { progress, result, isRunning, isCompleted, isError } =
@@ -127,26 +75,23 @@ export const ChainNodeCard: React.FC<ChainNodeCardProps> = memo(function ChainNo
 
   const outputValue = useMemo(() => getOutputFromResult(result), [result]);
 
-  const cardCss = isRunning
-    ? runningCardStyles(nsColor)
-    : isError
-      ? errorCardStyles(theme)
-      : isCompleted
-        ? completedCardStyles(theme)
-        : undefined;
+  const cardClassName = [
+    "nt-web-chain-node-card-e55d63-sx-1",
+    node.expanded && "nt-chain-node-card--expanded",
+    isRunning && "nt-chain-node-card--running",
+    !isRunning && isError && "nt-chain-node-card--error",
+    !isRunning && !isError && isCompleted && "nt-chain-node-card--completed",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <Card
-      css={cardCss}
       variant="outlined"
       padding="none"
       radius="sm"
-      sx={{
-        border: `1.5px solid ${node.expanded ? `${nsColor}50` : theme.vars.palette.divider}`,
-        overflow: "hidden",
-        transition: MOTION.border,
-        boxShadow: SHADOW(theme).sm,
-      }}
+      style={{ "--nt-chain-ns-color": nsColor } as React.CSSProperties}
+      className={cardClassName}
     >
       {isRunning && (
         <ProgressBar
@@ -168,59 +113,52 @@ export const ChainNodeCard: React.FC<ChainNodeCardProps> = memo(function ChainNo
         tabIndex={0}
         aria-expanded={node.expanded}
         aria-label={node.metadata.title}
-        sx={{ cursor: "pointer", "&:hover": { backgroundColor: theme.vars.palette.action.hover } }}
+        className="nt-web-chain-node-card-e55d63-sx-2"
       >
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            width: 32, height: 32, borderRadius: BORDER_RADIUS.sm,
-            backgroundColor: `${nsColor}18`, color: nsColor,
-            fontSize: "var(--fontSizeSmall)", fontWeight: 600,
-          }}
+          className="nt-web-chain-node-card-e55d63-sx-3"
         >
           {index + 1}
         </FlexRow>
 
-        <FlexColumn gap={0.5} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn gap={0.5} className="nt-web-chain-node-card-e55d63-sx-4">
           <Text size="small" weight={600} truncate>{node.metadata.title}</Text>
           {node.expanded && (
-            <Text size="smaller" weight={600} sx={{ color: nsColor }}>{formatNs(node.metadata.namespace)}</Text>
+            <Text size="smaller" weight={600} className="nt-chain-node-card-ns">{formatNs(node.metadata.namespace)}</Text>
           )}
         </FlexColumn>
 
         {isCompleted && (
-          <CheckCircleOutlineIcon sx={{ fontSize: ICON_SIZE.md, color: theme.vars.palette.success.main }} />
+          <CheckCircleOutlineIcon className="nt-web-chain-node-card-e55d63-sx-5 nt-chain-node-card-status--success" />
         )}
         {isError && (
-          <ErrorOutlineIcon sx={{ fontSize: ICON_SIZE.md, color: theme.vars.palette.error.main }} />
+          <ErrorOutlineIcon className="nt-web-chain-node-card-e55d63-sx-5 nt-chain-node-card-status--error" />
         )}
 
         {node.expanded ? (
-          <ExpandLessIcon sx={{ fontSize: ICON_SIZE.lg, color: theme.vars.palette.text.secondary }} />
+          <ExpandLessIcon className="nt-web-chain-node-card-e55d63-sx-6" />
         ) : (
-          <ExpandMoreIcon sx={{ fontSize: ICON_SIZE.lg, color: theme.vars.palette.text.secondary }} />
+          <ExpandMoreIcon className="nt-web-chain-node-card-e55d63-sx-6" />
         )}
       </FlexRow>
 
       {/* Result preview (visible even when collapsed) */}
       {outputValue != null && !isRunning && (
         <Box
-          sx={{
-            px: SPACING.md,
-            pb: SPACING.sm,
-            ...(node.nodeType !== PREVIEW_NODE_TYPE && {
-              maxHeight: 300,
-              overflow: "auto",
-            }),
-          }}
+          className={
+            node.nodeType !== PREVIEW_NODE_TYPE
+              ? "nt-chain-node-card-preview nt-chain-node-card-preview--clamped"
+              : "nt-chain-node-card-preview"
+          }
         >
           <OutputRenderer value={outputValue} />
         </Box>
       )}
 
       <Collapse in={node.expanded} unmountOnExit>
-        <FlexColumn gap={SPACING.sm} sx={{ px: SPACING.md, pb: SPACING.md }}>
+        <FlexColumn gap={SPACING.sm} className="nt-web-chain-node-card-e55d63-sx-7">
           {node.metadata.description && (
             <Text size="smaller" color="secondary" lineClamp={3}>
               {node.metadata.description}
@@ -239,7 +177,7 @@ export const ChainNodeCard: React.FC<ChainNodeCardProps> = memo(function ChainNo
           />
 
           {node.metadata.outputs.length > 1 && (
-            <Box sx={{ pt: SPACING.xs }}>
+            <Box className="nt-web-chain-node-card-e55d63-sx-8">
               <OutputSelector
                 outputs={node.metadata.outputs}
                 selectedOutput={node.selectedOutput}
@@ -251,11 +189,11 @@ export const ChainNodeCard: React.FC<ChainNodeCardProps> = memo(function ChainNo
           <Divider spacing="compact" color="subtle" />
 
           <FlexRow gap={SPACING.micro} align="center">
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeUp")} size="small" onClick={onMoveUp} disabled={index === 0} tooltip={t("pass3_0.chainEditor.nodeActions.moveUp")} icon={<ArrowUpwardIcon sx={{ fontSize: ICON_SIZE.md }} />} />
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeDown")} size="small" onClick={onMoveDown} disabled={index === totalNodes - 1} tooltip={t("pass3_0.chainEditor.nodeActions.moveDown")} icon={<ArrowDownwardIcon sx={{ fontSize: ICON_SIZE.md }} />} />
-            <Box sx={{ flex: 1 }} />
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.duplicateNode")} size="small" onClick={onDuplicate} tooltip={t("pass3_0.chainEditor.nodeActions.duplicate")} icon={<ContentCopyIcon sx={{ fontSize: ICON_SIZE.md }} />} />
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.deleteNode")} size="small" onClick={onRemove} tooltip={t("pass3_0.chainEditor.nodeActions.delete")} icon={<DeleteOutlineIcon sx={{ fontSize: ICON_SIZE.md }} />} sx={{ color: theme.vars.palette.error.main }} />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeUp")} size="small" onClick={onMoveUp} disabled={index === 0} tooltip={t("pass3_0.chainEditor.nodeActions.moveUp")} icon={<ArrowUpwardIcon size="md" />} />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeDown")} size="small" onClick={onMoveDown} disabled={index === totalNodes - 1} tooltip={t("pass3_0.chainEditor.nodeActions.moveDown")} icon={<ArrowDownwardIcon size="md" />} />
+            <Box className="nt-web-chain-node-card-e55d63-sx-9" />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.duplicateNode")} size="small" onClick={onDuplicate} tooltip={t("pass3_0.chainEditor.nodeActions.duplicate")} icon={<ContentCopyIcon size="md" />} />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.deleteNode")} size="small" onClick={onRemove} tooltip={t("pass3_0.chainEditor.nodeActions.delete")} icon={<DeleteOutlineIcon size="md" />} className="nt-chain-node-card-delete-btn" />
           </FlexRow>
         </FlexColumn>
       </Collapse>

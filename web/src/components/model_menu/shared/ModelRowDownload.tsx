@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import DownloadIcon from "@mui/icons-material/Download";
+import { DownloadIcon } from "@nodetool-ai/ui/icons";
 
 import { EditorButton, Tooltip } from "../../ui_primitives";
 import {
@@ -12,6 +12,7 @@ import {
   modelDownloadId,
   type ModelDownloadTarget
 } from "../../../utils/modelNormalization";
+import "./ModelRowDownload.css";
 
 interface ModelRowDownloadProps {
   /** Every repository the model loads files from, the main one first. */
@@ -78,7 +79,7 @@ const ModelRowDownload: React.FC<ModelRowDownloadProps> = ({
         variant="outlined"
         onClick={handleClick}
         startIcon={<DownloadIcon />}
-        sx={{ flexShrink: 0 }}
+        className="nt-web-model-row-download-1cdcf1-sx-1"
       >
         {t("screen_modelMenu.download")}
       </EditorButton>

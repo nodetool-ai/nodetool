@@ -20,7 +20,14 @@ const log = createLogger("nodetool.runtime.providers.antigravity.acp");
 
 /** MCP server name. The CLI names its tools `mcp_<server>_<tool>`. */
 export const ACP_TOOL_SERVER_NAME = "nodetool";
-const ACP_TOOL_PREFIX = `mcp_${ACP_TOOL_SERVER_NAME}_`;
+const ACP_SESSION_SERVER_RE = new RegExp(
+  `^${ACP_TOOL_SERVER_NAME}(?:_[0-9a-f]{8})?$`,
+  "i"
+);
+const ACP_SESSION_TOOL_PREFIX_RE = new RegExp(
+  `^mcp_${ACP_TOOL_SERVER_NAME}(?:_[0-9a-f]{8})?_`,
+  "i"
+);
 
 /** A spawned `agy acp` process with its stdin still open. */
 export interface AcpProcess {
@@ -393,9 +400,10 @@ export interface AcpToolCallInfo {
 }
 
 const isDefaultOwnTool = (call: AcpToolCallInfo): boolean =>
-  Boolean(call.name?.startsWith(ACP_TOOL_PREFIX)) ||
+  (isString(call.name) && ACP_SESSION_TOOL_PREFIX_RE.test(call.name)) ||
   (call.name === "call_mcp_tool" &&
-    call.rawInput?.["ServerName"] === ACP_TOOL_SERVER_NAME);
+    isString(call.rawInput?.["ServerName"]) &&
+    ACP_SESSION_SERVER_RE.test(call.rawInput["ServerName"]));
 
 /**
  * The answer to a permission request. NodeTool's own tools are allowed, plus

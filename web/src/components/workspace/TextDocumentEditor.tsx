@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import type { Asset, DataframeRef } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -41,6 +37,7 @@ import {
   explicitSaveStatus,
   useMonacoHistory
 } from "./documentBarParts";
+import "./TextDocumentEditor.css";
 
 interface TextDocumentEditorProps {
   asset: Asset;
@@ -51,41 +48,6 @@ interface TextDocumentEditorProps {
 }
 
 const textAssetKey = (id: string) => ["textAsset", id] as const;
-
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
-    backgroundColor: theme.vars.palette.background.default,
-    color: theme.vars.palette.text.primary,
-    ".editor-toolbar-row": {
-      ".editor-toolbar": {
-        flex: 1,
-        borderBottom: "none",
-        backgroundColor: "transparent"
-      }
-    },
-
-    ".editor-host": {
-      flex: 1,
-      minHeight: 0,
-      position: "relative"
-    },
-    ".table-host": {
-      flex: 1,
-      minHeight: 0,
-      overflow: "hidden",
-      ".datatable.nowheel": {
-        height: "100%"
-      },
-      ".datatable.nowheel > .datatable": {
-        flex: 1,
-        minHeight: 0
-      }
-    }
-  });
 
 /**
  * The edit surface of a `text` workspace tab. CSV/TSV assets open in the
@@ -101,8 +63,6 @@ const TextDocumentEditor = ({
   documentBar
 }: TextDocumentEditorProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const editorStyles = useMemo(() => styles(theme), [theme]);
   const queryClient = useQueryClient();
   const update = useAssetStore((state) => state.update);
   const addNotification = useNotificationStore(
@@ -399,7 +359,7 @@ const TextDocumentEditor = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <ErrorBanner
             report={{
@@ -418,7 +378,7 @@ const TextDocumentEditor = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <LoadingSpinner />
         </FlexColumn>
@@ -483,14 +443,14 @@ const TextDocumentEditor = ({
   };
 
   return (
-    <div css={editorStyles}>
+    <div className="nt-web-text-document-editor-a1edd2-styles">
       {documentBar ? (
         documentBar(barSlots)
       ) : (
         <DocumentBar title={asset.name ?? ""} {...barSlots} />
       )}
       {!isCsv && (
-        <Toolbar className="editor-toolbar-row" sx={{ px: 0, gap: 0 }}>
+        <Toolbar className="editor-toolbar-row nt-web-text-document-editor-a1edd2-sx-1">
           <EditorToolbar
             onToggleWordWrap={() => setWordWrap((w) => !w)}
             onHeading={isMarkdown ? handleHeading : undefined}

@@ -1,21 +1,17 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { EditorButton, Text, Box, BORDER_RADIUS, SPACING, getSpacingPx, Z_INDEX } from "../ui_primitives";
-import SettingsInputComponentIcon from "@mui/icons-material/SettingsInputComponent";
+import { EditorButton, Text, Box } from "../ui_primitives";
+import { SettingsInputComponentIcon } from "@nodetool-ai/ui/icons";
 import {
   WaveRecorderProps,
   useWaveRecorder
 } from "../../hooks/browser/useWaveRecorder";
 import Select from "../inputs/Select";
+import "./WaveRecorder.css";
 
 const WaveRecorder = (props: WaveRecorderProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const {
     error,
     micRef,
@@ -59,75 +55,8 @@ const WaveRecorder = (props: WaveRecorderProps) => {
               : error
     : null;
 
-  const styles = (theme: Theme) =>
-    css({
-      background: theme.vars.palette.background.paper,
-      minHeight: "50px",
-      marginTop: getSpacingPx(SPACING.md),
-      "& button": {
-        fontSize: "var(--fontSizeSmall)",
-        border: "0",
-        padding: getSpacingPx(SPACING.micro),
-        margin: getSpacingPx(SPACING.md),
-        color: "var(--palette-primary-main)"
-      },
-      "& button.device-button": {
-        float: "right",
-        marginTop: getSpacingPx(SPACING.xs)
-      },
-      "& button.play-pause-button": {
-        minWidth: "4em"
-      },
-      ".audio-device-list": {
-        position: "relative",
-        maxWidth: "200px",
-        fontSize: "var(--fontSizeSmaller)",
-        color: theme.vars.palette.grey[200]
-      },
-      ".device-select": {
-        marginTop: getSpacingPx(SPACING.md),
-        "& .select-container": {
-          width: "100%"
-        },
-        "& .custom-select": {
-          backgroundColor: theme.vars.palette.action.selected,
-          color: theme.vars.palette.grey[100],
-          borderRadius: BORDER_RADIUS.sm,
-          border: `1px solid ${theme.vars.palette.grey[600]}`
-        },
-        "& .select-header": {
-          padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`
-        },
-        "&.disabled": {
-          opacity: 0.5,
-          pointerEvents: "none"
-        }
-      },
-      "& .toggle-on": {
-        width: "10px",
-        height: "10px",
-        opacity: "1"
-      },
-      "& .toggle-off": {
-        width: "10px",
-        height: "10px",
-        opacity: "0.6"
-      },
-      "& button.recording": {
-        backgroundColor: theme.vars.palette.error.main,
-        marginLeft: getSpacingPx(SPACING.md),
-        color: theme.vars.palette.grey[900],
-        minWidth: "33px"
-      },
-      "& .error": {
-        color: theme.vars.palette.error.main,
-        fontSize: "var(--fontSizeSmaller)",
-        lineHeight: "1.1em"
-      }
-    });
-
   return (
-    <Box className="waverecorder" css={styles(theme)}>
+    <Box className="waverecorder nt-web-wave-recorder-9ae450-styles">
       <EditorButton
         onClick={handleRecord}
         className={`record-button nodrag ${isRecording ? " recording" : ""}`}
@@ -154,15 +83,12 @@ const WaveRecorder = (props: WaveRecorderProps) => {
       {translatedError && <div className="error" role="alert">{translatedError}</div>}
 
       {isDeviceListVisible && (
-        <div className="audio-device-list" style={{ margin: theme.spacing(1.5) }}>
+        <div className="audio-device-list">
           {audioInputDevices.length > 0 ? (
             <>
               <Text
                 size="smaller"
-                sx={{
-                  margin: `0 0 ${getSpacingPx(SPACING.md)} 0`,
-                  color: "var(--palette-grey-100)"
-                }}
+                className="nt-web-wave-recorder-9ae450-sx-1"
               >
                 {t("batch2_15.audio.inputDevice")}
               </Text>
@@ -184,16 +110,7 @@ const WaveRecorder = (props: WaveRecorderProps) => {
           ) : (
             <Text
               size="small"
-              sx={{
-                position: "absolute",
-                backgroundColor: "var(--palette-warning-main)",
-                color: "var(--palette-grey-900)",
-                padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-                borderRadius: BORDER_RADIUS.xs,
-                zIndex: Z_INDEX.overlay,
-                top: "0.5em",
-                left: "0.5em"
-              }}
+              className="nt-web-wave-recorder-9ae450-sx-2"
             >
               {t("batch2_15.audio.errors.noAudioInputDevices")}
             </Text>

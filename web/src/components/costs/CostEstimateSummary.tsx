@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CostEstimateSummary
  *
@@ -10,122 +9,20 @@
  * only the section header around it.
  */
 
-import { css } from "@emotion/react";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
+import { HelpOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { WorkflowCostEstimateDetail } from "@nodetool-ai/node-sdk/cost-estimate";
-import { Box, Caption, ExternalLink, Tooltip, EYEBROW } from "../ui_primitives";
+import { Box, Caption, ExternalLink, Tooltip } from "../ui_primitives";
 import { genspendPricingCatalog } from "@nodetool-ai/model-pricing/genspend-catalog";
 import { useCostEstimateSummary } from "./useCostEstimateSummary";
+import "./CostEstimateSummary.css";
 
 /** Date the shipped GenSpend prices last moved, e.g. "2026-07-29". */
 const genspendUpdatedOn = genspendPricingCatalog.updatedAt.slice(0, 10);
 /** The upstream snapshot those prices were read from, when the catalog says. */
 const genspendSnapshotOn =
   genspendPricingCatalog.catalogGeneratedAt?.slice(0, 10) ?? null;
-
-const styles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(3),
-
-    ".cost-table": {
-      display: "flex",
-      flexDirection: "column"
-    },
-    ".cost-item": {
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      "&:last-child": { borderBottom: "none" }
-    },
-    ".cost-row": {
-      display: "grid",
-      gridTemplateColumns: "1.6fr 1.6fr auto auto",
-      gap: theme.spacing(1),
-      alignItems: "center",
-      padding: `${theme.spacing(1)} 0`
-    },
-    ".cost-row.is-head": {
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".cost-col-head": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary
-    },
-    ".cost-cell-node": {
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      color: theme.vars.palette.text.primary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      minWidth: 0
-    },
-    ".cost-cell-model": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      letterSpacing: "0.02em",
-      color: theme.vars.palette.text.secondary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      minWidth: 0
-    },
-    ".cost-cell-num": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      textAlign: "right",
-      fontVariantNumeric: "tabular-nums",
-      color: theme.vars.palette.text.primary
-    },
-    ".cost-unknown": {
-      justifySelf: "start",
-      display: "inline-flex",
-      alignItems: "center",
-      color: theme.vars.palette.warning.main,
-      fontSize: theme.fontSizeNormal,
-      cursor: "help"
-    },
-
-    ".cost-total": {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "baseline",
-      gap: theme.spacing(2),
-      paddingTop: theme.spacing(1),
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".cost-total-key": {
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      fontWeight: 600,
-      color: theme.vars.palette.text.primary
-    },
-    ".cost-total-value": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeNormal,
-      fontWeight: 600,
-      color: theme.vars.palette.text.primary,
-      fontVariantNumeric: "tabular-nums"
-    },
-    ".cost-assumption": {
-      display: "block",
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.disabled,
-      paddingBottom: theme.spacing(1)
-    },
-    ".cost-note": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.warning.main
-    },
-    ".cost-credit": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.disabled
-    }
-  });
 
 export interface CostEstimateSummaryProps {
   estimate: WorkflowCostEstimateDetail | null;
@@ -144,7 +41,6 @@ const CostEstimateSummaryInternal: React.FC<CostEstimateSummaryProps> = ({
   showPriceCredit = true
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const summary = useCostEstimateSummary(estimate);
 
   if (!summary) {
@@ -164,7 +60,7 @@ const CostEstimateSummaryInternal: React.FC<CostEstimateSummaryProps> = ({
   }
 
   return (
-    <Box css={styles(theme)} className="cost-estimate-summary">
+    <Box className="cost-estimate-summary nt-web-cost-estimate-summary-334cd0-styles">
       <div className="cost-table">
         <div className="cost-row is-head">
           <span className="cost-col-head">
@@ -173,10 +69,10 @@ const CostEstimateSummaryInternal: React.FC<CostEstimateSummaryProps> = ({
           <span className="cost-col-head">
             {t("i18n-next71.costEstimateSummary.providerModel")}
           </span>
-          <span className="cost-col-head" style={{ textAlign: "right" }}>
+          <span className="cost-col-head is-right">
             {t("i18n-next71.costEstimateSummary.units")}
           </span>
-          <span className="cost-col-head" style={{ textAlign: "right" }}>
+          <span className="cost-col-head is-right">
             {t("i18n-next71.costEstimateSummary.cost")}
           </span>
         </div>

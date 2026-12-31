@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { asMock } from "../../../test-utils/doubles";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import QueueOverlay from "../QueueOverlay";
 import { Job } from "../../../stores/ApiTypes";
 import { useRunningJobs } from "../../../hooks/useRunningJobs";
@@ -48,9 +47,9 @@ const setJobs = (jobs: Job[]) =>
 
 const renderExpanded = () => {
   const result = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueueOverlay />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.click(screen.getByRole("button", { name: /expand queue/i }));
   return result;

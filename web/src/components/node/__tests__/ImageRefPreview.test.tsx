@@ -8,12 +8,11 @@
  * `thumb_url`, falls back to `get_url` while the server is still writing the
  * thumbnail, and the viewer and copy action keep `get_url`.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { useQuery } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import ImageRefPreview from "../ImageRefPreview";
 import { THUMBNAIL_RETRY_BASE_MS } from "../../../hooks/useImageThumbnail";
 
@@ -76,7 +75,7 @@ const flush = async (): Promise<void> => {
 const ALT = "Generated image output";
 
 const renderPreview = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("ImageRefPreview", () => {
   const OriginalImage = global.Image;

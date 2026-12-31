@@ -17,6 +17,7 @@ import {
   Text,
   Tooltip
 } from "../ui_primitives";
+import "./AccountSpendNoticeBanner.css";
 
 export interface AccountSpendNoticeBannerProps {
   notice: AccountSpendNotice;
@@ -112,7 +113,6 @@ const AccountSpendNoticeBannerInternal: React.FC<
           color="muted"
           className="account-spend-notice-compact"
           aria-label={`${accountSummary}. ${estimateText}`}
-          sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
         >
           {compactLabel}
         </Caption>
@@ -131,14 +131,14 @@ const AccountSpendNoticeBannerInternal: React.FC<
         {accountSummary}
       </Text>
       <FlexRow align="center" gap={SPACING.md} wrap>
-        <Caption color="secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
+        <Caption color="secondary" className="account-spend-notice-stat">
           {requestSummary}
         </Caption>
-        <Caption color="secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
+        <Caption color="secondary" className="account-spend-notice-stat">
           {estimateText}
         </Caption>
         {balanceText && (
-          <Caption color="secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
+          <Caption color="secondary" className="account-spend-notice-stat">
             {balanceText}
           </Caption>
         )}

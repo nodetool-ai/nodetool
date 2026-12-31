@@ -1,383 +1,275 @@
-# Editor Packages and Host Injection
+# Editor packages and host injection
 
-Status: proposal, revised after the live document state work
-([Unified headless document state](plans/unified-headless-document-state.md),
-[Document synchronization](document-sync.md)). This plan moves the web editors
-out of `web/src` into workspace packages that take every environment
-dependency from their host. The same editor then runs in the web app, in
-Electron, in a marketing embed, in a test or harness, and as a standalone
-editor app.
+Use a React editor in a web page by mounting its package with a host and a
+document or asset ID. The [JS Script example](../examples/jsscript-editor/README.md)
+uses an in-memory host. The [web app](../web/src/editor_host/webEditorHost.ts)
+uses a server host. [Creative Canvas for Pi Roam](../plugins/pi-roam-canvas/README.md)
+shares the canvas editing algorithms with the web app and uses Pi's own
+controls, permissions and storage.
+
+The [implementation plan](plans/editor-packages-implementation.md) gives
+the dependencies, migration order and acceptance tests. See also
+[unified document state](plans/unified-headless-document-state.md) and
+[document synchronization](document-sync.md).
 
 ## Problem
 
-Document state no longer lives in the editors. Each document kind has one
-Qt-free C++20 core in `native/document-cores/`, built into the daemon, into a
-Node addon for the server and into WebAssembly for the browser
-([`@nodetool-ai/document-cores-wasm`](../packages/document-cores-wasm/README.md)).
-The daemon or the server's `WorkspaceDocumentBackend` owns the live document,
-its revisions and one undo history shared by every client. A browser editor
-holds a WASM handle, applies its own edits at once and confirms them through
-the `documents.live.*` procedures, which the
-[`DocumentBackend`](../packages/document-services/src/backend/types.ts)
-interface describes. `OptimisticDocumentSession` in
-`@nodetool-ai/document-services/optimistic` runs the pending queue, rebase and
-conflict handling for every kind.
+The web editors used to reach directly into app stores, tRPC, the router,
+a shared change dispatcher and other editors. The old timeline embed needed
+app providers and a build step that discarded unrelated chunks. A second
+view of the same document could replace the first view's subscription.
 
-That moved the document out of the editor, but not the editor out of the app.
-The editor UI still lives in `web/src/components/<editor>`,
-`web/src/stores/<editor>` and `web/src/hooks/<editor>`, and it reaches into the
-app directly:
-
-- App-wide Zustand singletons: `NotificationStore`, `AssetStore`,
-  `SettingsStore`, `WorkspaceTabsStore`, `PanelStore`, `KeyPressedStore`,
-  `lastModelStore`, `MediaGenerationStore`, `dock/DockLayoutStore`.
-- Server calls from inside editor hooks: `trpc/client`, `lib/rest-fetch`,
-  `lib/websocket/GlobalWebSocketManager`, `serverState/*` query hooks.
-- Panels owned by other features: `components/chat`, `components/costs`,
-  `components/properties` model selects, and other editors' stores (the
-  timeline imports `stores/storyboard` and `stores/script`).
-- App shell context: the router, `TRPCProvider`, `TranslationProvider` and the
-  theme are assumed to be mounted above the editor.
-- Live document glue in `web/src/stores`: one live-session module per kind
-  (`workflowLiveSession.ts`, `script/scriptLiveSession.ts`,
-  `storyboard/storyboardLiveSession.ts`, `timeline/timelineLiveSession.ts`,
-  `extraDocumentLiveSession.ts`). Each one maps the editor's store to the core
-  document, wraps the WASM handle, applies deltas, translates resource-change
-  events and keeps a module-level registry that `resourceChangeHandler.ts`
-  dispatches remote changes into. The sessions already accept a
-  `backend?: DocumentBackend` option, but the default is built from the app's
-  tRPC client and the remote change feed comes from the app's
-  `GlobalWebSocketManager`.
-
-The timeline embed shows the cost. [`timelineEmbedEntry.tsx`](../web/src/demo/timeline/embed/timelineEmbedEntry.tsx)
-mounts the real `PreviewArea` and `TracksRegion` with no backend, but it still
-mounts `TRPCProvider`, `TranslationProvider` and a `MemoryRouter`. Its
-[build config](../web/vite.timeline-embed.config.ts) needs a chunk-pruning
-plugin because the timeline modules statically reach most of the app.
-
-The proposed `check:editor-boundaries` script (see
-[Enforcement](#enforcement)) reports the remaining coupling per editor
-directory with `--report`.
+The package boundary separates the state of a view from the state of its
+document. Each mounted view owns its selection, tools, pending edits and
+subscriptions. The backend owns confirmed revisions and document history.
+The host owns the signed-in user, assets, navigation and connections. Two
+views can share a host and a document ID without sharing selection.
 
 ## Prior art in this repository
 
-- Native modules already take their server calls from the host.
-  [`NodeTool.Files`](../native/files/README.md) has no network client: the
-  host passes a `Backend` of functions and a `previewDelegate` component.
-  [`check_dependencies.py`](../native/ui_primitives/tools/check_dependencies.py)
-  rejects any import of host apps from a shared module.
-- [`presets`](../packages/presets/README.md) uses host-injected catalogue
-  loading so agents and browser previews share one implementation.
-- Timeline and sketch stores are already per editor instance
-  (`createTimelineInstance`, `TimelineProvider`,
-  [`instanceStoreHook.ts`](../web/src/stores/instanceStoreHook.ts)).
-- `DocumentBackend` is already the injected contract for live documents. The
-  server picks the daemon or the workspace backend behind it, and the browser
-  live sessions take one as an option. `OptimisticDocumentSession` is already
-  shared by every kind.
-- Native Qt editors already run against `nodetool::documents::Documents`, with
-  the daemon or a server session behind it, and the native modules take their
-  backends from the host.
-- [`documentSync.ts`](../web/src/stores/documentSync.ts) separates save timing
-  from persistence for drafts that are not attached to a live session.
-- `scripts/minimal-dependency-guard.mjs` and
-  `scripts/minimal-packed-consumer.mjs` already enforce dependency closures for
-  the backend.
-
-This design applies the same pattern to the React editors.
+- [NodeTool.Files](../native/files/README.md) accepts a backend and a preview
+  delegate. [Native import checks](../native/ui_primitives/tools/check_dependencies.py)
+  keep host code out of shared modules.
+- [Presets](../packages/presets/README.md) accepts a catalogue loader.
+- The [document cores](../packages/document-cores-wasm/README.md) provide
+  the same operations in the daemon, server and browser. The
+  [document client](../packages/document-client/README.md) manages optimistic
+  updates, rebasing and conflicts.
+- The [packed-consumer check](../scripts/minimal-packed-consumer.mjs)
+  installs local tarballs outside workspace resolution.
 
 ## Target layers
 
-Frontend code sits in six layers. A layer imports only from layers below it.
+Use declared package imports. Host adapters and editors meet through
+interfaces. A host does not need to import the editor to implement them.
 
-| Layer | Packages | May import | Must not import |
-|---|---|---|---|
-| F0 Document cores and client | `protocol`, `document-cores-wasm`, `document-client` (new), `timeline`, `storyboard`, `image-editor`, `model3d`, `app-runtime`, `gpu` | Each other by declared dependency, Zod | React, DOM globals at module load, server packages, any F1 to F5 |
-| F1 UI kit | `@nodetool-ai/ui` | F0 `protocol`, React, MUI, Emotion (peers) | Zustand app stores, tRPC, router, fetch |
-| F2 Editor kit | `@nodetool-ai/editor-kit` | F0, F1 | tRPC, `@nodetool-ai/sdk`, any editor package |
-| F3 Editors | `@nodetool-ai/<name>-editor` | Its own F0 core, other F0 cores it renders, F1, F2 | Other F3 editors, F4, F5 |
-| F4 Host adapters | `@nodetool-ai/editor-host-server`, `@nodetool-ai/editor-host-memory` | F0, F2, `@nodetool-ai/sdk` | F3 internals, F5, Node-only packages such as `daemon-client` |
-| F5 Apps | `web`, `electron`, marketing embeds, standalone editor apps | Everything below | Nothing imports an app |
+Declare the layer in `package.json`, for example `"nodetool": { "layer": "F3" }`.
+The [node pack loader](../packages/node-sdk/src/pack-loader.ts) ignores a layer
+tag on its own. A package that also registers nodes can declare `register`
+alongside `layer`.
+
+| Layer | Responsibility | Permitted NodeTool imports |
+| --- | --- | --- |
+| F0 | Protocol, document client, WASM and domain libraries such as `timeline-core`, `canvas-core`, `timeline`, `storyboard`, `image-editor` and `model3d` | Other browser-safe F0 packages |
+| FS | Headless React stage packages such as `canvas-stage` (React-only peer, no UI kit or network calls) | Browser-safe F0 packages |
+| F1 | [UI primitives, theme and tokens](../packages/ui/README.md) | Protocol |
+| F2 | [Editor kit](../packages/editor-kit/README.md) | F0 and F1 |
+| F3 | [Editor packages](#f3-editors) | F0, F1, F2 and FS |
+| F4 | [Memory](../packages/editor-host-memory/README.md) and [server](../packages/editor-host-server/README.md) hosts | Shared lower layers, with runtime dependencies limited to F0 |
+| F5 | Web, Electron, standalone pages and marketing embeds | Public entry points in the layers above |
 
 ### F0 Document client
 
-The browser side of the live document contract becomes its own small package,
-`@nodetool-ai/document-client`: the `DocumentBackend` interface and its request
-and result types, the backend error classes and `OptimisticDocumentSession`.
-Today they sit in `@nodetool-ai/document-services`, which depends on
-`@nodetool-ai/models` and `@nodetool-ai/runtime`. `backend/types.ts` imports
-types from `save.ts`, and `reads/scope.ts` imports `@nodetool-ai/models/reads`.
-The web app compiles because it imports these as types and resolves source
-files. A packed editor package would install the server stack.
-`document-services` re-exports the moved names so server code does not change.
+[`DocumentBackend`](../packages/document-client/src/backend.ts) describes
+live reads, edits and history. [`OptimisticDocumentSession`](../packages/document-client/src/session.ts)
+runs the queue. The [host interfaces](../packages/document-client/src/ports.ts)
+and change feed live beside them so host adapters can run without React.
+The [server extension](../packages/document-services/src/backend/types.ts)
+retains legacy saves and persistence types. Existing server imports use the
+same error constructors.
+
+Use the [WASM package](../packages/document-cores-wasm/package.json) entry
+for the document kind. A kind-specific import keeps unrelated binary URLs
+out of the production build. The general memory host supports multiple
+kinds and loads each binary on demand.
 
 ### F1 UI kit
 
-`@nodetool-ai/ui` holds what `web/src/components/ui_primitives`,
-`editor_ui` and `themes` hold today, plus the design tokens from
-`web/src/config` that primitives read. It has no knowledge of assets or the
-server. `ResponsiveImage`, `VideoPlayer` and `AudioPlayback` take a
-`ResolvedMediaUrl`. Resolving a `locator` into that URL moves to the host
-(the `media` port in [Ports](#ports)). The media resolution boundary in
-[STRATEGY.md](../web/src/components/ui_primitives/STRATEGY.md) stays the same
-rule, with the resolver behind a port.
+Import controls from `@nodetool-ai/ui`. Use `@nodetool-ai/ui/editor` for
+editor controls. Load `@nodetool-ai/ui/fonts` explicitly when the host
+wants the bundled typefaces. A media control accepts a `ResolvedMediaUrl`.
+Resolve locators through the host before rendering. The [web adapters](../web/src/components/ui_primitives/STRATEGY.md)
+keep the locator API for application callers.
 
 ### F2 Editor kit
 
-`@nodetool-ai/editor-kit` holds what every editor shares and no app owns:
-
-- The port interfaces and `EditorHostProvider`, `useHost()` and
-  `usePort(name)` (see [Host contract](#host-contract)).
-- The live session base: one generic class over `OptimisticDocumentSession`
-  that takes a kind adapter (store slice to core document, delta to store
-  patch, core module loader) and the host's `documents` port. Each editor
-  package supplies only its adapter. Undo and redo go to the shared history
-  through the port. `createInstanceHook` stays.
-- The detached-draft path (`createDocumentSyncController`, `documentMerge`,
-  `documentHistory`, `temporal`) for drafts that are not attached to a live
-  session, until the live work retires it.
-- Editor chrome that is not a primitive: `DocumentBar` parts, dock layout
-  state per editor instance, keyboard scope handling.
-- A contract test suite for ports (see [Enforcement](#enforcement)).
+The kit re-exports the host interfaces and provides React context, the
+[shared live session](../packages/editor-kit/src/liveSession.ts), the
+[extras adapter](../packages/editor-kit/src/extras.ts) and the
+[detached draft controller](../packages/editor-kit/src/documentSync.ts).
+It also provides per-instance store hooks, document controls, dock layout,
+keyboard handling, locale loading and media URL cleanup.
 
 ### F3 Editors
 
-One package per editor, named after the document it edits:
-`timeline-editor`, `sketch-editor`, `storyboard-editor`, `model3d-editor`,
-`audio-editor`, `document-editor`, `script-editor`, `jsscript-editor`. The
-workflow node editor comes last and may stay in `web` (see [Q3](#open-questions)).
+| Package | Owns | The host supplies |
+| --- | --- | --- |
+| [JS Script](../packages/jsscript-editor/README.md) | Monaco, ports, tests and live sync | Run, test and assistant surfaces |
+| [Script](../packages/script-editor/README.md) | Script editing and document history | Linked documents and app actions |
+| [Storyboard](../packages/storyboard-editor/README.md) | Boards, shots and preview planning | Generation jobs, linked scripts and timeline actions |
+| [Document](../packages/document-editor/README.md) | Markdown, rich text and synchronization | App-specific embeds and snapshots |
+| [3D Model](../packages/model3d-editor/README.md) | Scene editing and rendering | App render jobs, tools and asset access |
+| [Audio](../packages/audio-editor/README.md) | Sample editing, effects and WAV output | Asset replacement or clip creation |
+| [Sketch](../packages/sketch-editor/README.md) | Layers, painting, transforms and rendering | Persistence, media and app panels |
+| [Timeline](../packages/timeline-editor/README.md) | Tracks, playback, preview, export and live sync | Project services, jobs, linked documents and optional device support |
 
-Each package exports one root component and its host type:
-
-```tsx
-export interface Model3dEditorHost extends CoreHost {
-  readonly generation?: GenerationPort;
-  readonly models?: ModelsPort;
-}
-
-export function Model3dEditor(props: {
-  readonly host: Model3dEditorHost;
-  readonly documentId: string;
-  readonly slots?: Model3dEditorSlots;
-}): React.JSX.Element;
-```
-
-The package owns its stores, hooks, components, live-session adapter, locale
-namespace and lazy heavy dependencies (Three.js, Monaco, WebGPU compositor).
-It loads its WASM core from `@nodetool-ai/document-cores-wasm`, which already
-ships the `.wasm` files as package files. Nothing in it reads module-level app
-state.
+No F3 package imports another editor. Script and Storyboard use
+[`timeline-core`](../packages/timeline-core/README.md) for shared records
+and computations. Only the full timeline needs its renderer and codecs.
 
 ### F4 Host adapters
 
-- `editor-host-server` implements every port over the typed tRPC client in
-  [`@nodetool-ai/sdk`](../packages/sdk/), the chat WebSocket and the asset
-  REST routes. Its `documents` port is today's `createTrpcDocumentBackend`
-  plus a delta subscription over the resource change feed. The server decides
-  whether the daemon or the workspace backend answers, so the editor never
-  knows. The web app and Electron use it.
-- `editor-host-memory` implements every port in memory, seeded from files or
-  fixtures. Its `documents` port runs the same WASM cores in the page, with an
-  in-memory revision log and undo history. `WorkspaceDocumentBackend` and
-  `InMemoryDocumentPersistence` cannot run in a browser because they import
-  the server's save and access rules, so this is a separate, smaller backend
-  that must pass the same contract suite. Tests, screenshot harnesses, the
-  marketing embeds and offline standalone editors use it.
-
-The web app composes the server host with its own extras, such as opening a
-workspace tab from `navigation.openDocument`.
+- [The server host](../packages/editor-host-server/README.md) accepts a
+  typed live client or constructs a narrow tRPC transport. Its public types
+  do not reference the server router. The web adapter supplies its existing
+  change feed. A standalone host can inject a subscription or use polling
+  for persisted changes.
+- [The memory host](../packages/editor-host-memory/README.md) keeps seeded
+  documents and media for one host lifetime. It runs the document cores
+  locally and provides revisions, undo and redo. Closing the host releases
+  its records, subscriptions and object URLs. Reloading a page starts fresh.
+  The [read-only entry](../packages/editor-host-memory/src/readOnly.ts)
+  accepts the same seeds and omits the mutation engines and their binaries.
 
 ### F5 Apps
 
-A standalone editor is a small app:
+The [web adapter](../web/src/editor_host/webEditorHost.ts) connects the
+workspace's project, queries, notification store and media to a host. The
+[change feed](../web/src/editor_host/documentFeed.ts) routes remote events
+to every subscriber for the same kind and ID. A reconnect requests catch-up.
+The [timeline viewer](../web/src/demo/timeline/embed/timelineEmbedEntry.tsx)
+uses a read-only memory host and the [snapshot viewer](../packages/timeline-editor/src/TimelineViewer.tsx).
+Its [standalone build](../web/vite.timeline-embed.config.ts) loads English
+labels and fixture media without the editing engine.
 
-```tsx
-const host = createServerHost({ baseUrl, getToken });
-// or: const host = createMemoryHost({ documents: await loadFromDisk() });
+### Native Pi Roam Canvas
 
-root.render(
-  <ThemeRoot theme={ThemeNodetool}>
-    <I18nextProvider i18n={i18n}>
-      <TimelineEditor host={host} documentId={id} />
-    </I18nextProvider>
-  </ThemeRoot>
-);
-```
+[Creative Canvas](../plugins/pi-roam-canvas/README.md) is the first Pi
+integration. It uses [`canvas-core`](../packages/canvas-core/README.md)
+for geometry, placement, gestures and edits. The plugin has no dependency
+on the React editor kit, the NodeTool app, an iframe or the NodeTool backend.
+
+The [page adapter](../plugins/pi-roam-canvas/view/BoardPage.tsx) maps Pi
+grants and live rows onto the [view interface](../plugins/pi-roam-canvas/board/ports.ts).
+The [server](../plugins/pi-roam-canvas/server.ts) owns versions, transactions,
+images and per-author history. The [worker](../plugins/pi-roam-canvas/worker.ts)
+uses that same contract. Pi's board model has its own IDs, image storage
+and undo semantics. Sharing geometry does not provide a lossless conversion
+of existing NodeTool canvas files.
 
 ## Host contract
 
-The host is one typed object of ports, passed as a prop to the editor root,
-which puts it in React context. Ports are plain TypeScript interfaces in
-`editor-kit`. Their arguments and results use `@nodetool-ai/protocol` types,
-never tRPC router types.
+Pass a stable host to each editor root. If the caller provides an instance,
+keep it with the view that created it. [`EditorHostProvider`](../packages/editor-kit/src/host.ts)
+makes the host available to children. See the [complete TypeScript contract](../packages/document-client/src/ports.ts).
 
 ### Ports
 
-| Port | Required | Methods (sketch) | Replaces |
-|---|---|---|---|
-| `documents` | Yes | The `DocumentBackend` methods (`getSnapshot`, `getDeltasSince`, `applyOp`, `applyBatch`, `commitPatch`, `undo`, `redo`, `checkpoint`, `emitUiHint`) plus `subscribe(kind, id, onChange)` for remote deltas | `createTrpcDocumentBackend` defaults, `resourceChangeHandler` dispatch into live-session registries, tRPC calls in `useLoad*IntoStore` |
-| `media` | Yes | `resolve(locator)` to `ResolvedMediaUrl`, `upload(file, meta)`, `get(id)`, `search(query)` | `AssetStore`, `utils/resolveMediaUri`, `serverState/useAssetUpload` |
-| `notify` | Yes | `notify({ severity, message, action? })`, `reportError(error, context)` | `NotificationStore`, `useAlertNotifier`, `notifyMutationError` |
-| `navigation` | No | `openDocument(ref)`, `openAsset(ref)`, `openSettings(section)` | `WorkspaceTabsStore`, router calls |
-| `generation` | No | `estimate(request)`, `start(request)` returning a job handle with progress events, `cancel(jobId)` | `MediaGenerationStore`, generation hooks, `GlobalWebSocketManager` use in editors |
-| `models` | No | `list(kind)`, `defaultFor(kind)`, `remember(kind, model)` | `useModelsByProvider`, `lastModelStore` |
-| `preferences` | No | `get()` and `subscribe()` for the editor's typed settings subset | `SettingsStore` reads |
+| Port | Required | Responsibility |
+| --- | --- | --- |
+| `documents` | Yes | Live backend and a per-kind, per-ID subscription. A null event requests catch-up. |
+| `media` | Yes | Resolve and release URLs, read bytes, get, search, upload and replace assets. |
+| `notify` | Yes | Notifications and contextual error reporting. |
+| `navigation` | No | Open documents, assets and settings. |
+| `generation` | No | Estimate costs, submit jobs, observe progress and cancel jobs. |
+| `models` | No | List models, read defaults and remember choices. |
+| `preferences` | No | Read the editor settings subset and subscribe to changes. |
+| `jsScripts`, `scripts`, `storyboards` | For detached drafts of that kind | Fetch, create and update records with revision checks. |
 
-A missing optional port hides the features that need it. A memory host with no
-`generation` port shows an editor without Generate buttons. Editors check
-capability with `usePort("generation")`, which returns `undefined` when the
-host has none.
+Use `usePort("generation")` or the corresponding typed port for optional
+features. Hide controls whose capability is absent. A host can also supply
+editor-specific services through the editor's typed props.
 
 ### Slots
 
-Panels that belong to another feature become slots: React components the
-host passes in. Examples are the assistant chat dock, the cost line, the
-linked-storyboard panel in the timeline and model pickers that need the app's
-provider setup. An editor renders nothing where a slot is empty.
+The app passes a component or render function for a feature it owns.
+Examples include a chat panel, a linked storyboard, run controls and a
+custom workspace layout. Omitted slots leave the package's default layout
+or hide the corresponding feature. Slot props identify the active view.
 
 ### Decisions
 
-- **D1 Context plus root prop, no container.** The host is a prop on the
-  editor root and a React context below it. No DI container, decorators,
-  global registry or service locator. Context is already how this codebase
-  scopes per-instance stores, and it keeps the dependency visible at the call
-  site and in the type.
-- **D2 Small capability ports.** A port groups methods by capability, not by
-  backend route. Add a method only when an editor needs it, and name it after
-  the editor's need (`media.resolve`), not the server call
-  (`assets.getSignedUrl`).
-- **D3 Instance state only.** Editor packages create stores and live
-  sessions per editor instance through `create<Name>Instance()`. Module-level
-  stores and registries are not allowed in F2 or F3, which retires the
-  `register*LiveSession` and `get*LiveSession` registries: remote deltas reach
-  a session through `documents.subscribe`, not through a global dispatcher.
-  State that outlives an editor (open tabs, recent models, notifications)
-  belongs to the host and is reached through a port.
-- **D4 Server state through ports.** Editors do not call tRPC or `fetch`.
-  They may cache port results with TanStack Query through the host's
-  `QueryClient`, using query keys that start with the editor's name.
-- **D5 Editors never import each other.** A concept two editors share moves
-  down into F0, such as a shot record that both the storyboard and the
-  timeline read. An interaction between editors
-  goes through `navigation` or a slot.
-- **D6 Shared runtime libraries are peers.** `react`, `react-dom`,
-  `@mui/material`, `@emotion/react`, `@emotion/styled`, `zustand`,
-  `@tanstack/react-query` and `i18next` are `peerDependencies` of F1 to F3,
-  with the version range the root manifest pins. No F1 to F3 package lists
-  them under `dependencies`.
-- **D7 Source in development, `dist` when packed.** Packages export their
-  `src` under the existing `nodetool-dev` condition, which `web/vite.config.ts`
-  and `web/tsconfig.json` already resolve. Development needs no package
-  build. Packed consumers get ESM and `.d.ts` from
-  `scripts/build-typescript-workspace.mjs`. Fonts and other files ship as
-  package files referenced with `new URL(..., import.meta.url)`.
-- **D8 Locale namespace per package.** Each editor package ships its own
-  locale JSON and registers it as an i18next namespace on the host's i18n
-  instance. English ships in the package. Other languages are separate
-  exports so an embed can load English only without a build plugin.
-- **D9 The documents port is `DocumentBackend`.** The port reuses the live
-  document contract instead of inventing a second one. A change to
-  `documents.live.v1` changes one interface, and the daemon, the server and
-  both hosts run the same conformance cases as
-  `packages/document-services/tests/document-backend-conformance.ts`, which
-  moves into `document-client` so the browser hosts can import it.
+- **D1. Pass a host prop and expose it through React context.** The mount
+  site chooses the host. A missing required provider fails at the call site.
+- **D2. Keep ports small.** Add a method for an editor operation only when
+  a consumer needs it. Keep router types in the adapter.
+- **D3. Scope mutable state to a view.** Give each view its own editing
+  instance, stores, pending queue and cleanup. Deliver remote deltas with
+  `documents.subscribe`. Shared services belong to the host.
+- **D4. Use ports for server access.** F3 code calls host methods. Cache
+  keys must distinguish the document and its owning host.
+- **D5. Keep editors independent.** Move reusable domain code into F0.
+  Compose interactions through slots and navigation.
+- **D6. Share framework runtimes as peers.** React, MUI, Emotion, Zustand,
+  i18next and TanStack Query are peers where used. Optional peers must be
+  absent from imports in code paths that work without them.
+- **D7. Resolve source in development and ESM and declarations when packed.**
+  `nodetool-dev` exposes source to workspace builds. A source-only alias
+  supports web migration. External callers use explicit package exports.
+- **D8. Isolate locale resources.** [The locale provider](../packages/editor-kit/src/locale.tsx)
+  follows the host language or an explicit override and loads resources
+  into a private i18next instance. English is available synchronously.
+- **D9. Extend the live backend contract with subscriptions.** Browser
+  and server adapters run [the same conformance cases](../packages/document-client/src/testing.ts).
+  A protocol change updates one shared contract.
 
 ## Enforcement
 
-Rules nobody checks erode. Each rule below has one check, and each check runs
-inside an existing gate.
-
-| Check | What it rejects | Runs in |
-|---|---|---|
-| `check:editor-boundaries` | A package whose `nodetool.layer` field allows fewer layers than one of its declared dependencies or source imports. React or MUI under `dependencies` of F1 to F3. Server or Node-only packages (`document-services`, `models`, `runtime`, `daemon-client`, `native-runtime`) in the closure of F0 to F3. Deep imports past a package's `exports` map. | `npm run lint` |
-| `web` ESLint `no-restricted-imports` per editor directory | Imports of app-wide stores, `trpc`, `lib/rest-fetch`, `serverState` and other editors from an editor directory that is still inside `web/src` | `npm run lint` |
-| Ratchet file `web/editor-boundary-baseline.json` | A new boundary violation. Existing violations are listed per file, and the list may only shrink, as with the anti-slop backlog | `npm run lint` |
-| Port contract suite in `editor-kit`, with the `DocumentBackend` contract suite for `documents` | A host adapter that breaks a port's behavior, such as an apply that does not report a revision conflict or an undo that skips the shared history | `test:affected` for both host packages |
-| Packed-consumer check per extracted editor | An editor package that does not install and render outside the monorepo with the memory host | `scripts/minimal-packed-consumer.mjs`, extended for browser packages |
-| Workspace cycle check | A dependency cycle between workspaces | `npm run build:packages` (Turbo fails on cycles) |
-
-`check:editor-boundaries` reads a `"nodetool": { "layer": "F3" }` field from
-each frontend package manifest and parses source imports with the TypeScript
-API, as `minimal-dependency-guard.mjs` does. Before it is enforced, it must
-fail on a deliberately invalid import and report how many files it inspected.
+| Check | What it verifies |
+| --- | --- |
+| `npm run check:editor-boundaries -- --report` | Declared layers, source imports, public exports, peers and remaining compatibility paths. Lint runs the check without a report. |
+| `npm run lint:editor-architecture` | Monotonic ratchet (`scripts/editor-architecture-baseline.json`) for MUI/Emotion/`sx`/wildcard/cross-host coupling across `F2`, `F3` and `web/src/editor_host/`, plus package CSS lint (`scripts/package-css-baseline.json`). Measure live totals with `npm run audit:editor-decoupling` and see the [headless UI architecture](plans/headless-ui-architecture.md). |
+| [Editor ESLint config](../eslint.design.editors.config.mjs) | Dynamically discovers `F2`/`F3` packages from `nodetool.layer`, bans `@base-ui/*`/`lucide-react`/`@radix-ui/*`/`@floating-ui/*` outside `F1`, and blocks `@mui/*`/`@emotion/*` in unbaselined `F2`/`F3` files. |
+| [Web restrictions](../web/editor-boundaries.eslint.mjs) and [baseline](../web/editor-boundary-baseline.json) | Existing app dependencies may shrink. A new violation fails the check. |
+| [Port tests](../packages/editor-kit/src/testing.ts) and [transport tests](../packages/websocket/tests/document-backend-conformance.test.ts) | Host isolation, cleanup and equivalent edits, conflicts and history. |
+| `npm run test:editor:packed` | Clean installs, emitted declarations, Vite builds and offline Chromium interactions. Pass an editor package name to check one consumer. |
+| [Canvas audit](../scripts/__tests__/pi-roam-canvas.test.mjs) and [setup tests](../scripts/__tests__/setup-pi-roam-canvas.test.mjs) | Facet imports, dependency isolation and offline staging. Run the SDK and real-browser checks in the [plugin guide](../plugins/pi-roam-canvas/README.md#develop-the-plugin). |
+| `npm run build:packages` | Dependency order and workspace cycles. |
 
 ### Rules that prevent package sprawl
 
-- Add a package only at a layer boundary. One UI kit, one editor kit, one
-  package per editor and two host adapters cover the plan. Do not create a
-  package per component.
-- Split a package only when a second consumer needs part of it and not the
-  rest.
-- All frontend packages release in lockstep with the existing workspace
-  version. No package pins another workspace package to an older version.
-- A package's public API is its `exports` map. Anything not exported is
-  private and may change without notice.
+- Create packages at ownership boundaries. Split out a library when a
+  second consumer needs only that part.
+- Use the repository's workspace versions and its public package exports.
+  Keep private modules behind the package boundary.
+- Keep host-specific behavior in adapters. The Pi plugin uses a separate
+  SDK installation and bundles a local tarball of the shared core.
 
 ## Migration
 
-Each phase ships on its own and leaves `main` working. The first phases change
-no package layout.
+The [dependency plan](plans/editor-packages-implementation.md#delivery-order)
+starts with the document client, import checks and sessions. JS Script
+exercises the first standalone and server-backed paths. The other editors
+follow after their app services and panels have owners. Timeline replaces
+embed pruning with a read-only host. The workflow decision is recorded
+[below](#standalone-and-release-decisions).
 
-0. **Split the document client.** Move `DocumentBackend`, its types and
-   errors, and `OptimisticDocumentSession` into `packages/document-client`,
-   with `document-services` re-exporting them. This needs no editor change.
-1. **Ports in place.** Add the port interfaces and `EditorHostProvider` under
-   `web/src/editor_kit/`, and a web host that wraps today's stores and tRPC
-   calls. Its `documents` port is `createTrpcDocumentBackend` plus a
-   subscription that `resourceChangeHandler.ts` feeds. Mount it once in the
-   workspace shell. Add the ESLint rule and the ratchet baseline.
-2. **Live session base.** Extract the shared parts of the five live-session
-   modules into one base class over the `documents` port, and make each kind
-   an adapter. Remove the module-level registries (D3).
-3. **Pilot in place.** Move the JS script editor (`components/jsScript`,
-   `stores/jsScript`, `hooks/jsScript`) to zero baseline entries. It already
-   runs on a live session and has the fewest app imports of the editors that
-   do. The 3D model editor was the first choice, but its web editor does not
-   attach a live session yet, so piloting it would test the detached path.
-4. **Extract the kits.** Move `ui_primitives`, `editor_ui`, `themes` and the
-   tokens into `packages/ui`, and `editor_kit` plus the live session base into
-   `packages/editor-kit`. `web` re-exports from the old paths for one release
-   so imports migrate file by file.
-5. **Extract the pilot.** Move the pilot into `packages/jsscript-editor`. Add
-   `editor-host-memory` with its in-page `documents` backend, a standalone page
-   built from it and its packed-consumer check.
-6. **Remaining small and medium editors.** Script and storyboard, which
-   already run live sessions, then document, 3D model, audio and sketch as
-   their web editors attach live sessions. Each starts in place at its
-   baseline and moves once it reaches zero.
-7. **Timeline.** Replace its imports of storyboard and script stores with
-   `navigation`, slots and shared F0 types. Replace the embed's prune plugin
-   with the memory host.
-8. **Workflow node editor.** Decide after phase 7 (see [Q3](#open-questions)).
+Keep compatibility re-exports for one release. Web code, tests, stories
+and mocks must import the owning package or app adapter directly. The
+boundary check rejects references to the old modules. Before removing a
+path, check the import report and any external consumers.
 
 ## Risks
 
-- **R1 Two copies of React or MUI.** A bundled duplicate breaks hooks and the
-  theme. D6 and the `check:editor-boundaries` dependency rule prevent it, and
-  the packed-consumer check catches it in an install.
-- **R2 Ports grow into a second API.** If ports mirror every server route,
-  they double the work of each server change. D2 keeps them sized to editor
-  needs, and the contract suite makes each method's cost visible.
-- **R3 Migration stalls halfway.** The ratchet keeps the count from rising, and
-  phases 1 and 2 pay off before any package moves: tests and screenshot
-  harnesses can mount an editor with the memory host instead of mocked tRPC.
-- **R4 Slower development loop.** D7 keeps development on source files, so a
-  package move does not add a build step to `npm run dev`. The WASM cores are
-  the exception: they need `npm run build:wasm` in `document-cores-wasm` when a
-  C++ core changes, as they do today.
-- **R5 Two document paths.** Editors that do not attach a live session still
-  save through `documentSync`. Until every web editor attaches one, the editor
-  kit carries both paths and the memory host must serve both.
+- **R1. Duplicate runtime libraries** break hooks or theme identity. The
+  packed checks inspect the installed tree and browser modules.
+- **R2. Host methods can expose server details.** Keep request shapes in
+  the adapter and verify behavior with the contract suite.
+- **R3. Old paths can hide new app dependencies.** Keep forwarding files
+  declarative and enforce the import baseline.
+- **R4. Development and production resolution differ.** Test both source
+  and tarball imports. Rebuild WASM after a native core change.
+- **R5. Switching writers can lose pending edits.** Flush or retain a
+  detached draft before handing it to a live session. Never attach both
+  writers to the same view at once.
 
-## Open questions
+## Standalone and release decisions
 
-- **Q1** Which standalone target comes first: an npm package other products
-  embed, a hosted page, or a web editor in a desktop shell? Native Qt editors
-  already run standalone against the daemon, so a desktop app may not need
-  the web editors at all. The answer decides whether `editor-host-memory`
-  needs local file persistence in phase 5.
-- **Q2** Are editor packages published to npm, or kept `private: true` until
-  the host contract settles?
-- **Q3** Does the workflow node editor move? It depends on the node metadata
-  registry, `NodeStore`, the run state machine and most of the app's stores,
-  so it may stay in `web` with only its leaf components extracted.
+- **Q1. Which host comes first?** JS Script is the standalone package
+  example. Creative Canvas is the first native Pi Roam plugin. Pi persists
+  its boards. The in-memory example resets on reload.
+- **Q2. Which packages ship?** Keep UI, editor kit, F3, F4 and the Pi
+  integration private. The public document services and timeline packages
+  need `document-client` and `timeline-core` in their release closure.
+  Local packing verifies installability without publishing.
+- **Q3. Should Workflow move?** Keep the [node editor](../web/src/components/node_editor/NodeEditor.tsx)
+  in web. The [headless editor test](../packages/workflow-runner/tests/workflow-editor.test.ts)
+  exercises graph changes, port validation, history and execution.
+  A standalone UI also needs a metadata catalogue and pack availability,
+  run controls and reconnection, streaming properties and inputs, historical
+  results and tab-scoped tool dispatch. Those dependencies span
+  [metadata](../web/src/stores/MetadataStore.ts),
+  [execution](../web/src/stores/WorkflowRunner.ts),
+  [tabs](../web/src/stores/WorkflowManagerStore.ts) and
+  [property editors](../web/src/components/node/PropertyInput.resolver.tsx).
+  Revisit extraction when a second host can provide these capabilities.

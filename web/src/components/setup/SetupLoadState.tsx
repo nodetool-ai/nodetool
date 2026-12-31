@@ -28,7 +28,7 @@ export const SetupLoadState: React.FC<SetupLoadStateProps> = ({
   const { t } = useTranslation();
   if (status === "failed") {
     return (
-      <FlexColumn sx={{ padding: PADDING.section }}>
+      <FlexColumn padding={PADDING.section}>
         <ErrorBanner
           report={{
             source: "operation-failure",
@@ -43,7 +43,7 @@ export const SetupLoadState: React.FC<SetupLoadStateProps> = ({
     );
   }
   return (
-    <FlexColumn align="center" justify="center" sx={{ padding: PADDING.section }}>
+    <FlexColumn align="center" justify="center" padding={PADDING.section}>
       <ThinkingIndicator label={loadingLabel} announce />
     </FlexColumn>
   );

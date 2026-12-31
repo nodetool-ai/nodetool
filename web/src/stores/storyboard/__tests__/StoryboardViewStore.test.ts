@@ -3,7 +3,7 @@ import {
   MAX_CARD_SIZE,
   MIN_CARD_SIZE,
   useStoryboardViewStore
-} from "../StoryboardViewStore";
+} from "../../../editor_host/storyboard/StoryboardViewStore";
 
 beforeEach(() => {
   useStoryboardViewStore.setState({

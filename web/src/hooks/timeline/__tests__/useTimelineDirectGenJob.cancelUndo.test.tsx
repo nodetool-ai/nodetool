@@ -44,15 +44,15 @@ import {
   createTimelineInstance,
   TimelineProvider,
   type TimelineInstance
-} from "../../../stores/timeline/TimelineInstance";
-import type { TimelineStoreApi } from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineInstance";
+import type { TimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
 import {
   __resetDirectGenJobsForTests,
   reattachSequenceJobs,
   useTimelineDirectGenJob
-} from "../useTimelineDirectGenJob";
-import { useDirectGenPendingStore } from "../directGenPending";
+} from "../../../editor_host/timeline/useTimelineDirectGenJob";
+import { useDirectGenPendingStore } from "../../../editor_host/timeline/hooks/directGenPending";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 

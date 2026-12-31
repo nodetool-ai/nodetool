@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-model-format-icon-ollama {
+    width: 16px;
+    margin-right: var(--nt-space-md);
+    filter: invert(1);
+  }
+
+  .nt-model-format-icon-llama-cpp {
+    --nt-icon-size: var(--nt-icon-size-md);
+    margin-right: var(--nt-space-md);
+  }
+
+  .nt-model-format-icon-hf {
+    width: 20px;
+    margin-right: var(--nt-space-md);
+  }
+
+  .nt-model-format-icon-default {
+    width: 20px;
+    margin-right: var(--nt-space-md);
+    filter: invert(1);
+  }
+}

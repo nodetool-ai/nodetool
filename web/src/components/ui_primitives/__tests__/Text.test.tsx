@@ -1,15 +1,13 @@
+import { ThemeRoot, Text } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { Text } from "../Text";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("Text", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -40,7 +38,7 @@ describe("Text", () => {
     );
     
     const text = screen.getByText("Bold text");
-    expect(text).toHaveStyle({ fontWeight: 600 });
+    expect(text).toHaveClass("nt-text", "nt-text--weight-600");
   });
 
   it("truncates text when specified", () => {
@@ -49,11 +47,7 @@ describe("Text", () => {
     );
     
     const text = screen.getByText("Very long text that should be truncated");
-    expect(text).toHaveStyle({ 
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    });
+    expect(text).toHaveClass("nt-text", "nt-text--truncate");
   });
 
   it("applies line clamp", () => {
@@ -67,9 +61,9 @@ describe("Text", () => {
     expect(text).toBeInTheDocument();
   });
 
-  it("applies custom sx props", () => {
+  it("applies custom style props", () => {
     renderWithTheme(
-      <Text sx={{ margin: "10px" }}>Styled text</Text>
+      <Text style={{ margin: "10px" }}>Styled text</Text>
     );
     
     const text = screen.getByText("Styled text");

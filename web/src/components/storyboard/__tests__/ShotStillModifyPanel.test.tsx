@@ -1,15 +1,14 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Media sources resolve through TanStack Query; these suites render no
 // QueryClientProvider, so use the manual mock.
 jest.mock("../../../hooks/useResolvedMediaUri");
 
 const generateStillVariant = jest.fn();
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({ generateStillVariant })
 }));
 
@@ -54,13 +53,13 @@ jest.mock("../../properties/ImageModelSelect", () => ({
 }));
 
 // A reframe measures the still in the browser; jsdom decodes no images.
-jest.mock("../shotImageEdits", () => ({
-  ...jest.requireActual("../shotImageEdits"),
+jest.mock("../../../editor_host/storyboard/shotImageEdits", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/shotImageEdits"),
   stillSize: jest.fn().mockResolvedValue({ width: 1600, height: 900 })
 }));
 
-import ShotStillModifyPanel from "../ShotStillModifyPanel";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotStillModifyPanel from "../../../editor_host/storyboard/ShotStillModifyPanel";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useAssetStore } from "../../../stores/AssetStore";
 
 const BOARD = "board-modify";
@@ -76,9 +75,9 @@ const stillShot: Shot = {
 
 const renderPanel = (shot: Shot = stillShot) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotStillModifyPanel boardId={BOARD} shot={shot} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

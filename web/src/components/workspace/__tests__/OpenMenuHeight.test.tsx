@@ -14,7 +14,7 @@ describe("OpenMenu height", () => {
 
     renderOpenMenu();
 
-    const paper = screen.getByRole("menu").closest(".MuiPaper-root");
+    const paper = screen.getByRole("menu").closest(".nt-menu-popup");
     expect(paper).toHaveStyle({ maxHeight: `${window.innerHeight - 64}px` });
   });
 
@@ -30,7 +30,7 @@ describe("OpenMenu height", () => {
     try {
       renderOpenMenu();
 
-      const paper = screen.getByRole("menu").closest(".MuiPaper-root");
+      const paper = screen.getByRole("menu").closest(".nt-menu-popup");
       expect(paper).toHaveStyle({ maxHeight: "616px" });
     } finally {
       statusBar.remove();
@@ -50,7 +50,7 @@ describe("OpenMenu height", () => {
     try {
       renderOpenMenu();
 
-      const paper = screen.getByRole("menu").closest(".MuiPaper-root");
+      const paper = screen.getByRole("menu").closest(".nt-menu-popup");
       expect(paper).toHaveStyle({ maxHeight: `${window.innerHeight - 112}px` });
     } finally {
       statusBar.remove();

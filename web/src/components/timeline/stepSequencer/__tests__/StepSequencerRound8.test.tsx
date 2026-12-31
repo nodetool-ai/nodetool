@@ -11,21 +11,14 @@ import userEvent from "@testing-library/user-event";
 
 import { x, y, patternOf, rowOf, stepsOf, undoDepth, setup, type RowSeed } from "../../../../test-utils/stepSequencerHarness";
 import en from "../../../../i18n/locales/en.json";
-import { STEP_COMMANDS } from "../stepSequencerCommands";
+import { STEP_COMMANDS, midiAudition, pianoRollPlatform } from "@nodetool-ai/timeline-editor/midi";
 
-jest.mock("../../preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
 let macPlatform = false;
-jest.mock("../../pianoRoll/pianoRollTools", () => ({
-  ...jest.requireActual("../../pianoRoll/pianoRollTools"),
-  isMacPlatform: () => macPlatform
-}));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
-}));
+let auditionSpy: jest.SpyInstance;
+beforeEach(() => {
+  auditionSpy = jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
+  jest.spyOn(pianoRollPlatform, "isMacPlatform").mockImplementation(() => macPlatform);
+});
 
 beforeAll(() => {
   HTMLElement.prototype.setPointerCapture = jest.fn();
@@ -225,14 +218,15 @@ describe("Step Sequencer review round 8", () => {
   });
 
   describe("F31: audition during value drags", () => {
-    const audition = () => jest.requireMock("../../preview/audition") as { playAuditionNote: jest.Mock };
+    const audition = () => ({ playAuditionNote: auditionSpy });
     let now = 0;
+    let nowSpy: jest.SpyInstance;
     beforeEach(() => {
       now = 1000;
-      jest.spyOn(performance, "now").mockImplementation(() => now);
-      audition().playAuditionNote.mockClear();
+      nowSpy = jest.spyOn(performance, "now").mockImplementation(() => now);
+      auditionSpy.mockClear();
     });
-    afterEach(() => jest.restoreAllMocks());
+    afterEach(() => nowSpy.mockRestore());
 
     it("a velocity drag auditions the dragged value, throttled", async () => {
       const user = userEvent.setup();
@@ -307,7 +301,7 @@ describe("Step Sequencer review round 8", () => {
         const found = new Map<string, string>();
         const collect = () => {
           for (const el of document.querySelectorAll<HTMLElement>("[data-testid^='step-cmd-']")) {
-            found.set(el.dataset.testid!.slice("step-cmd-".length), el.querySelector(".MuiListItemText-primary")?.textContent ?? "");
+            found.set(el.dataset.testid!.slice("step-cmd-".length), el.querySelector(".nt-menu-item-label")?.textContent ?? "");
           }
         };
         collect();

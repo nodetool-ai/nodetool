@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * PainterBody — bespoke body for `nodetool.image.Painter` (plan §9.E9, PR 17).
  *
@@ -29,26 +28,14 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import BrushIcon from "@mui/icons-material/Brush";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { BrushIcon, UndoIcon, RedoIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
-import { SPACING,
+import {
   FlexColumn,
   FlexRow,
-  SvgIcon,
-  type SvgIconProps,
   ToggleGroup,
   ToggleOption,
-  ToolbarIconButton,
-  BORDER_RADIUS,
-  MOTION,
-  reducedMotion,
-  Z_INDEX
+  ToolbarIconButton
 } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -68,13 +55,22 @@ import { createImageUrl } from "../../../utils/imageUtils";
 import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
 import { PAINTER_NODE_TYPE } from "../../../constants/nodeTypes";
 import { isFunction, isNumber, isString } from "../../../utils/typePredicates";
+import "./PainterBody.css";
 
 // Inline SVG so we don't depend on an icon-set that ships an eraser glyph.
-// Stylized rubber/wedge eraser at the standard 24px MUI viewBox.
-const EraserIcon = (props: SvgIconProps) => (
-  <SvgIcon {...props}>
+// Stylized rubber/wedge eraser at the standard 24px viewBox.
+const EraserIcon = ({ className, ...props }: React.SVGProps<SVGSVGElement>) => (
+  <svg
+    viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className ? `nt-icon ${className}` : "nt-icon"}
+    {...props}
+  >
     <path d="M16.24 3.56l4.24 4.24a2 2 0 0 1 0 2.83l-9.9 9.9a2 2 0 0 1-2.83 0l-4.24-4.24a2 2 0 0 1 0-2.83l9.9-9.9a2 2 0 0 1 2.83 0zM6.71 14.12l3.18 3.18 3.18-3.18-3.18-3.18-3.18 3.18zM3 21h18v-2H3v2z" />
-  </SvgIcon>
+  </svg>
 );
 
 // Max number of undo states retained. Keeps memory bounded; older
@@ -96,231 +92,6 @@ interface ImageRefLike {
   data?: unknown;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&.painter-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    ".paint-row": {
-      flex: "1 1 auto",
-      minHeight: 96,
-      display: "flex",
-      gap: theme.spacing(SPACING.micro),
-      // Canvas is now full-bleed — no side toolbar column.
-      width: "100%",
-      // HandleColumn lives here (sibling of `.paint-area`, not inside it) so
-      // `.paint-area { overflow: hidden }` doesn't clip the protruding
-      // handles at their negative-`left` position.
-      position: "relative",
-      "& > .handle-column": {
-        top: 0,
-        bottom: 0,
-        left: 0
-      }
-    },
-    ".paint-area": {
-      flex: "1 1 auto",
-      // Default `min-height: auto` on flex items prevents shrinking below
-      // content height; explicit 0 lets max-height constraints on children
-      // actually scale the canvas down at small node heights.
-      minWidth: 0,
-      minHeight: 0,
-      position: "relative",
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      // Solid letterbox around the canvas — distinguishes "outside the
-      // paintable area" from the canvas itself, which carries the checker.
-      backgroundColor: theme.vars.palette.background.paper,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      containerType: "size"
-    },
-    ".paint-stage": {
-      position: "relative",
-      // `aspectRatio` + `width`/`height` min(cqw,cqh) inline styles shrink the
-      // stage to fit `.paint-area` without distortion when the node is resized
-      // in either dimension. Plain `width: 100%` + `max-height: 100%` breaks
-      // aspect ratio under height constraints — canvases stretch but `<img
-      // object-fit: contain>` does not.
-      display: "block",
-      minWidth: 0,
-      minHeight: 0,
-      // Checker pattern only on the canvas footprint, so transparent
-      // regions of the paint canvas read as "unpainted".
-      backgroundColor: theme.vars.palette.background.default,
-      backgroundImage: `linear-gradient(45deg, ${theme.vars.palette.grey[800]} 25%, transparent 25%),
-        linear-gradient(-45deg, ${theme.vars.palette.grey[800]} 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, ${theme.vars.palette.grey[800]} 75%),
-        linear-gradient(-45deg, transparent 75%, ${theme.vars.palette.grey[800]} 75%)`,
-      backgroundSize: "12px 12px",
-      backgroundPosition: "0 0, 0 6px, 6px -6px, -6px 0",
-      "& img.source": {
-        // Fill the aspect-ratio'd stage. `object-fit: contain` keeps the
-        // image's aspect ratio inside the box — since `canvas_width/height`
-        // sync to the image on drop, the box already matches the image's
-        // ratio, so contain just sits flush.
-        display: "block",
-        width: "100%",
-        height: "100%",
-        objectFit: "contain",
-        userSelect: "none",
-        pointerEvents: "none"
-      },
-      "& canvas.paint": {
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        pointerEvents: "none",
-        touchAction: "none"
-      },
-      /*
-       * Live stroke buffer: stacked above the committed paint canvas, receives
-       * pointer events, painted at full alpha. Its CSS `opacity` shows the
-       * stroke at its target brush opacity during draw; on pointerup the
-       * buffer is composited onto the main canvas in one drawImage with the
-       * correct globalAlpha + globalCompositeOperation, then cleared.
-       * Single-composite avoids alpha accumulation at segment overlaps.
-       */
-      "& canvas.paint-buffer": {
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        cursor: "none",
-        touchAction: "none",
-        pointerEvents: "auto"
-      },
-      /*
-       * Brush cursor: a thin-outlined circle that follows the pointer over
-       * the paint area, sized to match `brushSize` in CSS pixels. Position
-       * and size are mutated imperatively so high-frequency pointer moves
-       * don't trigger React re-renders.
-       */
-      "& .brush-cursor": {
-        position: "absolute",
-        left: 0,
-        top: 0,
-        width: 0,
-        height: 0,
-        borderRadius: BORDER_RADIUS.circle,
-        border: `1px solid ${theme.vars.palette.common.white}`,
-        outline: `1px solid ${theme.vars.palette.common.black}`,
-        // Initial transform — overwritten by `updateBrushCursor` per-move.
-        // Using transform (not left/top) keeps moves on the composite path.
-        transform: "translate(0, 0) translate(-50%, -50%)",
-        pointerEvents: "none",
-        opacity: 0,
-        transition: MOTION.opacity,
-        ...reducedMotion({ transition: MOTION.none }),
-        // `will-change: transform` hints the browser to give this its own
-        // GPU layer up front so per-move transform writes don't churn.
-        willChange: "transform",
-        zIndex: Z_INDEX.raised + 1
-      }
-    },
-    /* Two-row weavy-style bottom toolbar:
-       row 1: brush/eraser/color | undo/redo/clear
-       row 2: size | opacity | background-opacity */
-    ".bottom-toolbar": {
-      flex: "0 0 auto",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.xs),
-      padding: theme.spacing(SPACING.xs),
-      margin: theme.spacing(0.5, 0),
-      borderRadius: BORDER_RADIUS.sm,
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller
-    },
-    ".bottom-row": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.micro)
-    },
-    /* Row 2 sliders: equal-width tracks so the three numeric fields align. */
-    ".sliders-row .slider-field": {
-      flex: "1 1 0",
-      minWidth: 0
-    },
-    /* Row 1: pushes the undo/redo/clear cluster to the right edge so the
-       left group (tools + color) hugs the start. */
-    ".tools-row .row-spacer": {
-      flex: "1 1 auto"
-    },
-    /* Canvas dimensions row: Width + Height share the full row, half each. */
-    ".canvas-row .dim-field": {
-      flex: "1 1 0",
-      minWidth: 0
-    },
-    /* Color picker rendered as a larger square swatch so it visually pairs
-       with the bigger tool icons in row 1. */
-    ".color-input": {
-      width: 36,
-      height: 36,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.sm,
-      padding: 0,
-      background: "transparent",
-      cursor: "pointer",
-      flex: "0 0 auto"
-    },
-    ".tool-toggle .MuiToggleButton-root": {
-      padding: theme.spacing(0.5, 1),
-      "& svg": { fontSize: 22 }
-    },
-    /* History actions share the toolbar surface until hovered or focused. */
-    ".tools-row .toolbar-icon-button": {
-      backgroundColor: "transparent",
-      borderRadius: BORDER_RADIUS.sm,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.focus
-      }
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    },
-    /*
-     * Collapsed strip: hide the toolbar and canvas stage, shrink the
-     * `.paint-row` / `.paint-area` to zero. We can't `display: none` the
-     * whole `.painter-body` because `<HandleColumn>` is mounted *inside*
-     * `.paint-area`; killing that subtree would unmount the handles and
-     * orphan any connected edges. Keep the frame alive at 0 height so the
-     * handle column still resolves its absolute position against the strip.
-     * (Mirrors the `.preview-area` pattern in `collapsed.css`.)
-     */
-    ".node-body.collapsed &.painter-body": {
-      height: 0,
-      minHeight: 0,
-      padding: 0,
-      margin: 0,
-      gap: 0,
-      overflow: "visible",
-      "& > .bottom-toolbar, & .paint-stage": {
-        display: "none"
-      },
-      "& .paint-row, & .paint-area": {
-        height: 0,
-        minHeight: 0,
-        padding: 0,
-        margin: 0,
-        background: "none",
-        border: "none",
-        overflow: "visible",
-        flex: "none"
-      }
-    }
-  });
-
 interface PainterBodyProps {
   id: string;
   nodeType: string;
@@ -341,8 +112,6 @@ const PainterBodyInner: React.FC<PainterBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   // Source image to paint on: upstream edge value if wired, otherwise the
   // constant set via the Inspector.
@@ -961,7 +730,7 @@ const PainterBodyInner: React.FC<PainterBodyProps> = ({
   void historyTick;
 
   return (
-    <div css={cssStyles} className="painter-body" data-bespoke-body="Painter">
+    <div className="painter-body" data-bespoke-body="Painter">
       <div className="paint-row">
         <div
           className="paint-area"

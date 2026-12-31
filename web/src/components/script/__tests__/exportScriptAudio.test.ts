@@ -5,11 +5,12 @@ import type {
   ScriptDraft,
   ScriptLine,
   ScriptTake
-} from "../../../stores/script/ScriptStore";
-import { encodeScriptAudio, renderScriptAudio } from "../exportScriptAudio";
+} from "../../../editor_host/script/ScriptStore";
+import { encodeScriptAudio, renderScriptAudio } from "../../../editor_host/scriptAudio";
 
 const mockRender = jest.fn();
-jest.mock("../../timeline/render/renderAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/render", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/render"),
   renderTimelineAudio: (opts: unknown) => mockRender(opts)
 }));
 
@@ -73,6 +74,7 @@ describe("renderScriptAudio", () => {
     const mixed = {} as AudioBuffer;
     mockRender.mockResolvedValue(mixed);
     const resolveUrl = jest.fn();
+    const media = { readBytes: jest.fn() };
 
     const result = await renderScriptAudio(
       script([
@@ -80,12 +82,13 @@ describe("renderScriptAudio", () => {
         { id: "draft", text: "not voiced", takes: [] },
         voiced("b", 2000)
       ]),
-      { resolveUrl }
+      { resolveUrl, media }
     );
 
     expect(result).toBe(mixed);
     const opts = mockRender.mock.calls[0][0];
     expect(opts.resolveUrl).toBe(resolveUrl);
+    expect(opts.media).toBe(media);
     expect(opts.durationMs).toBe(3500);
     expect(
       opts.clips.map((c: { currentAssetId: string; startMs: number }) => [
@@ -101,7 +104,7 @@ describe("renderScriptAudio", () => {
   it("returns null without rendering when no line is voiced", async () => {
     const result = await renderScriptAudio(
       script([{ id: "draft", text: "not voiced", takes: [] }]),
-      { resolveUrl: jest.fn() }
+      { resolveUrl: jest.fn(), media: { readBytes: jest.fn() } }
     );
     expect(result).toBeNull();
     expect(mockRender).not.toHaveBeenCalled();

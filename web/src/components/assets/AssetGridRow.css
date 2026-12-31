@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-web-asset-grid-row-9bd339-sx-1 {
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-text-secondary);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-asset-grid-row-9bd339-sx-1.is-collapsed {
+    transform: rotate(-90deg);
+  }
+
+  .nt-web-asset-grid-row-9bd339-sx-2 {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-asset-grid-row-9bd339-sx-3 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-asset-grid-row-9bd339-sx-4 {
+    flex: 1;
+    height: 1px;
+    background-color: var(--nt-color-divider);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-asset-grid-row-9bd339-sx-1 {
+      transition: none;
+    }
+  }
+}

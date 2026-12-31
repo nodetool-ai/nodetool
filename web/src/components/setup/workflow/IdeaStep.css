@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-idea-step-00c834-sx-1 {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--nt-space-xl);
+    align-items: start;
+  }
+
+  @media (min-width: 900px) {
+    .nt-web-idea-step-00c834-sx-1 {
+      grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+    }
+  }
+}

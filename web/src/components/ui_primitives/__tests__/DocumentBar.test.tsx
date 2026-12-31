@@ -1,15 +1,16 @@
+import {
+  ThemeRoot,
+  DocumentBar,
+  ModeSwitch,
+  SaveStatus
+} from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import { DocumentBar } from "../DocumentBar";
-import { ModeSwitch } from "../ModeSwitch";
-import { SaveStatus } from "../SaveStatus";
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("DocumentBar", () => {
   it("renders the slots in their fixed order and skips empty ones", () => {
@@ -72,9 +73,9 @@ describe("DocumentBar", () => {
     );
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentBar title="Konzept B" status={<span>Saved</span>} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(container.querySelector(".document-bar-identity")).toHaveClass(
       "document-bar-identity--titled"

@@ -6,15 +6,10 @@
  */
 
 import { useEffect, useState } from "react";
-import { useTheme } from "@mui/material/styles";
-import { useReactFlow } from "@xyflow/react";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
+import { CheckCircleOutlineIcon, CloseOutlinedIcon as CloseIcon, ErrorOutlineIcon, ExpandLessIcon, RadioButtonUncheckedIcon } from "@nodetool-ai/ui/icons";
 
 import { latestThought, type AgentStep } from "./agentActivity";
+import { useCanvasStageHandleRef } from "./CanvasStageContext";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { useAgentActivity } from "./useAgentActivity";
 import { formatPredictionElapsed } from "../../core/chat/mediaPrediction";
@@ -25,26 +20,11 @@ import PlanApprovalCard from "../chat/message/PlanApprovalCard";
 import SecretRequestCard from "../chat/message/SecretRequestCard";
 import ToolApprovalCard from "../chat/message/ToolApprovalCard";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  FlexColumn,
-  FlexRow,
-  Collapse,
-  Divider,
-  LoadingSpinner,
-  MOTION,
-  SPACING,
-  ScrollArea,
-  ShimmerText,
-  Text,
-  ToolbarIconButton,
-  reducedMotion
-} from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, Collapse, Divider, LoadingSpinner, SPACING, ScrollArea, ShimmerText, Text, ToolbarIconButton } from "../ui_primitives";
+import "./CanvasAgentOverlay.css";
 
 const NO_TODOS: TodoItem[] = [];
 const STATUS_ICON_SIZE = 16;
-const ACTIVE_DOT_SIZE = 8;
 /** Short waits need no clock; past this a counter shows the work is alive. */
 const ELAPSED_AFTER_S = 3;
 
@@ -59,39 +39,35 @@ const Elapsed = ({ since }: { since: number }): React.ReactElement | null => {
     return null;
   }
   return (
-    <Text size="smaller" color="secondary" sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+    <Text size="smaller" color="secondary" className="nt-web-canvas-agent-overlay-35a850-sx-1">
       {formatPredictionElapsed(seconds)}
     </Text>
   );
 };
 
 const StatusIcon = ({ status }: { status: AgentStep["status"] | "pending" }): React.ReactElement => {
-  const theme = useTheme();
   if (status === "running") {
     return <LoadingSpinner inline size={STATUS_ICON_SIZE} />;
   }
   if (status === "pending") {
     return (
       <RadioButtonUncheckedIcon
-        sx={{ fontSize: STATUS_ICON_SIZE, flexShrink: 0, color: theme.vars.palette.text.disabled }}
+        data-status="pending"
+        className="nt-web-canvas-agent-overlay-35a850-sx-2"
       />
     );
   }
   const Icon = status === "error" ? ErrorOutlineIcon : CheckCircleOutlineIcon;
   return (
     <Icon
-      sx={{
-        fontSize: STATUS_ICON_SIZE,
-        flexShrink: 0,
-        color: theme.vars.palette[status === "error" ? "error" : "success"].main
-      }}
+      data-status={status === "error" ? "error" : "done"}
+      className="nt-web-canvas-agent-overlay-35a850-sx-2"
     />
   );
 };
 
 const StepRow = ({ step }: { step: AgentStep }): React.ReactElement => {
-  const theme = useTheme();
-  const { fitView } = useReactFlow();
+  const stageRef = useCanvasStageHandleRef();
   const store = useCreativeCanvasStoreApi();
   const locatable = step.itemIds.length > 0;
   return (
@@ -99,29 +75,13 @@ const StepRow = ({ step }: { step: AgentStep }): React.ReactElement => {
       component="button"
       type="button"
       disabled={!locatable}
+      data-locatable={locatable ? "true" : undefined}
       title={locatable ? "Show on the board" : undefined}
       onClick={() => {
         store.getState().setFollowAgent(false);
-        void fitView({ nodes: step.itemIds.map((id) => ({ id })), duration: 400, padding: 0.4, maxZoom: 1 });
+        stageRef?.current?.fitView({ ids: step.itemIds, duration: 400, padding: 0.4, maxZoom: 1 });
       }}
-      sx={{
-        display: "grid",
-        gridTemplateColumns: "auto 1fr",
-        alignItems: "center",
-        columnGap: SPACING.md,
-        width: "100%",
-        px: SPACING.sm,
-        py: SPACING.xs,
-        border: "none",
-        borderRadius: BORDER_RADIUS.sm,
-        background: "transparent",
-        color: "inherit",
-        font: "inherit",
-        textAlign: "left",
-        cursor: locatable ? "pointer" : "default",
-        "&:hover:not(:disabled)": { bgcolor: theme.vars.palette.action.hover },
-        "&:focus-visible": { outline: `2px solid ${theme.vars.palette.primary.main}` }
-      }}
+      className="nt-web-canvas-agent-overlay-35a850-sx-3"
     >
       <RowIcon status={step.status} />
       <Text
@@ -177,28 +137,18 @@ const PendingInput = ({ threadId }: { threadId: string }): React.ReactElement | 
 
 /** List rows mark the active entry with a dot; the status line has the spinner. */
 const RowIcon = ({ status }: { status: AgentStep["status"] | "pending" }): React.ReactElement => {
-  const theme = useTheme();
   if (status !== "running") {
     return <StatusIcon status={status} />;
   }
   return (
-    <FlexRow
-      sx={{ width: STATUS_ICON_SIZE, height: STATUS_ICON_SIZE, flexShrink: 0, alignItems: "center", justifyContent: "center" }}
-    >
-      <Box
-        sx={{
-          width: ACTIVE_DOT_SIZE,
-          height: ACTIVE_DOT_SIZE,
-          borderRadius: BORDER_RADIUS.circle,
-          bgcolor: theme.vars.palette.primary.main
-        }}
-      />
+    <FlexRow className="nt-web-canvas-agent-overlay-35a850-sx-4">
+      <Box className="nt-web-canvas-agent-overlay-35a850-sx-5" />
     </FlexRow>
   );
 };
 
 const SectionLabel = ({ children }: { children: string }): React.ReactElement => (
-  <Text size="smaller" weight={500} color="secondary" sx={{ px: SPACING.sm, pb: SPACING.xs }}>
+  <Text size="smaller" weight={500} color="secondary" className="nt-web-canvas-agent-overlay-35a850-sx-6">
     {children}
   </Text>
 );
@@ -211,7 +161,7 @@ const PlanList = ({ items }: { items: readonly TodoItem[] }): React.ReactElement
     {items.map((item, index) => (
       <FlexRow
         key={`${index}-${item.content}`}
-        sx={{ alignItems: "center", gap: SPACING.md, px: SPACING.sm, py: SPACING.xs }}
+        className="nt-web-canvas-agent-overlay-35a850-sx-7"
       >
         <RowIcon status={TODO_ICON[item.status]} />
         <Text size="small" color={item.status === "in_progress" ? undefined : "secondary"}>
@@ -229,10 +179,10 @@ const QueuedRequests = (): React.ReactElement | null => {
     return null;
   }
   return (
-    <FlexColumn sx={{ px: SPACING.lg, pb: SPACING.xs }}>
+    <FlexColumn className="nt-web-canvas-agent-overlay-35a850-sx-8">
       {queue.map((turn) => (
-        <FlexRow key={turn.id} sx={{ alignItems: "center", gap: SPACING.md }}>
-          <Text size="small" color="secondary" lineClamp={1} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexRow key={turn.id} align="center" gap={SPACING.md}>
+          <Text size="small" color="secondary" lineClamp={1} className="nt-web-canvas-agent-overlay-35a850-sx-9">
             {`Next: ${turn.display}`}
           </Text>
           <ToolbarIconButton
@@ -247,11 +197,8 @@ const QueuedRequests = (): React.ReactElement | null => {
   );
 };
 
-const PROGRESS_HEIGHT = 2;
-
 /** The status line of the composer surface, and the detail it unfolds. */
 export const CanvasAgentStatus = (): React.ReactElement | null => {
-  const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const { threadId, turn, runtime, activity, isWorking, headline } = useAgentActivity();
   const agentOpen = useCreativeCanvas((state) => state.agentOpen);
@@ -283,7 +230,7 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
     <FlexColumn>
       <Collapse in={expanded && hasDetails} timeout="auto" unmountOnExit>
         <ScrollArea maxHeight="min(40vh, 320px)" thin>
-          <FlexColumn sx={{ gap: SPACING.lg, px: SPACING.md, py: SPACING.lg }}>
+          <FlexColumn className="nt-web-canvas-agent-overlay-35a850-sx-10">
             {showPlan && <PlanList items={plan} />}
             {thinkingText && (
               <FlexColumn>
@@ -291,7 +238,7 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
                 <Text
                   size="small"
                   color="secondary"
-                  sx={{ px: SPACING.sm, whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                  className="nt-web-canvas-agent-overlay-35a850-sx-11"
                 >
                   {thinkingText}
                 </Text>
@@ -310,25 +257,25 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
         <Divider />
       </Collapse>
       <FlexRow
-        sx={{ alignItems: "center", gap: SPACING.md, pl: SPACING.lg, pr: SPACING.md, py: SPACING.sm }}
+        className="nt-web-canvas-agent-overlay-35a850-sx-12"
       >
         <StatusIcon status={isWorking ? "running" : "done"} />
         {isWorking ? (
-          <Text size="small" color="secondary" lineClamp={1} sx={{ flex: 1, minWidth: 0 }}>
-            <Box component="span" role="status" sx={{ color: theme.vars.palette.text.primary }}>
+          <Text size="small" color="secondary" lineClamp={1} className="nt-web-canvas-agent-overlay-35a850-sx-9">
+            <Box component="span" role="status" className="nt-web-canvas-agent-overlay-status-text">
               <ShimmerText>{headline}</ShimmerText>
             </Box>
-            {context && !expanded && <Box component="span" sx={{ ml: SPACING.md }}>{context}</Box>}
+            {context && !expanded && <Box component="span" className="nt-web-canvas-agent-overlay-35a850-sx-13">{context}</Box>}
           </Text>
         ) : (
-          <ScrollArea maxHeight={120} thin sx={{ flex: 1, minWidth: 0 }}>
-            <Text size="small" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+          <ScrollArea maxHeight={120} thin className="nt-web-canvas-agent-overlay-35a850-sx-9">
+            <Text size="small" className="nt-web-canvas-agent-overlay-35a850-sx-14">
               {replyText || "Done"}
             </Text>
           </ScrollArea>
         )}
         {showPlan && (
-          <Text size="smaller" color="secondary" sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+          <Text size="smaller" color="secondary" className="nt-web-canvas-agent-overlay-35a850-sx-1">
             {`${completed}/${plan.length}`}
           </Text>
         )}
@@ -337,11 +284,8 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
           <ToolbarIconButton
             icon={
               <ExpandLessIcon
-                sx={{
-                  transform: expanded ? "rotate(180deg)" : "none",
-                  transition: MOTION.transform,
-                  ...reducedMotion({ transition: MOTION.none })
-                }}
+                data-expanded={expanded ? "true" : undefined}
+                className="nt-web-canvas-agent-overlay-35a850-sx-15"
               />
             }
             tooltip={expanded ? "Hide details" : "Show details"}
@@ -360,16 +304,11 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
       </FlexRow>
       <QueuedRequests />
       {/* The rule between status and input doubles as the plan's progress. */}
-      <Box aria-hidden sx={{ height: PROGRESS_HEIGHT, bgcolor: theme.vars.palette.divider }}>
+      <Box aria-hidden className="nt-web-canvas-agent-overlay-progress-track">
         {showPlan && (
           <Box
-            sx={{
-              height: "100%",
-              width: `${Math.round((completed / plan.length) * 100)}%`,
-              bgcolor: theme.vars.palette.primary.main,
-              transition: `width ${MOTION.slow}`,
-              ...reducedMotion({ transition: MOTION.none })
-            }}
+            style={{ width: `${Math.round((completed / plan.length) * 100)}%` }}
+            className="nt-web-canvas-agent-overlay-35a850-sx-16"
           />
         )}
       </Box>
@@ -389,7 +328,7 @@ export const CanvasAgentAlerts = (): React.ReactElement | null => {
     return null;
   }
   return (
-    <FlexColumn sx={{ gap: SPACING.sm }}>
+    <FlexColumn gap={SPACING.sm}>
       {needsInput && threadId && (
         <ScrollArea maxHeight="50vh" thin>
           <PendingInput threadId={threadId} />

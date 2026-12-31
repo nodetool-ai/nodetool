@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { SelectField } from "../components/ui_primitives/SelectField";
+import { SelectField } from "@nodetool-ai/ui";
 
 const options = [
   { value: "sm", label: "Small" },

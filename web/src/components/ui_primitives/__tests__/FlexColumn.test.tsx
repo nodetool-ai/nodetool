@@ -1,16 +1,14 @@
+import { ThemeRoot, FlexColumn } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { FlexColumn } from "../FlexColumn";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
 
 describe("FlexColumn", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -34,7 +32,7 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ display: "flex", flexDirection: "column" });
+    expect(flexColumn).toHaveClass("nt-flex-column", "nt-gap-md");
   });
 
   it("applies full width when specified", () => {
@@ -45,7 +43,7 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ width: "100%" });
+    expect(flexColumn).toHaveClass("nt-flex-column", "nt-full-width");
   });
 
   it("applies custom alignment", () => {
@@ -56,24 +54,20 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ 
-      alignItems: "center",
-      justifyContent: "space-between"
-    });
+    expect(flexColumn).toHaveClass("nt-align-center", "nt-justify-between");
   });
 
-  it("applies custom sx props", () => {
+  it("applies custom style props", () => {
     const { container } = renderWithTheme(
-      <FlexColumn sx={{ backgroundColor: "red" }}>
+      <FlexColumn style={{ backgroundColor: "red" }}>
         <div>Child</div>
       </FlexColumn>
     );
 
     const flexColumn = firstElement(container);
-    // Check that the component renders - the sx prop is passed through to Box
-    // Note: MUI's sx prop uses emotion for styling, so we verify the element exists
     expect(flexColumn).toBeInTheDocument();
-    expect(flexColumn).toHaveStyle({ display: "flex", flexDirection: "column" });
+    expect(flexColumn).toHaveClass("nt-flex-column");
+    expect(flexColumn).toHaveStyle({ backgroundColor: "rgb(255, 0, 0)" });
   });
 
   it("enables wrapping when specified", () => {
@@ -84,6 +78,6 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ flexWrap: "wrap" });
+    expect(flexColumn).toHaveClass("nt-flex-wrap");
   });
 });

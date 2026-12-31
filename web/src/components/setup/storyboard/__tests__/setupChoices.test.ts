@@ -8,7 +8,7 @@
  */
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import { boardScreenplaySnapshot } from "../setupChoices";
 
 const BOARD_ID = "b1";

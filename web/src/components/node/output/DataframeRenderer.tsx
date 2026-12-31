@@ -1,17 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ToolbarIconButton, MOTION, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { ToolbarIconButton } from "../../ui_primitives";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../../utils/isEqual";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { DataframeRef, ColumnDef } from "../../../stores/ApiTypes";
 import DataTable from "../DataTable/DataTable";
 import DataframeEditorModal from "../../properties/DataframeEditorModal";
 import { isNumber } from "../../../utils/typePredicates";
+import "./DataframeRenderer.css";
 
 interface DataframeRendererProps {
   dataframe: DataframeRef;
@@ -69,43 +66,8 @@ const normalizeDataframe = (dataframe: DataframeRef): DataframeRef => {
   return { ...dataframe, columns, data };
 };
 
-const styles = (theme: Theme) =>
-  css({
-    position: "relative",
-    width: "100%",
-    height: "100%",
-    ".dataframe-action-buttons": {
-      position: "absolute",
-      right: "1.5em",
-      top: "4px",
-      opacity: 0,
-      zIndex: Z_INDEX.dropdown,
-      transition: `opacity ${MOTION.normal}`
-    },
-    "&:hover .dataframe-action-buttons": {
-      opacity: 1
-    },
-    // Touch devices have no hover; keep the dataframe actions reachable.
-    "@media (pointer: coarse)": {
-      ".dataframe-action-buttons": { opacity: 1 }
-    },
-    ".dataframe-action-buttons .MuiIconButton-root": {
-      padding: getSpacingPx(SPACING.xs),
-      color: theme.vars.palette.primary.main,
-      borderRadius: BORDER_RADIUS.sm,
-      "&:hover": {
-        color: theme.vars.palette.primary.light,
-        backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.1)`
-      }
-    },
-    ".dataframe-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeNormal)"
-    }
-  });
-
 const DataframeRenderer: React.FC<DataframeRendererProps> = ({ dataframe }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [isExpanded, setIsExpanded] = useState(false);
   const normalized = useMemo(
     () => normalizeDataframe(dataframe),
@@ -127,9 +89,8 @@ const DataframeRenderer: React.FC<DataframeRendererProps> = ({ dataframe }) => {
     // Read-only renderer: output values are never edited here.
   }, []);
 
-  const memoizedStyles = useMemo(() => styles(theme), [theme]);
   return (
-    <div css={memoizedStyles} className="dataframe-renderer">
+    <div className="nt-dataframe-renderer dataframe-renderer">
       <div className="dataframe-action-buttons">
         <ToolbarIconButton
           title={t("i18n-next37.dataframeRenderer.openInFullView")}

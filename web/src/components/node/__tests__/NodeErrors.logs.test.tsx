@@ -1,6 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { useNodeError } from "../../../hooks/nodes/useNodeExecState";
 import { useNodeStoreRef } from "../../../contexts/NodeContext";
@@ -9,7 +9,6 @@ import { createNodeStore } from "../../../stores/NodeStore";
 import useWorkflowRunsStore from "../../../stores/WorkflowRunsStore";
 import useTraceStore from "../../../stores/TraceStore";
 import { useBottomPanelStore } from "../../../stores/BottomPanelStore";
-import mockTheme from "../../../__mocks__/themeMock";
 import NodeErrors from "../NodeErrors";
 
 jest.mock("../../../hooks/nodes/useNodeExecState");
@@ -39,13 +38,13 @@ describe("NodeErrors log filtering", () => {
   it("opens Activity's logs with the failing workflow, run, and node selected", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <NodeErrors
           id="node-1"
           workflow_id="workflow-1"
           nodeType="nodetool.image.Generate"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(

@@ -1,5 +1,5 @@
-import React, { memo, useCallback, useMemo } from "react";
-import { DeleteButton, FlexRow, FlexColumn, Text, Caption, Tooltip, EditorButton, ProgressBar, MOTION, BORDER_RADIUS, SPACING, TYPOGRAPHY, DropZoneOverlay, getSpacingPx } from "../ui_primitives";
+import React, { memo, useCallback } from "react";
+import { DeleteButton, FlexRow, FlexColumn, Text, Caption, Tooltip, EditorButton, ProgressBar, SPACING, DropZoneOverlay } from "../ui_primitives";
 import { CollectionResponse } from "../../stores/ApiTypes";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import WorkflowSelect from "./WorkflowSelect";
@@ -7,6 +7,7 @@ import { useState } from "react";
 import { trpcClient } from "../../trpc/client";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useTranslation } from "react-i18next";
+import "./CollectionItem.css";
 
 interface CollectionItemProps {
   collection: CollectionResponse;
@@ -140,40 +141,18 @@ const CollectionItem = ({
     setIsEditingWorkflow(false);
   }, []);
 
-  const listItemSx = useMemo(() => ({
-    borderBottom: "1px solid",
-    borderColor: "divider",
-    backgroundColor: "transparent",
-    ...(dragOverCollection === collection.name && {
-      backgroundColor: "action.hover",
-      borderRadius: BORDER_RADIUS.md,
-      "& > :not(.drop-zone-overlay)": {
-        opacity: 0.12,
-        filter: "blur(1px)"
-      }
-    }),
-    "&:hover": {
-      backgroundColor: "action.hover"
-    },
-    transition: MOTION.all,
-    py: 3,
-    px: 3,
-    position: "relative"
-  }), [dragOverCollection, collection.name]);
+  const isDragOver = dragOverCollection === collection.name;
 
   return (
     <FlexColumn
       onDrop={onDrop}
       onDragOver={handleDragOver}
       onDragLeave={onDragLeave}
-      sx={listItemSx}
+      className="nt-collection-item"
+      data-drag-over={isDragOver ? "true" : undefined}
       gap={2}
     >
-      <FlexRow justify="flex-end" sx={{
-          position: "absolute",
-          top: getSpacingPx(SPACING.md),
-          right: getSpacingPx(SPACING.md)
-        }}>
+      <FlexRow justify="flex-end" className="nt-web-collection-item-a2a64f-sx-1">
         <DeleteButton
           onClick={handleDeleteClick}
           tooltip={t("i18n-next30.collections.deleteTooltip")}
@@ -192,11 +171,7 @@ const CollectionItem = ({
           <Text
             size="small"
             truncate
-            sx={{
-              color: "text.primary",
-              flexShrink: 0,
-              maxWidth: "150px"
-            }}
+            className="nt-web-collection-item-a2a64f-sx-2"
           >
             {collection.name}
           </Text>
@@ -208,7 +183,7 @@ const CollectionItem = ({
 
       <FlexRow align="center" gap={SPACING.lg} fullWidth>
         <Tooltip title={t("i18n-next30.collections.documentCountTooltip")}>
-          <Caption color="secondary" sx={{ flexShrink: 0 }}>
+          <Caption color="secondary" className="nt-web-collection-item-a2a64f-sx-3">
             {t("i18n-next30.collections.itemCount", {
               count: collection.count
             })}
@@ -216,17 +191,12 @@ const CollectionItem = ({
         </Tooltip>
         <Tooltip title={t("i18n-next30.collections.embeddingModelTooltip")}>
           <Caption
-            sx={{
-              flexShrink: 1,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap"
-            }}
+            className="nt-web-collection-item-a2a64f-sx-4"
           >
             {collection.metadata?.embedding_model as React.ReactNode}
           </Caption>
         </Tooltip>
-        <div style={{ flexGrow: 1 }} />
+        <div className="nt-collection-item-spacer" />
         {isEditingWorkflow ? (
           <WorkflowSelect
             onChange={onWorkflowChange}
@@ -239,29 +209,13 @@ const CollectionItem = ({
             loading={updateMutation.isPending}
             open={isEditingWorkflow}
             onBlur={handleBlurWorkflow}
-            sx={{
-              minWidth: "120px",
-              maxWidth: "120px"
-            }}
+            className="nt-web-collection-item-a2a64f-sx-5"
           />
         ) : (
           <Tooltip title={t("i18n-next30.collections.changeWorkflowTooltip")}>
             <EditorButton
               variant="text"
-              sx={{
-                ...TYPOGRAPHY.sans.caption,
-                color: "text.secondary",
-                cursor: "pointer",
-                flexShrink: 1,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                borderRadius: BORDER_RADIUS.xs,
-                "&:hover": {
-                  backgroundColor: "action.hover",
-                  color: "text.primary"
-                }
-              }}
+              className="nt-web-collection-item-a2a64f-sx-6"
               onClick={handleEditWorkflow}
             >
               {collection.workflow_name ||

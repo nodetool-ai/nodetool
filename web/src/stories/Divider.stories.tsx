@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Divider } from "../components/ui_primitives/Divider";
+import { Divider } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Layout/Divider",

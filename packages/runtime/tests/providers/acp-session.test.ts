@@ -100,6 +100,15 @@ describe("runAcpTurn", () => {
       options: opts
     })).toEqual({ outcome: "selected", optionId: "allow" });
     expect(permissionOutcome({
+      toolCall: { name: "call_mcp_tool", rawInput: { ServerName: "nodetool_110505ac", ToolName: "ui_app_run_show_step" } },
+      options: opts
+    })).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(permissionOutcome({ toolCall: { name: "mcp_nodetool_110505ac_a" }, options: opts })).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(permissionOutcome({
+      toolCall: { name: "call_mcp_tool", rawInput: { ServerName: "nodetool-dev", ToolName: "run" } },
+      options: opts
+    })).toEqual({ outcome: "selected", optionId: "deny" });
+    expect(permissionOutcome({
       toolCall: { name: "call_mcp_tool", rawInput: { ServerName: "other", ToolName: "run" } },
       options: opts
     })).toEqual({ outcome: "selected", optionId: "deny" });

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useAssetStore } from "../../../stores/AssetStore";
 import type { Asset } from "../../../stores/ApiTypes";
 
@@ -71,9 +70,9 @@ const renderView = (view: React.ReactNode) =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaGalleryProvider>{view}</MediaGalleryProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -152,11 +151,11 @@ it("leaves the tile around the media unclicked", async () => {
 
 it("shows no expand control outside a gallery", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GalleryFrame locator="asset://still-1" kind="image" caption="Still">
         <span>still</span>
       </GalleryFrame>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
@@ -189,7 +188,7 @@ it("closes an open gallery when the flow moves to another step", async () => {
   ];
   const view = (stage: Stage) => (
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SetupFlow<Stage>
           config={{
             labels: { title: "Game" },
@@ -198,7 +197,7 @@ it("closes an open gallery when the flow moves to another step", async () => {
             onStageChange: jest.fn()
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   const { rerender } = render(view("look"));

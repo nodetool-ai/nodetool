@@ -1,7 +1,5 @@
+import { ThemeRoot, UploadButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import { UploadButton } from "../UploadButton";
-import mockTheme from "../../../__mocks__/themeMock";
 import { queryInput } from "../../../test-utils/doubles";
 
 describe("UploadButton", () => {
@@ -13,27 +11,27 @@ describe("UploadButton", () => {
 
   it("renders with default tooltip", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
 
   it("renders with custom tooltip", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} tooltip="Upload Files" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
 
   it("has aria-label for accessibility", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} tooltip="Upload Document" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveAttribute("aria-label", "Upload Document");
   });
@@ -41,27 +39,27 @@ describe("UploadButton", () => {
   it("has aria-label matching tooltip prop", () => {
     const tooltipText = "Select files to upload";
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} tooltip={tooltipText} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveAttribute("aria-label", tooltipText);
   });
 
   it("uses default aria-label when tooltip is not provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveAttribute("aria-label", "Upload");
   });
 
   it("renders as IconButton when no label is provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const button = screen.getByRole("button");
     expect(button).toBeInTheDocument();
@@ -71,9 +69,9 @@ describe("UploadButton", () => {
 
   it("renders as Button with label when label is provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} label="Upload Files" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const button = screen.getByRole("button");
     expect(button).toBeInTheDocument();
@@ -82,9 +80,9 @@ describe("UploadButton", () => {
 
   it("calls onClick handler when clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button");
@@ -97,68 +95,68 @@ describe("UploadButton", () => {
 
   it("is disabled when disabled prop is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} disabled={true} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeDisabled();
   });
 
   it("renders with different icon variants", () => {
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} iconVariant="upload" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} iconVariant="file" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} iconVariant="cloud" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
 
   it("applies custom className", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} className="custom-class" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveClass("custom-class");
   });
 
   it("applies nodrag class by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveClass("nodrag");
   });
 
   it("does not apply nodrag class when nodrag is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} nodrag={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).not.toHaveClass("nodrag");
   });
 
   it("sets multiple attribute on file input when multiple is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} multiple={true} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const input = document.querySelector('input[type="file"]');
     expect(input).toHaveAttribute("multiple");
@@ -166,9 +164,9 @@ describe("UploadButton", () => {
 
   it("sets accept attribute on file input", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <UploadButton onFileSelect={mockOnFileSelect} accept="image/*" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const input = document.querySelector('input[type="file"]');
     expect(input).toHaveAttribute("accept", "image/*");

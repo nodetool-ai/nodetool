@@ -6,8 +6,8 @@
  * three participants read the first one, captioned "Model", as the picture
  * model and search it for one. Each caption names its job.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 jest.mock("../../../properties/LanguageModelSelect", () => ({
   __esModule: true,
@@ -18,12 +18,11 @@ jest.mock("../../../properties/ImageModelSelect", () => ({
   default: () => <div>image picker</div>
 }));
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { BriefModelFooterField } from "../BriefModelSelect";
 import { ImageModelFooterField, type LookStepControls } from "../LookStep";
 
 const renderWithTheme = (node: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{node}</ThemeProvider>);
+  render(<ThemeRoot>{node}</ThemeRoot>);
 
 describe("image flow footer model captions", () => {
   it("captions the brief's language model as the brief model", () => {

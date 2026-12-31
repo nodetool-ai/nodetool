@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-public-app-page-2ef50e-sx-1 {
+    height: 100vh;
+    padding-inline: var(--nt-space-lg);
+  }
+
+  .nt-web-public-app-page-2ef50e-sx-2 {
+    height: 100vh;
+  }
+
+  .nt-web-public-app-page-2ef50e-sx-3 {
+    height: 100vh;
+    min-height: 0;
+  }
+
+  .nt-web-public-app-page-2ef50e-sx-4 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-md);
+  }
+}

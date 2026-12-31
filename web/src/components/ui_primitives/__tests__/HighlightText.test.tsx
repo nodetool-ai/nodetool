@@ -2,17 +2,15 @@
  * Tests for HighlightText component
  */
 
+import { ThemeRoot, HighlightText } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import { HighlightText } from "../HighlightText";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const renderWithTheme = (component: React.ReactElement) => {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       {component}
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

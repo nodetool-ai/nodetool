@@ -5,7 +5,7 @@ import {
   resolvePlayStartMs,
   SeekLatencyTracker,
   videoRateMode
-} from "../playbackSync";
+} from "@nodetool-ai/timeline-editor/preview";
 
 describe("videoRateMode (F12)", () => {
   it("multiplies the clip rate by the shuttle rate", () => {

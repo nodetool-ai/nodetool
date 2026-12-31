@@ -1,0 +1,678 @@
+@layer nt.editors {
+  /* PianoRollPanel */
+  .nt-timeline-midi-panel-handle {
+    height: 6px;
+    cursor: ns-resize;
+    flex-shrink: 0;
+    background-color: var(--nt-color-divider);
+    transition: background-color var(--nt-motion-fast) ease;
+    outline: none;
+    touch-action: none;
+  }
+
+  .nt-timeline-midi-panel-handle:hover,
+  .nt-timeline-midi-panel-handle[data-dragging="true"] {
+    background-color: var(--nt-color-primary);
+  }
+
+  .nt-timeline-midi-panel-handle:focus-visible {
+    background-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 2px var(--nt-color-primary);
+  }
+
+  .nt-timeline-midi-panel {
+    flex-shrink: 0;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-timeline-midi-panel[data-fill="true"] {
+    flex: 1 1 0;
+  }
+
+  /* LaneResizeHandle */
+  .nt-timeline-lane-resize-handle {
+    height: 4px;
+    flex-shrink: 0;
+    cursor: ns-resize;
+    touch-action: none;
+    outline: none;
+    background-color: var(--nt-color-divider);
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-timeline-lane-resize-handle:hover,
+  .nt-timeline-lane-resize-handle:focus-visible,
+  .nt-timeline-lane-resize-handle[data-dragging] {
+    background-color: var(--nt-color-primary);
+  }
+
+  /* Shared MIDI / Step Editor layout */
+  .nt-timeline-midi-root {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    background-color: var(--nt-color-bg);
+    outline: none;
+  }
+
+  .nt-timeline-midi-root:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--nt-color-primary);
+  }
+
+  .nt-timeline-midi-body {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-timeline-midi-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-timeline-midi-grid-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  .nt-timeline-midi-playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    pointer-events: none;
+    background-color: var(--nt-color-secondary);
+  }
+
+  .nt-timeline-midi-help-tag {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    position: absolute;
+    padding-inline: var(--nt-space-xs);
+    white-space: pre;
+    pointer-events: none;
+    border-radius: var(--nt-radius-xs);
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: var(--nt-shadow-sm);
+  }
+
+  .nt-timeline-midi-toolbar {
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    row-gap: var(--nt-space-xs);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-midi-tool-btn {
+    width: auto;
+    padding-inline: var(--nt-space-xs);
+    gap: var(--nt-space-micro);
+  }
+
+  .nt-timeline-midi-position {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    white-space: pre;
+    min-width: 18ch;
+    text-align: center;
+  }
+
+  .nt-timeline-midi-select-narrow {
+    width: 11ch;
+  }
+
+  .nt-timeline-midi-zoom-slider {
+    width: 72px;
+  }
+
+  .nt-timeline-midi-toolbar-end {
+    margin-left: auto;
+  }
+
+  /* PianoRoll canvases & lane controls */
+  .nt-timeline-midi-keyboard-col {
+    width: 56px;
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-midi-keyboard-canvas {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    display: block;
+    width: 100%;
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  .nt-timeline-midi-ruler-canvas {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    display: block;
+    width: 100%;
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  .nt-timeline-midi-grid-canvas {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    border-radius: var(--nt-radius-xs);
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-timeline-midi-velocity-canvas {
+    display: block;
+    width: 100%;
+    cursor: ns-resize;
+    touch-action: none;
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-midi-curve-canvas {
+    display: block;
+    width: 100%;
+    cursor: crosshair;
+    touch-action: none;
+    outline: none;
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-midi-lane-header {
+    height: 28px;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .nt-timeline-midi-lane-select {
+    width: auto;
+    flex: none;
+  }
+
+  .nt-timeline-midi-cc-input {
+    width: 76px;
+  }
+
+  /* PianoRollRegionStrip */
+  .nt-timeline-region-strip {
+    position: relative;
+    height: 14px;
+    flex-shrink: 0;
+    overflow: hidden;
+    background-color: var(--nt-color-action-disabled-bg);
+  }
+
+  .nt-timeline-region-strip-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    overflow: hidden;
+    background-color: color-mix(in srgb, var(--nt-timeline-region-fill, var(--nt-color-primary)) 30%, transparent);
+    border-top: 2px solid var(--nt-timeline-region-fill, var(--nt-color-primary));
+    color: var(--nt-color-text);
+  }
+
+  .nt-timeline-region-strip-label {
+    white-space: nowrap;
+    padding-inline: var(--nt-space-xs);
+    line-height: 1;
+  }
+
+  /* PianoRollInspector & NoteSelectionInspector */
+  .nt-timeline-midi-inspector {
+    width: 176px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: var(--nt-space-sm);
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-midi-inspector-group-body {
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-timeline-midi-inspector-title-col {
+    min-width: 0;
+  }
+
+  .nt-timeline-midi-inspector-clip-icon {
+    color: var(--nt-timeline-clip-color, var(--nt-color-primary));
+  }
+
+  .nt-timeline-note-field-label {
+    white-space: nowrap;
+    width: 6ch;
+    flex-shrink: 0;
+  }
+
+  /* StepEditor */
+  .nt-timeline-step-editor-inspector {
+    width: 216px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: var(--nt-space-md);
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-step-editor-clip-row {
+    min-width: 0;
+  }
+
+  .nt-timeline-step-editor-lanes-col {
+    width: 132px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-step-editor-lanes-spacer {
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-step-editor-lanes-viewport {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-timeline-step-editor-events {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .nt-timeline-step-editor-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-timeline-step-editor-empty {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-timeline-step-editor-playing-step {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    visibility: hidden;
+    pointer-events: none;
+    box-sizing: border-box;
+    border: 2px solid var(--nt-color-secondary);
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-timeline-step-lane-header {
+    padding-inline: var(--nt-space-sm);
+    cursor: pointer;
+    overflow: hidden;
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: transparent;
+  }
+
+  .nt-timeline-step-lane-header[data-selected="true"] {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-timeline-step-lane-more {
+    margin-left: auto;
+  }
+
+  /* StepSequencer */
+  .nt-timeline-step-seq {
+    flex: 1 1 0;
+    min-height: 0;
+    outline: none;
+  }
+
+  .nt-timeline-step-seq:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--nt-color-primary);
+  }
+
+  .nt-timeline-step-seq-bar {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+
+  .nt-timeline-step-seq-bar2-left {
+    min-width: 216px;
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-step-seq-spacer {
+    flex: 1;
+  }
+
+  .nt-timeline-step-seq-mode-group {
+    margin-left: var(--nt-space-sm);
+  }
+
+  .nt-timeline-step-seq-mode-onoff {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    min-width: 72px;
+  }
+
+  .nt-timeline-step-seq-mode-select {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    min-width: 140px;
+    justify-content: space-between;
+  }
+
+  .nt-timeline-step-seq-midi-out[data-active="true"] {
+    color: var(--nt-color-success);
+  }
+
+  .nt-timeline-step-seq-live-rec[data-active="true"] {
+    color: var(--nt-color-error);
+  }
+
+  .nt-timeline-step-seq-icon-sm {
+    font-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-timeline-step-seq-icon-sm-muted {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-timeline-step-seq-icon-xs {
+    font-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-timeline-step-seq-icon-xs-color {
+    font-size: var(--nt-icon-size-xs);
+    color: var(--nt-timeline-row-color, var(--nt-color-primary));
+  }
+
+  .nt-timeline-step-seq-viewport {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .nt-timeline-step-seq-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-timeline-step-seq-convert {
+    flex: 1;
+    padding: var(--nt-space-xl);
+  }
+
+  /* StepSequencerGrid */
+  .nt-timeline-step-row-header {
+    width: 232px;
+    flex-shrink: 0;
+    position: sticky;
+    left: 0;
+    z-index: var(--nt-z-raised);
+    box-sizing: border-box;
+    padding: 0 var(--nt-space-xs) 0 var(--nt-space-sm);
+    background-color: var(--nt-color-surface);
+    border-bottom: 1px solid var(--nt-color-divider);
+    border-right: 1px solid var(--nt-color-divider);
+    cursor: pointer;
+  }
+
+  .nt-timeline-step-row-header[data-static="true"] {
+    cursor: default;
+  }
+
+  .nt-timeline-step-row-header[data-selected="true"] {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-timeline-step-row-header[data-drop-target="true"] {
+    box-shadow: inset 0 2px 0 var(--nt-color-primary);
+  }
+
+  .nt-timeline-step-row-stripe {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background-color: var(--nt-timeline-row-color, var(--nt-color-primary));
+  }
+
+  .nt-timeline-step-row-inline {
+    position: absolute;
+    right: var(--nt-space-xs);
+    top: var(--nt-space-micro);
+    background-color: var(--nt-color-surface);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .nt-timeline-step-row-inline[data-place="lower"] {
+    top: auto;
+    bottom: var(--nt-space-micro);
+  }
+
+  .nt-timeline-step-row-inline[data-place="contained"] {
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  .nt-timeline-step-row-header:hover .nt-timeline-step-row-inline,
+  .nt-timeline-step-row-header:focus-within .nt-timeline-step-row-inline {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .nt-timeline-step-row-header:hover .nt-timeline-step-row-rest-label,
+  .nt-timeline-step-row-header:focus-within .nt-timeline-step-row-rest-label {
+    visibility: hidden;
+  }
+
+  .nt-timeline-step-row-inline-host {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+  }
+
+  .nt-timeline-step-row-inline-host[data-stretch="true"] {
+    align-self: stretch;
+  }
+
+  .nt-timeline-step-row-assign {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+  }
+
+  .nt-timeline-step-row-assign:focus-visible {
+    outline: var(--nt-focus-ring);
+  }
+
+  .nt-timeline-step-row-name {
+    min-width: 0;
+  }
+
+  .nt-timeline-step-row-rest-label {
+    font-size: var(--nt-icon-size-xs);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-timeline-step-row-lower {
+    padding-left: var(--nt-space-xl);
+  }
+
+  .nt-timeline-step-row-inline-btn {
+    min-width: var(--nt-control-height-xs);
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+  }
+
+  .nt-timeline-step-row-colors {
+    padding: var(--nt-space-xs) var(--nt-space-md);
+  }
+
+  .nt-timeline-step-strip-canvas {
+    display: block;
+    touch-action: none;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+  }
+
+  /* StepSequencerInspector */
+  .nt-timeline-step-inspector {
+    width: 260px;
+    flex-shrink: 0;
+    min-height: 0;
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-step-inspector-scroll {
+    flex: 1;
+    min-height: 0;
+    padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-timeline-step-inspector-end {
+    margin-left: auto;
+  }
+
+  .nt-timeline-step-inspector-assign-btn {
+    margin-left: auto;
+    justify-content: flex-end;
+  }
+
+  .nt-timeline-step-inspector-empty {
+    padding: var(--nt-space-md);
+  }
+
+  /* StepLearnKeyboard */
+  .nt-timeline-learn-keyboard {
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+
+  /* PatternRegionNotice */
+  .nt-timeline-pattern-notice {
+    flex: 1;
+    min-height: 0;
+    padding: var(--nt-space-md);
+  }
+
+  .nt-timeline-pattern-readonly {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    user-select: none;
+    overflow: hidden;
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-timeline-pattern-readonly-scroll {
+    height: 100%;
+  }
+
+  .nt-timeline-pattern-readonly-row {
+    min-height: 100%;
+  }
+
+  .nt-timeline-pattern-readonly-keyboard {
+    width: 56px;
+    flex-shrink: 0;
+    pointer-events: none;
+  }
+
+  .nt-timeline-pattern-readonly-notes {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  .nt-timeline-pattern-readonly-note {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1px solid var(--nt-color-bg);
+    border-radius: var(--nt-radius-xs);
+    background-color: var(--nt-color-primary);
+  }
+
+  .nt-timeline-pattern-readonly-note[data-view="stepEditor"] {
+    bottom: 0;
+  }
+
+  /* StepPatternBrowser */
+  .nt-timeline-step-browser {
+    width: 240px;
+    flex-shrink: 0;
+    min-height: 0;
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-step-browser-search {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-timeline-step-browser-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-timeline-step-browser-empty {
+    padding: var(--nt-space-xs) var(--nt-space-md);
+  }
+
+  .nt-timeline-step-browser-folder-icon {
+    font-size: var(--nt-icon-size-sm);
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-step-browser-user {
+    min-height: calc(var(--nt-space-xxxl) * 2);
+  }
+
+  .nt-timeline-step-browser-user[data-drop-target="true"] {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-timeline-step-browser-entry-nested {
+    padding-left: calc(var(--nt-space-md) * var(--nt-timeline-depth, 1));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-timeline-midi-panel-handle,
+    .nt-timeline-lane-resize-handle,
+    .nt-timeline-step-row-inline {
+      transition: none;
+    }
+  }
+}

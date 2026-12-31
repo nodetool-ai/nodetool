@@ -1,0 +1,53 @@
+@layer nt.editors {
+  .nt-web-packages-menu-358f9c-sx-1 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-web-packages-menu-358f9c-sx-2 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-packages-menu-358f9c-sx-3 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-packages-menu-358f9c-sx-4 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-md);
+    border-radius: var(--nt-radius-xl);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-packages-menu-358f9c-sx-5 {
+    max-width: 880px;
+  }
+
+  .nt-web-packages-menu-358f9c-sx-6 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-lg);
+    border-radius: var(--nt-radius-xl);
+    border: 1px dashed var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-packages-pack-row {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-md);
+    border-radius: var(--nt-radius-xl);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    transition: border-color var(--nt-motion-fast);
+  }
+
+  .nt-packages-pack-row:hover {
+    border-color: var(--nt-color-overlay-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-packages-pack-row {
+      transition: none;
+    }
+  }
+}

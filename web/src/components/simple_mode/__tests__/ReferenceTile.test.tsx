@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
@@ -25,13 +24,17 @@ const marta: Entity = {
 describe("ReferenceTile", () => {
   it("frames landscape stills full-bleed with upper-center face-safe positioning and switches tall portraits to contain", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReferenceTile entity={marta} onEdit={jest.fn()} onRemove={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const img = screen.getByRole("img", { name: "Marta" });
-    expect(img).toHaveStyle({ objectFit: "cover" });
+    expect(img).toHaveClass("nt-responsive-image__img");
+    expect(img).not.toHaveClass("nt-responsive-image__img--fit-contain");
+    expect(img.closest(".nt-web-reference-tile-thumb")).not.toHaveClass(
+      "nt-web-reference-tile-thumb--portrait"
+    );
 
     Object.defineProperty(img, "naturalWidth", {
       configurable: true,
@@ -43,6 +46,9 @@ describe("ReferenceTile", () => {
     });
     fireEvent.load(img);
 
-    expect(img).toHaveStyle({ objectFit: "contain" });
+    expect(img).toHaveClass("nt-responsive-image__img--fit-contain");
+    expect(img.closest(".nt-web-reference-tile-thumb")).toHaveClass(
+      "nt-web-reference-tile-thumb--portrait"
+    );
   });
 });

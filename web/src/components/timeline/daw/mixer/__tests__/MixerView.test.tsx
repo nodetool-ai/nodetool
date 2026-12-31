@@ -4,20 +4,19 @@
  * document as one undo entry.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../../stores/timeline/TimelineStore";
-import { MixerView } from "../MixerView";
+} from "../../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../../editor_host/timeline/TimelineStore";
+import { MixerView } from "@nodetool-ai/timeline-editor/daw";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;
@@ -28,7 +27,7 @@ class FakePointerEvent extends MouseEvent {
 }
 Object.defineProperty(window, "PointerEvent", { configurable: true, value: FakePointerEvent });
 
-jest.mock("../EffectDevicePopover", () => ({
+jest.mock("../../../../../../../packages/timeline-editor/src/components/daw/mixer/EffectDevicePopover", () => ({
   EffectDevicePopover: ({ open }: { open: { effectId: string } | null }) =>
     open ? <div data-testid="effect-popover">{open.effectId}</div> : null
 }));
@@ -44,11 +43,11 @@ function setup(onOpenDevice?: (trackId: string) => void): TimelineInstance {
     clips: []
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <MixerView onOpenDevice={onOpenDevice} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return instance;
 }

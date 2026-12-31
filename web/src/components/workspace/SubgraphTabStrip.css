@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-subgraph-tab-strip
+    [data-dock-tab]:not([data-dock-tab="subgraph-host"])[aria-selected="true"]::before {
+    background-color: var(--subgraph-accent);
+  }
+}

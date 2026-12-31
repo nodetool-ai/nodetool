@@ -1,0 +1,81 @@
+@layer nt.editors {
+  .save-to-folder-popover-paper {
+    min-width: 240px;
+  }
+
+  .save-to-folder-menu {
+    padding: var(--nt-space-xs) 0;
+  }
+
+  .save-to-folder-menu .folder-menu-header {
+    display: block;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-surface-overlay);
+    line-height: var(--nt-control-height-xs);
+    padding: 0 var(--nt-space-lg);
+  }
+
+  .save-to-folder-menu .folder-menu-scroll {
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  .save-to-folder-menu .folder-menu-item {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+    min-height: var(--nt-control-height-sm);
+    margin: 0 var(--nt-space-xs);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    gap: var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .save-to-folder-menu .folder-menu-item:hover,
+  .save-to-folder-menu .folder-menu-item:focus-visible {
+    background-color: var(--nt-color-action-hover);
+    outline: none;
+  }
+
+  .save-to-folder-menu .folder-menu-icon {
+    display: inline-flex;
+    color: var(--nt-color-text-secondary);
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .save-to-folder-menu .folder-menu-footer {
+    margin-top: var(--nt-space-xs);
+    padding-top: var(--nt-space-xs);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .save-to-folder-menu .folder-menu-new-input {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-lg);
+  }
+
+  @media (pointer: coarse) {
+    .save-to-folder-menu .folder-menu-item {
+      min-height: var(--nt-control-height-xl);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .save-to-folder-menu .folder-menu-item {
+      transition: none;
+    }
+  }
+}

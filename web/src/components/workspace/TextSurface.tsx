@@ -11,12 +11,14 @@ import ErrorBanner from "../support/ErrorBanner";
 import TextDocumentEditor from "./TextDocumentEditor";
 import TextPreview from "./TextPreview";
 import SpreadsheetDocumentEditor from "./SpreadsheetDocumentEditor";
-import DocumentEditor from "../documentEditor/DocumentEditor";
+import DocumentEditor from "../../editor_host/document/DocumentEditor";
+import { DocumentCrossEditorBridge } from "./editor_bridges/DocumentCrossEditorBridge";
 import {
   isSpreadsheetAsset,
   languageFromAsset
 } from "../../utils/assetLanguage";
 import { WithDocumentBar, workspaceDocumentBar } from "./documentBarParts";
+import "./TextSurface.css";
 
 interface TextSurfaceProps {
   refId: string;
@@ -60,7 +62,7 @@ const TextSurface = ({ refId, mode, active, tab }: TextSurfaceProps) => {
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <LoadingSpinner text={t("i18n-next84.textSurface.loading")} />
         </FlexColumn>
@@ -75,7 +77,7 @@ const TextSurface = ({ refId, mode, active, tab }: TextSurfaceProps) => {
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center", p: 2 }}
+          className="nt-web-text-surface-59e4bc-sx-1"
         >
           <ErrorBanner
             onRetry={() => void refetch()}
@@ -104,7 +106,11 @@ const TextSurface = ({ refId, mode, active, tab }: TextSurfaceProps) => {
   }
 
   if (languageFromAsset(asset) === "markdown") {
-    return <DocumentEditor asset={asset} documentBar={documentBar} />;
+    return (
+      <DocumentCrossEditorBridge>
+        <DocumentEditor asset={asset} documentBar={documentBar} />
+      </DocumentCrossEditorBridge>
+    );
   }
 
   if (mode === "edit") {

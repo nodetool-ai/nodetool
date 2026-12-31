@@ -1,0 +1,243 @@
+{
+  "name": "@nodetool-ai/timeline-editor",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Timeline editing, tracks, compositing and playback for React",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "nodetool": {
+    "layer": "F3"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.tsx",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./store": {
+      "nodetool-dev": "./src/stores/TimelineStore.ts",
+      "types": "./dist/stores/TimelineStore.d.ts",
+      "import": "./dist/stores/TimelineStore.js",
+      "default": "./dist/stores/TimelineStore.js"
+    },
+    "./live": {
+      "nodetool-dev": "./src/stores/timelineLiveSession.ts",
+      "types": "./dist/stores/timelineLiveSession.d.ts",
+      "import": "./dist/stores/timelineLiveSession.js",
+      "default": "./dist/stores/timelineLiveSession.js"
+    },
+    "./instance": {
+      "nodetool-dev": "./src/stores/TimelineInstance.tsx",
+      "types": "./dist/stores/TimelineInstance.d.ts",
+      "import": "./dist/stores/TimelineInstance.js",
+      "default": "./dist/stores/TimelineInstance.js"
+    },
+    "./services": {
+      "nodetool-dev": "./src/services.ts",
+      "types": "./dist/services.d.ts",
+      "import": "./dist/services.js",
+      "default": "./dist/services.js"
+    },
+    "./viewer": {
+      "nodetool-dev": "./src/TimelineViewer.tsx",
+      "types": "./dist/TimelineViewer.d.ts",
+      "import": "./dist/TimelineViewer.js",
+      "default": "./dist/TimelineViewer.js"
+    },
+    "./readTimeline": {
+      "nodetool-dev": "./src/readTimeline.ts",
+      "types": "./dist/readTimeline.d.ts",
+      "import": "./dist/readTimeline.js",
+      "default": "./dist/readTimeline.js"
+    },
+    "./bindings": {
+      "nodetool-dev": "./src/bindings.ts",
+      "types": "./dist/bindings.d.ts",
+      "import": "./dist/bindings.js",
+      "default": "./dist/bindings.js"
+    },
+    "./midi": {
+      "nodetool-dev": "./src/midi.ts",
+      "types": "./dist/midi.d.ts",
+      "import": "./dist/midi.js",
+      "default": "./dist/midi.js"
+    },
+    "./daw": {
+      "nodetool-dev": "./src/daw.ts",
+      "types": "./dist/daw.d.ts",
+      "import": "./dist/daw.js",
+      "default": "./dist/daw.js"
+    },
+    "./inspector": {
+      "nodetool-dev": "./src/inspector.ts",
+      "types": "./dist/inspector.d.ts",
+      "import": "./dist/inspector.js",
+      "default": "./dist/inspector.js"
+    },
+    "./transcript": {
+      "nodetool-dev": "./src/transcript.ts",
+      "types": "./dist/transcript.d.ts",
+      "import": "./dist/transcript.js",
+      "default": "./dist/transcript.js"
+    },
+    "./preview": {
+      "nodetool-dev": "./src/preview.ts",
+      "types": "./dist/preview.d.ts",
+      "import": "./dist/preview.js",
+      "default": "./dist/preview.js"
+    },
+    "./stores": {
+      "nodetool-dev": "./src/stores.ts",
+      "types": "./dist/stores.d.ts",
+      "import": "./dist/stores.js",
+      "default": "./dist/stores.js"
+    },
+    "./tracks": {
+      "nodetool-dev": "./src/tracks.ts",
+      "types": "./dist/tracks.d.ts",
+      "import": "./dist/tracks.js",
+      "default": "./dist/tracks.js"
+    },
+    "./render": {
+      "nodetool-dev": "./src/render.ts",
+      "types": "./dist/render.d.ts",
+      "import": "./dist/render.js",
+      "default": "./dist/render.js"
+    },
+    "./hooks": {
+      "nodetool-dev": "./src/hooks.ts",
+      "types": "./dist/hooks.d.ts",
+      "import": "./dist/hooks.js",
+      "default": "./dist/hooks.js"
+    },
+    "./perf": {
+      "nodetool-dev": "./src/perf.ts",
+      "types": "./dist/perf.d.ts",
+      "import": "./dist/perf.js",
+      "default": "./dist/perf.js"
+    },
+    "./operations": {
+      "nodetool-dev": "./src/operations.ts",
+      "types": "./dist/operations.d.ts",
+      "import": "./dist/operations.js",
+      "default": "./dist/operations.js"
+    },
+    "./probeMediaDuration": {
+      "nodetool-dev": "./src/probeMediaDuration.ts",
+      "types": "./dist/probeMediaDuration.d.ts",
+      "import": "./dist/probeMediaDuration.js",
+      "default": "./dist/probeMediaDuration.js"
+    },
+    "./styles.css": {
+      "nodetool-dev": "./src/styles.css",
+      "types": "./dist/styles.css.d.ts",
+      "default": "./dist/styles.css"
+    },
+    "./harmony.css": {
+      "nodetool-dev": "./src/components/daw/harmony/harmony.css",
+      "default": "./dist/components/daw/harmony/harmony.css"
+    },
+    "./fonts.css": {
+      "nodetool-dev": "./src/fonts.css",
+      "default": "./dist/fonts.css"
+    },
+    "./fablesynth-editor.css": {
+      "nodetool-dev": "./src/fablesynth-editor.css",
+      "default": "./dist/fablesynth-editor.css"
+    },
+    "./components/render/TimelineRenderer": {
+      "nodetool-dev": "./src/components/render/TimelineRenderer.ts",
+      "types": "./dist/components/render/TimelineRenderer.d.ts",
+      "import": "./dist/components/render/TimelineRenderer.js",
+      "default": "./dist/components/render/TimelineRenderer.js"
+    },
+    "./components/render/encodeAudio": {
+      "nodetool-dev": "./src/components/render/encodeAudio.ts",
+      "types": "./dist/components/render/encodeAudio.d.ts",
+      "import": "./dist/components/render/encodeAudio.js",
+      "default": "./dist/components/render/encodeAudio.js"
+    },
+    "./hooks/useLoadTimelineIntoStore": {
+      "nodetool-dev": "./src/hooks/useLoadTimelineIntoStore.ts",
+      "types": "./dist/hooks/useLoadTimelineIntoStore.d.ts",
+      "import": "./dist/hooks/useLoadTimelineIntoStore.js",
+      "default": "./dist/hooks/useLoadTimelineIntoStore.js"
+    },
+    "./hooks/useTimelineExport": {
+      "nodetool-dev": "./src/hooks/useTimelineExport.ts",
+      "types": "./dist/hooks/useTimelineExport.d.ts",
+      "import": "./dist/hooks/useTimelineExport.js",
+      "default": "./dist/hooks/useTimelineExport.js"
+    },
+    "./instruments": {
+      "nodetool-dev": "./src/components/daw/devices/fablesynthDevices.ts",
+      "types": "./dist/components/daw/devices/fablesynthDevices.d.ts",
+      "import": "./dist/components/daw/devices/fablesynthDevices.js",
+      "default": "./dist/components/daw/devices/fablesynthDevices.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs && node scripts/copy-resources.mjs && node ../../scripts/build-package-css.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/document-cores-wasm": "*",
+    "@nodetool-ai/timeline": "*",
+    "@nodetool-ai/model3d": "*",
+    "mediabunny": "^1.46.0",
+    "@mediabunny/mp3-encoder": "1.59.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/michroma": "^5.3.0",
+    "fflate": "^0.8.2"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0",
+    "three": "^0.185.1",
+    "meshoptimizer": "^1.1.1",
+    "lexical": "^0.46.0",
+    "@lexical/react": "^0.46.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "@nodetool-ai/editor-host-memory": "*",
+    "@webgpu/types": "^0.1.70",
+    "@testing-library/react": "^16.3.2",
+    "jsdom": "^26.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "lexical": {
+      "optional": true
+    },
+    "@lexical/react": {
+      "optional": true
+    }
+  }
+}

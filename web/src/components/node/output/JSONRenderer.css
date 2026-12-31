@@ -1,0 +1,66 @@
+@layer nt.editors {
+  .nt-web-jsonrenderer-19a093-json-styles {
+    background-color: transparent;
+    height: 100%;
+    width: 100%;
+    padding: var(--nt-space-xs);
+    overflow: auto;
+    user-select: text;
+    cursor: text;
+    position: relative;
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .json-content {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+    padding: var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .actions {
+    position: absolute;
+    max-width: 50%;
+    left: 5.5em;
+    bottom: .1em;
+    top: unset;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: row;
+    gap: var(--nt-space-md);
+    z-index: var(--nt-z-dropdown);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .actions button {
+    min-width: unset;
+    width: auto;
+    line-height: 1.5em;
+    padding: var(--nt-space-xs) var(--nt-space-xs) 0 var(--nt-space-xs);
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .token.property {
+    color: var(--nt-color-info);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .token.string {
+    color: var(--nt-color-warning);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .token.number {
+    color: var(--nt-color-success);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .token.boolean {
+    color: var(--nt-color-primary);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .token.null {
+    color: var(--nt-color-primary);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .token.punctuation {
+    color: var(--nt-color-text);
+  }
+  .nt-web-jsonrenderer-19a093-json-styles .token.operator {
+    color: var(--nt-color-text);
+  }
+}

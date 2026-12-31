@@ -1,17 +1,18 @@
 import { findInstrumentPreset, type BassMidiInstrument } from "@nodetool-ai/timeline";
 
-import { BASS_PARAMS, defaultBassParams } from "../../fablesynth/bass/params";
-import { FACTORY_PATCHES } from "../../fablesynth/bass/patches";
 import {
+  BASS_PARAMS,
   BL1_CORE_PARAMS,
+  FACTORY_PATCHES,
   bl1FactoryPatchParams,
   bl1InstrumentFromParams,
   bl1ParamRecord,
   bl1ParamsFromCore,
   changedBl1Params,
   clampBl1Param,
+  defaultBassParams,
   setBl1Param
-} from "../bl1Params";
+} from "@nodetool-ai/timeline-editor/daw";
 
 function preset(id: string): BassMidiInstrument {
   const instrument = findInstrumentPreset(id)?.instrument;

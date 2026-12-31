@@ -12,6 +12,7 @@ import DashboardExampleSketches from "./DashboardExampleSketches";
 import DashboardExampleStoryboards from "./DashboardExampleStoryboards";
 import DashboardExampleTimelines from "./DashboardExampleTimelines";
 import DashboardTemplates from "./DashboardTemplates";
+import "./ExamplesPage.css";
 
 /**
  * Full-screen Examples page. Reachable from the rail's Examples icon; wraps the shipped
@@ -44,7 +45,7 @@ const ExamplesPage: React.FC = () => {
             setTab(value);
           }
         }}
-        sx={{ flexShrink: 0, borderBottom: 1, borderColor: "divider" }}
+        className="nt-web-examples-page-b5d909-sx-1"
       />
       {activeTab === "apps" ? (
         <DashboardExampleApps />

@@ -1,7 +1,6 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Workflow graph viewer app — the React tree for the standalone graph viewer.
- * Reuses the real nodetool BaseNode component with proper MUI theme and CSS.
+ * Reuses the real nodetool BaseNode component with canonical theme and CSS.
  * No backend needed — workflow data comes via ?data=<base64 JSON> param.
  * Mounted by graph-entry.tsx.
  */
@@ -19,7 +18,6 @@ import {
 } from "@xyflow/react";
 
 import { ThemeRoot } from "./components/ui_primitives";
-import ThemeNodetool from "./components/themes/ThemeNodetool";
 
 // Nodetool stores — seed metadata only (no NodeStore)
 import useMetadataStore from "./stores/MetadataStore";
@@ -56,6 +54,7 @@ import {
   isObjectLike,
   isString
 } from "./utils/typePredicates";
+import "./GraphViewerApp.css";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, enabled: false } }
@@ -233,7 +232,7 @@ function GraphInner({
   return (
     <div
       data-ready={ready ? "true" : "false"}
-      style={{ width: "100vw", height: "100vh" }}
+      className="nt-graph-viewer-canvas"
     >
       <ReactFlow
         nodes={nodes}
@@ -367,20 +366,7 @@ export default function App() {
 
   if (error) {
     return (
-      <div
-        data-ready="error"
-        style={{
-          width: "100vw",
-          height: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "#0F172A",
-          color: "#ef4444",
-          fontFamily: "monospace",
-          fontSize: 16
-        }}
-      >
+      <div data-ready="error" className="nt-graph-viewer-error">
         {error}
       </div>
     );
@@ -388,17 +374,7 @@ export default function App() {
 
   if (!graphData) {
     return (
-      <div
-        style={{
-          width: "100vw",
-          height: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "#0F172A",
-          color: "#64748B"
-        }}
-      >
+      <div className="nt-graph-viewer-loading">
         {t("screen_remaining.graphViewer.loading")}
       </div>
     );
@@ -406,7 +382,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <MenuProvider>
           <WorkflowManagerProvider queryClient={queryClient}>
             <ContextMenuProvider active={false}>

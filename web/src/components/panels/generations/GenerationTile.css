@@ -1,0 +1,39 @@
+@layer nt.editors {
+  .nt-web-generation-tile-root {
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition: border-color var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease, box-shadow var(--nt-motion-fast) ease;
+    padding: var(--nt-space-xs);
+    min-width: 0;
+    cursor: default;
+  }
+
+  .nt-web-generation-tile-root:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-generation-tile-root:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-web-generation-tile-clickable {
+    cursor: pointer;
+  }
+
+  .nt-web-generation-tile-0bd004-sx-1 {
+    position: relative;
+  }
+
+  .nt-web-generation-tile-0bd004-sx-2 {
+    min-width: 0;
+    padding-inline: var(--nt-space-micro);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-generation-tile-root {
+      transition: none;
+    }
+  }
+}

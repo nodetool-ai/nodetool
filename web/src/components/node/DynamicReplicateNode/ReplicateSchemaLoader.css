@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-web-replicate-schema-loader-177870-sx-1 {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .nt-web-replicate-schema-loader-177870-sx-2 {
+    padding: var(--nt-space-xs);
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-replicate-schema-loader-177870-sx-2:hover {
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-replicate-schema-loader-177870-sx-3 {
+    position: absolute;
+    right: 0;
+    top: 0;
+    text-align: right;
+    transform: translateX(120%);
+    white-space: nowrap;
+  }
+}

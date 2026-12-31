@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import "@testing-library/jest-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import AntigravityCard from "../AntigravityCard";
 
 const mockStatus = jest.fn();
@@ -45,9 +44,9 @@ function setup() {
   const invalidate = jest.spyOn(client, "invalidateQueries");
   render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AntigravityCard />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { invalidate };

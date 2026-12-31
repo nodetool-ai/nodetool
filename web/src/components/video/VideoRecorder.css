@@ -1,0 +1,95 @@
+@layer nt.editors {
+  .nt-web-video-recorder-2e62a5-sx-1 {
+    margin: 0 0 var(--nt-space-md) 0;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-video-recorder-2e62a5-sx-2 {
+    font-size: var(--nt-font-size-label);
+    background-color: var(--nt-color-warning);
+    color: var(--nt-color-bg);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-web-video-recorder-2e62a5-sx-3 {
+    margin: var(--nt-space-xl) 0 var(--nt-space-md) 0;
+    color: var(--nt-color-text);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-video-recorder-2e62a5-styles {
+    background: var(--nt-color-surface);
+    min-height: 50px;
+    margin-top: var(--nt-space-md);
+  }
+  .nt-web-video-recorder-2e62a5-styles button {
+    font-size: var(--nt-font-size-label);
+    border: 0;
+    padding: var(--nt-space-micro);
+    margin: var(--nt-space-md);
+    color: var(--nt-color-primary);
+  }
+  .nt-web-video-recorder-2e62a5-styles button.device-button {
+    float: right;
+    margin-top: var(--nt-space-xs);
+  }
+  .nt-web-video-recorder-2e62a5-styles button.play-pause-button {
+    min-width: 4em;
+  }
+  .nt-web-video-recorder-2e62a5-styles .video-preview {
+    width: 100%;
+    max-height: 200px;
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-sm);
+    object-fit: contain;
+  }
+  .nt-web-video-recorder-2e62a5-styles .device-list {
+    position: relative;
+    max-width: 200px;
+    margin: var(--nt-space-sm);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-video-recorder-2e62a5-styles .device-select {
+    margin-top: var(--nt-space-md);
+  }
+  .nt-web-video-recorder-2e62a5-styles .device-select .select-container {
+    width: 100%;
+  }
+  .nt-web-video-recorder-2e62a5-styles .device-select .custom-select {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-text);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-video-recorder-2e62a5-styles .device-select .select-header {
+    padding: var(--nt-space-sm) var(--nt-space-xxl) var(--nt-space-sm) var(--nt-space-md);
+  }
+  .nt-web-video-recorder-2e62a5-styles .device-select.disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .nt-web-video-recorder-2e62a5-styles .toggle-on {
+    width: 10px;
+    height: 10px;
+    opacity: 1;
+  }
+  .nt-web-video-recorder-2e62a5-styles .toggle-off {
+    width: 10px;
+    height: 10px;
+    opacity: 0.6;
+  }
+  .nt-web-video-recorder-2e62a5-styles button.recording {
+    background-color: var(--nt-color-error);
+    margin-left: var(--nt-space-md);
+    color: var(--nt-color-bg);
+    min-width: 33px;
+  }
+  .nt-web-video-recorder-2e62a5-styles .error {
+    color: var(--nt-color-error);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.1em;
+  }
+}

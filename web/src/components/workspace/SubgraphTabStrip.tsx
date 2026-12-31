@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useWorkflowManagerStore } from "../../contexts/WorkflowManagerContext";
@@ -8,6 +8,7 @@ import {
 } from "../../stores/SubgraphTabsStore";
 import { SUBGRAPH_ACCENT_COLOR } from "../../constants/nodeTypes";
 import { DockTabStrip, type DockTab } from "../ui_primitives";
+import "./SubgraphTabStrip.css";
 
 /** Tab id of the host canvas itself; subgraph keys never take this form. */
 const HOST_TAB_ID = "subgraph-host";
@@ -94,12 +95,10 @@ const SubgraphTabStrip = ({
       onActivate={handleActivate}
       onClose={handleClose}
       focused
-      sx={{
-        // Violet, matching the SubgraphNode accent, so a subgraph canvas is
-        // never mistaken for the parent workflow's.
-        [`& [data-dock-tab]:not([data-dock-tab="${HOST_TAB_ID}"])[aria-selected="true"]::before`]:
-          { bgcolor: SUBGRAPH_ACCENT_COLOR }
-      }}
+      className="nt-web-subgraph-tab-strip"
+      style={
+        { "--subgraph-accent": SUBGRAPH_ACCENT_COLOR } as CSSProperties
+      }
     />
   );
 };

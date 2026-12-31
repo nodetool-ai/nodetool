@@ -5,29 +5,10 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  Caption,
-  Chip,
-  Divider,
-  FlexRow,
-  Surface,
-  Text,
-  Box,
-  BORDER_RADIUS,
-  ListGroup,
-  ListItemRow,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  EmptyState
-} from "../ui_primitives";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import RemoveIcon from "@mui/icons-material/Remove";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import TimelineIcon from "@mui/icons-material/Timeline";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
+import { Caption, Chip, CollapsibleSection, Divider, FlexRow, Surface, Text, Box, ListGroup, ListItemRow, EmptyState } from "../ui_primitives";
+import { AddOutlinedIcon as AddIcon, RemoveIcon, EditOutlinedIcon as EditIcon, TimelineIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
 import { GraphDiff, NodeChange, PropertyChange } from "../../utils/graphDiff";
+import "./VersionDiff.css";
 
 interface VersionDiffProps {
   diff: GraphDiff;
@@ -51,28 +32,21 @@ const renderPropertyChange = (change: PropertyChange) => {
       key={change.key}
       gap={1}
       align="flex-start"
-      sx={{
-        py: 0.5,
-        pl: 2
-      }}
+      className="nt-web-version-diff-f099f4-sx-1"
     >
       <Caption
-        sx={{ minWidth: 80, color: "text.secondary", fontWeight: 500 }}
+        className="nt-web-version-diff-f099f4-sx-2"
       >
         {change.key}:
       </Caption>
-      <Box sx={{ flex: 1 }}>
+      <Box className="nt-web-version-diff-f099f4-sx-3">
         <Caption
-          sx={{
-            color: "error.main",
-            textDecoration: "line-through",
-            display: "block"
-          }}
+          className="nt-web-version-diff-f099f4-sx-4"
         >
           {formatValue(change.oldValue)}
         </Caption>
         <Caption
-          sx={{ color: "success.main", display: "block" }}
+          className="nt-web-version-diff-f099f4-sx-5"
         >
           {formatValue(change.newValue)}
         </Caption>
@@ -88,11 +62,9 @@ const NodeDiffItem: React.FC<{
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
   return (
   <ListItemRow
-    sx={{
-      bgcolor: type === "added" ? "rgba(46, 125, 50, 0.1)" : "rgba(211, 47, 47, 0.1)",
-      borderRadius: BORDER_RADIUS.xs,
-      mb: 0.5
-    }}
+    className={`nt-web-version-diff-f099f4-sx-6 ${
+      type === "added" ? "nt-version-diff-item--added" : "nt-version-diff-item--removed"
+    }`}
     icon={
       type === "added" ? (
         <AddIcon color="success" fontSize="small" />
@@ -117,18 +89,12 @@ const ModifiedNodeItem: React.FC<{ nodeChange: NodeChange }> = memo(({
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
   return (
-  <Accordion
-    sx={{
-      bgcolor: "rgba(237, 108, 2, 0.1)",
-      mb: 0.5,
-      "&:before": { display: "none" }
-    }}
-    disableGutters
-  >
-    <AccordionSummary
-      expandIcon={<ExpandMoreIcon />}
-      sx={{ minHeight: 48 }}
-    >
+  <CollapsibleSection
+    compact
+    iconPosition="end"
+    defaultOpen={false}
+    className="nt-web-version-diff-f099f4-sx-7"
+    title={
       <FlexRow
         gap={1}
         align="center"
@@ -142,16 +108,17 @@ const ModifiedNodeItem: React.FC<{ nodeChange: NodeChange }> = memo(({
           label={t("versionDiff.changeCount", { count: nodeChange.changes.length })}
           compact
           color="warning"
-          sx={{ ml: "auto", mr: 1 }}
+          className="nt-web-version-diff-f099f4-sx-9"
         />
       </FlexRow>
-    </AccordionSummary>
-    <AccordionDetails sx={{ pt: 0 }}>
+    }
+  >
+    <Box className="nt-web-version-diff-f099f4-sx-10">
       {nodeChange.changes.map((change) =>
         renderPropertyChange(change)
       )}
-    </AccordionDetails>
-  </Accordion>
+    </Box>
+  </CollapsibleSection>
   );
 });
 
@@ -160,15 +127,9 @@ const EdgeDiffItem: React.FC<{
   type: "added" | "removed";
 }> = memo(({ edge, type }) => (
   <ListItemRow
-    sx={{
-      bgcolor:
-        type === "added"
-          ? "rgba(46, 125, 50, 0.1)"
-          : "rgba(211, 47, 47, 0.1)",
-      borderRadius: BORDER_RADIUS.xs,
-      mb: 0.5,
-      py: 0.5
-    }}
+    className={`nt-web-version-diff-f099f4-sx-11 ${
+      type === "added" ? "nt-version-diff-item--added" : "nt-version-diff-item--removed"
+    }`}
     icon={
       type === "added" ? (
         <TimelineIcon color="success" fontSize="small" />
@@ -195,16 +156,16 @@ export const VersionDiff: React.FC<VersionDiffProps> = ({
   }
 
   return (
-    <Box sx={{ p: 1 }}>
-      <Text size="small" weight={600} sx={{ display: "block", mb: 1 }}>
+    <Box className="nt-web-version-diff-f099f4-sx-12">
+      <Text size="small" weight={600} className="nt-web-version-diff-f099f4-sx-13">
         {t("versionDiff.changesHeading", { oldVersion: oldVersionNumber, newVersion: newVersionNumber })}
       </Text>
 
       {diff.addedNodes.length > 0 && (
-        <Box sx={{ mb: 2 }}>
+        <Box className="nt-web-version-diff-f099f4-sx-14">
           <Caption
             color="success"
-            sx={{ display: "block", mb: 1, fontWeight: 500 }}
+            className="nt-web-version-diff-f099f4-sx-15"
           >
             {t("versionDiff.addedNodes", { count: diff.addedNodes.length })}
           </Caption>
@@ -217,10 +178,10 @@ export const VersionDiff: React.FC<VersionDiffProps> = ({
       )}
 
       {diff.removedNodes.length > 0 && (
-        <Box sx={{ mb: 2 }}>
+        <Box className="nt-web-version-diff-f099f4-sx-14">
           <Caption
             color="error"
-            sx={{ display: "block", mb: 1, fontWeight: 500 }}
+            className="nt-web-version-diff-f099f4-sx-15"
           >
             {t("versionDiff.removedNodes", { count: diff.removedNodes.length })}
           </Caption>
@@ -233,10 +194,10 @@ export const VersionDiff: React.FC<VersionDiffProps> = ({
       )}
 
       {diff.modifiedNodes.length > 0 && (
-        <Box sx={{ mb: 2 }}>
+        <Box className="nt-web-version-diff-f099f4-sx-14">
           <Caption
             color="warning"
-            sx={{ display: "block", mb: 1, fontWeight: 500 }}
+            className="nt-web-version-diff-f099f4-sx-15"
           >
             {t("versionDiff.modifiedNodes", { count: diff.modifiedNodes.length })}
           </Caption>
@@ -248,9 +209,9 @@ export const VersionDiff: React.FC<VersionDiffProps> = ({
 
       {(diff.addedEdges.length > 0 || diff.removedEdges.length > 0) && (
         <>
-          <Divider sx={{ my: 1 }} />
+          <Divider className="nt-web-version-diff-f099f4-sx-16" />
           <Caption
-            sx={{ display: "block", mb: 1, fontWeight: 500 }}
+            className="nt-web-version-diff-f099f4-sx-15"
           >
             {t("versionDiff.connectionChanges")}
           </Caption>

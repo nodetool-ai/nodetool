@@ -1,0 +1,84 @@
+@layer nt.editors {
+  .nt-web-canvas-edges-06ebe6-sx-1 {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: auto;
+    z-index: var(--nt-z-dropdown);
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-edge-stroke, var(--nt-color-divider));
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-1[data-variant="history"] {
+    border-color: var(--nt-color-divider);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-2 {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    width: 160px;
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3 {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: var(--nt-z-dropdown);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font: inherit;
+    min-width: var(--nt-space-xl);
+    min-height: var(--nt-space-xl);
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-edge-stroke, var(--nt-color-divider));
+    color: var(--nt-color-text-secondary);
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3[data-visible="true"] {
+    pointer-events: auto;
+    padding-inline: var(--nt-space-sm);
+    opacity: 1;
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3[data-has-label="true"] {
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    outline: 2px solid var(--nt-color-primary);
+    outline-offset: 2px;
+  }
+
+  .nt-canvas-edges-svg {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .nt-canvas-edge-line {
+    pointer-events: none;
+  }
+
+  .nt-canvas-edge-hit {
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+}

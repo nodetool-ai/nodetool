@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import PanelLeft from "../PanelLeft";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import { usePanelStore } from "../../../stores/PanelStore";
 import {
@@ -45,9 +44,13 @@ jest.mock("../../../stores/NotificationStore", () => ({
   ) => selector({ addNotification: jest.fn() })
 }));
 
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: jest.fn(), isUploading: false })
-}));
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = { uploadAsset: jest.fn(), isUploading: false };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 
 jest.mock("../../../lib/websocket/openProjectSignal", () => ({
   useOpenProjectConnection: jest.fn()
@@ -56,7 +59,11 @@ jest.mock("../../../lib/websocket/openProjectSignal", () => ({
 jest.mock("../../../serverState/useAdminUsers", () => ({
   useIsAdmin: () => false
 }));
-jest.mock("@mui/material/useMediaQuery", () => () => false);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
+  useMediaQuery: () => false
+}));
 
 jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn(),
@@ -230,9 +237,9 @@ const renderPanel = (queryClient?: QueryClient) => {
     });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PanelLeft />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -426,9 +433,9 @@ describe("PanelLeft desktop rail", () => {
     mockActiveTabId = "workflow:wf-2";
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <PanelLeft />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     expect(screen.getByText("project-a-photo.png")).toBeInTheDocument();

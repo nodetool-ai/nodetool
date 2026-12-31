@@ -26,7 +26,7 @@ import { SetupFooterField } from "../SetupFooterField";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import { OptionCardGrid } from "../OptionCardGrid";
 import { SetupCardButton, useRovingRadioGroup } from "../SetupCardButton";
 import {
@@ -34,6 +34,7 @@ import {
   FORMAT_CARDS,
   LENGTH_CHOICES
 } from "./formats";
+import "./FormatStep.css";
 
 /** The fourth option in the length row, not a toggle beside the other three. */
 const CUSTOM_LENGTH_ID = "custom";
@@ -41,12 +42,6 @@ const CUSTOM_LENGTH_ID = "custom";
 /** The longest a script the flow writes may be asked to run, in seconds. */
 const MAX_CUSTOM_SECONDS = 3600;
 const MIN_CUSTOM_SECONDS = 5;
-
-/** The custom field holds three digits and its range note. */
-const CUSTOM_FIELD_WIDTH = 200;
-
-/** Every length card is the same width, whatever its label. */
-const LENGTH_CARD_WIDTH = 96;
 
 /** What the field holds while it is being typed, and what it means. */
 const customSecondsError = (
@@ -273,7 +268,7 @@ const FormatStepInternal: React.FC<FormatStepProps> = ({
             {lengthOptions.map((option) => {
               const radio = radioProps(option);
               return (
-                <Box key={option.id} sx={{ width: LENGTH_CARD_WIDTH }}>
+                <Box key={option.id} className="nt-script-format-length-card">
                   <SetupCardButton
                     {...radio}
                     disabled={readOnly}
@@ -289,7 +284,7 @@ const FormatStepInternal: React.FC<FormatStepProps> = ({
           </FlexRow>
         </FormField>
         {custom ? (
-          <Box sx={{ width: CUSTOM_FIELD_WIDTH }}>
+          <Box className="nt-script-format-custom-field">
             <TextInput
               type="number"
               label={t("pass3_8.script.format.customLength.label")}

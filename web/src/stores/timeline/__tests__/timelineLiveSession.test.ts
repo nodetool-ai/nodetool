@@ -10,11 +10,12 @@
  * - 500 ms `groupId` typing/property burst coalescing
  * - `allowIndependent` disjoint `markers` <-> `clips` edits & server rebase
  * - remote delta patching + `ui_hint` (`timeline_seek`) routing via
- *   `handleResourceChange` -> `dispatchTimelineLiveResourceChange`
+ *   `handleResourceChange` -> `publishResourceChange`
  * - optimistic undo / redo (`Cmd+Z` / `Cmd+Shift+Z`)
  * - `checkpoint` flushing pending edits and returning `versionId`
  * - idempotent `dispose()` across React StrictMode double-unmount
  */
+import { webDocumentFeed, publishResourceChange } from "../../../editor_host/documentFeed";
 import {
   areTimelineDomainsIndependent,
   classifyTimelineDeltaDomain,
@@ -44,8 +45,8 @@ import {
   type TimelineClip,
   type TimelineTrack
 } from "@nodetool-ai/timeline";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "../instrumentPresets";
-import { importVideoWithAudio } from "../../../hooks/timeline/useVideoAudioImport";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
+import { importVideoWithAudio } from "../../../editor_host/timeline/hooks/useVideoAudioImport";
 import type { ResourceChangeUpdate } from "../../ApiTypes";
 import { handleResourceChange } from "../../resourceChangeHandler";
 import {
@@ -53,18 +54,15 @@ import {
   getTimelineHistoryState,
   timelineTemporalOf,
   type TimelineStoreApi
-} from "../TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   WasmTimelineOptimisticHandle,
   createTimelineLiveSession,
-  dispatchTimelineLiveResourceChange,
-  getTimelineLiveSession,
-  reconcileAllTimelineLiveSessions,
   resourceChangeToTimelineChangeEvent,
   timelineStateToLiveDocument,
   type TimelineLiveDocument,
   type TimelineLiveSession
-} from "../timelineLiveSession";
+} from "../../../editor_host/timeline/timelineLiveSession";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -804,7 +802,7 @@ describe("TimelineLiveSession + TimelineStore (real timeline.wasm)", () => {
       expect(() => session.dispose()).not.toThrow();
       expect(session.isDisposed()).toBe(true);
       expect(
-        dispatchTimelineLiveResourceChange({
+        publishResourceChange({
           type: "resource_change",
           event: "ui_hint",
           resource_type: "timelinesequence",
@@ -884,7 +882,8 @@ describe("TimelineLiveSession + TimelineStore (real timeline.wasm)", () => {
         return { ...res, fullReloadRequired: true, deltas: [] };
       };
 
-      await reconcileAllTimelineLiveSessions();
+      webDocumentFeed.reconnect();
+      await session.flush();
 
       expect(store.getState().clips.some((c) => c.id === "clip_remote")).toBe(true);
       expect(store.getState().linkedSelection).toBe(false);
@@ -929,7 +928,7 @@ describe("TimelineLiveSession + TimelineStore (real timeline.wasm)", () => {
     expect(initError).toBeInstanceOf(Error);
     expect(failedSession.isDisposed()).toBe(true);
     expect(failedSession.hasInitFailed()).toBe(true);
-    expect(getTimelineLiveSession(SEQUENCE_ID)).toBeUndefined();
+    expect(webDocumentFeed.has("timeline", SEQUENCE_ID)).toBe(false);
     expect(store.getState().liveSession).toBeNull();
 
     // Offline temporal history works again immediately after failure

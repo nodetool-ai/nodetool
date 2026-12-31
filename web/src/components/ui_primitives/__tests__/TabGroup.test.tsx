@@ -1,12 +1,23 @@
+import { ThemeRoot, TabGroup } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { TabGroup } from "../TabGroup";
+
+const dialogsTabsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/dialogsTabs.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 const renderWithTheme = (component: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 const TABS = [
   { value: "params", label: "Params", count: 4 },
@@ -100,6 +111,15 @@ describe("TabGroup", () => {
       <TabGroup tabs={TABS} value="params" onChange={jest.fn()} />
     );
     const selected = screen.getByRole("tab", { name: /Params/ });
-    expect(getComputedStyle(selected).color).toBe("rgb(119, 180, 230)");
+    const tabsRoot = selected.closest(".nt-tabs") as HTMLElement | null;
+    expect(tabsRoot).not.toBeNull();
+    expect(tabsRoot!.style.getPropertyValue("--nt-tab-accent")).toBe(
+      "var(--nt-color-primary-text, var(--nt-color-primary))"
+    );
+    expect(selected).toHaveClass("nt-tab");
+    expect(selected).toHaveAttribute("data-active");
+    expect(cssRuleBody(dialogsTabsCss, ".nt-tab[data-active]")).toContain(
+      "color: var(--nt-tab-accent, var(--nt-color-primary-text, var(--nt-color-primary)))"
+    );
   });
 });

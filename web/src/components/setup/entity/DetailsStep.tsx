@@ -14,6 +14,7 @@ import ErrorBanner from "../../support/ErrorBanner";
 import { OptionCardGrid } from "../OptionCardGrid";
 import { SETUP_OPTION_MIN_WIDTH } from "../layout";
 import { entityAssistContext } from "../../../utils/textAssist";
+import "./DetailsStep.css";
 
 const ENTITY_KINDS = [
   "character",
@@ -85,18 +86,8 @@ export const DetailsStep = ({
   });
   return (
     <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns:
-          onStartBlank === undefined
-            ? "1fr"
-            : {
-                xs: "1fr",
-                md: "minmax(0, 2fr) minmax(240px, 1fr)"
-              },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
+      data-has-sidebar={onStartBlank !== undefined ? "true" : undefined}
+      className="nt-web-details-step-2d01b7-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>

@@ -35,7 +35,7 @@
  * `mergeTimelineSource`.
  */
 
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@nodetool-ai/protocol/sha256";
 import { stableSerialize } from "./stableSerialize.js";
 import type { TimelineClip } from "./types.js";
 
@@ -103,9 +103,7 @@ export function hashSceneSubtree(
   const subtree = [...sceneSubtreeClips(clips, groupId)].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0
   );
-  return createHash("sha256")
-    .update(`v1:${stableSerialize(subtree)}`, "utf8")
-    .digest("hex");
+  return sha256Hex(`v1:${stableSerialize(subtree)}`);
 }
 
 /** Scene group clips, keyed by `sourceScene`. Clips with no `sourceScene` are not scenes. */

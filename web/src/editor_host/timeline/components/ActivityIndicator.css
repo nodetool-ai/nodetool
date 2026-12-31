@@ -1,0 +1,39 @@
+@layer nt.editors {
+  .nt-web-activity-indicator-5f304d-sx-1 {
+    padding-bottom: var(--nt-space-micro);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-activity-indicator-5f304d-badge-button-styles {
+    cursor: pointer;
+    border-radius: var(--nt-radius-xs);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border: none;
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-activity-indicator-5f304d-badge-button-styles:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-activity-indicator-5f304d-badge-button-styles:focus-visible {
+    outline: 2px solid var(--nt-color-primary);
+  }
+
+  .nt-web-activity-indicator-5f304d-popover-content-styles {
+    min-width: 200px;
+    max-width: 320px;
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-web-activity-indicator-5f304d-clip-row-styles {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-xs);
+    cursor: pointer;
+  }
+  .nt-web-activity-indicator-5f304d-clip-row-styles:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+}

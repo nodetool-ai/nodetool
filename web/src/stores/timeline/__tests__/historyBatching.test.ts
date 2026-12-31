@@ -11,9 +11,9 @@
  * (swallowing both the gesture and the action before it).
  */
 
-import { renderHook } from "@testing-library/react";
-import { useTimelineHistoryBatch } from "../useTimelineHistoryBatch";
-import { useTimelineStore, getTimelineTemporal } from "../TimelineInstance";
+import { renderHook } from "../../../test-utils/renderTimeline";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
+import { useTimelineStore, getTimelineTemporal } from "../../../editor_host/timeline/TimelineInstance";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 function seed() {

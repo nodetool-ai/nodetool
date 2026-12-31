@@ -1,0 +1,143 @@
+@layer nt.editors {
+  .dataframe-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+    padding: 0;
+    margin-bottom: var(--nt-space-md);
+    background-color: transparent;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .dataframe-editor .property-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: relative;
+  }
+
+  .dataframe-editor .dataframe-action-buttons {
+    position: absolute;
+    right: 1.5em;
+    top: calc(-1 * var(--nt-space-micro));
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .dataframe-editor .dataframe-action-buttons .nt-toolbar-icon-button,
+  .dataframe-editor .dataframe-action-buttons .nt-icon-button {
+    margin: 0 0 0 var(--nt-space-sm);
+    padding: var(--nt-space-xs);
+    color: var(--nt-color-primary);
+  }
+
+  .dataframe-editor .dataframe-action-buttons .nt-toolbar-icon-button:hover,
+  .dataframe-editor .dataframe-action-buttons .nt-icon-button:hover {
+    color: var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 10%, transparent);
+  }
+
+  .dataframe-editor .dataframe-action-buttons .nt-toolbar-icon-button svg,
+  .dataframe-editor .dataframe-action-buttons .nt-icon-button svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .dataframe-editor .button-group {
+    display: flex;
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .dataframe-editor .button-group button {
+    font-size: var(--nt-font-size-label);
+    font-family: var(--nt-font-mono);
+    word-spacing: -0.1em;
+    background-color: var(--nt-color-surface-overlay);
+    border: 0;
+    color: var(--nt-color-text);
+    display: flex;
+    align-items: center;
+    margin: 0;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-micro) var(--nt-space-xl) 0 var(--nt-space-md);
+    border-radius: 0;
+  }
+
+  .dataframe-editor button.add-column:hover {
+    color: var(--nt-color-text);
+  }
+
+  .dataframe-editor button.add-column svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+    margin-right: var(--nt-space-md);
+    rotate: 90deg;
+  }
+
+  .dataframe-editor .dropzone {
+    position: relative;
+    min-height: 50px;
+    width: 100%;
+    border: 0;
+    text-align: center;
+    transition: all var(--nt-motion-normal) ease;
+    outline: 1px dashed var(--nt-color-divider);
+    background-color: var(--nt-color-surface-overlay);
+    border-radius: var(--nt-radius-md);
+    margin: var(--nt-space-sm) 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .dataframe-editor .dropzone:hover {
+    outline: 1px dashed var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .dataframe-editor .dropzone.drag-over {
+    outline: 2px dashed var(--nt-color-primary);
+    outline-offset: -2px;
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .dataframe-editor .dropzone.drop-reject {
+    outline: 2px dashed var(--nt-color-error);
+    outline-offset: -2px;
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .dataframe-editor .dropzone-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xl);
+  }
+
+  .dataframe-editor .dropzone-content svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .dataframe-editor .dropzone-text {
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--nt-color-text-secondary);
+    line-height: 1.2;
+  }
+
+  .dataframe-editor .dropzone-subtext {
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    color: var(--nt-color-text-disabled);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dataframe-editor .dropzone {
+      transition: none;
+    }
+  }
+}

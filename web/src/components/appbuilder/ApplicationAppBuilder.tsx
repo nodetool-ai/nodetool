@@ -2,15 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import {
-  AlertBanner,
-  ConflictBanner,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  LoadingSpinner,
-  SPACING
-} from "../ui_primitives";
+import { AlertBanner, ConflictBanner, EditorButton, EmptyState, FlexColumn, LoadingSpinner } from "../ui_primitives";
 import type {
   OperationBinding,
   ResourceBinding,
@@ -47,6 +39,7 @@ import {
 import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import { useCloudWindowApplicationDrafts } from "../../hooks/useCloudWindowApplicationDrafts";
+import "./ApplicationAppBuilder.css";
 
 interface ApplicationAppBuilderProps {
   applicationId: string;
@@ -631,7 +624,7 @@ const ApplicationAppBuilder: React.FC<ApplicationAppBuilderProps> = ({
       saving={updateApplication.isPending}
       banner={
         conflict ? (
-          <FlexColumn sx={{ px: SPACING.lg, py: SPACING.md }}>
+          <FlexColumn className="nt-web-application-app-builder-0977f8-sx-1">
             <AlertBanner
               severity="warning"
               title={t("i18n-next53.appBuilder.conflicts.savedElsewhere")}
@@ -671,7 +664,7 @@ const ExternalConflictHost: React.FC<{ applicationId: string }> = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{ mx: SPACING.lg, my: SPACING.md }}
+      className="nt-web-application-app-builder-0977f8-sx-2"
     />
   );
 };

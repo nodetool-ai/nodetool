@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-storyboard-editor-surface-308a13-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-storyboard-editor-surface-308a13-sx-2 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-storyboard-editor-surface-308a13-sx-3 {
+    height: 320px;
+    flex-shrink: 0;
+    padding: var(--nt-space-md);
+  }
+}

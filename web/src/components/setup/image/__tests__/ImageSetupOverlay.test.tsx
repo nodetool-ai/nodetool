@@ -11,10 +11,10 @@ jest.mock("../../../../contexts/WorkflowManagerContext", () => ({
  * `setup` at all opens as the plain editor: the stage is persisted, never
  * inferred from what is on the canvas (D3).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
@@ -128,22 +128,21 @@ jest.mock("../../../../stores/AssetStore", () => ({
 }));
 
 import * as imageSetupFlow from "../useImageSetupFlow";
-import * as generateVariationsModule from "../../../../hooks/sketch/useGenerateVariations";
+import * as generateVariationsModule from "../../../../editor_host/sketch/hooks/useGenerateVariations";
 import { useOnboardingStore } from "../../../../stores/OnboardingStore";
-import { useSketchSessionStore } from "../../../../stores/sketch/SketchSessionStore";
-import mockTheme from "../../../../__mocks__/themeMock";
+import { useSketchSessionStore } from "../../../../editor_host/sketch/stores/SketchSessionStore";
 import { ImageSetupOverlay } from "../ImageSetupOverlay";
-import { useSketchStore } from "../../../sketch/state/useSketchStore";
-import { createDefaultDocument } from "../../../sketch/types";
+import { useSketchStore } from "../../../../editor_host/sketch/stores/SketchInstance";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
 import type { SketchSetup } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { rpcRequest } from "../../../../lib/websocket/rpcRequest";
 
 const renderOverlay = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ImageSetupOverlay />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** A document as the server hands it back, with the stage the flow resumes at. */
@@ -412,9 +411,9 @@ describe("step 1 alternatives (criterion 1)", () => {
     seed({ stage: "idea", brief: "" });
     const onCoveringChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageSetupOverlay onCoveringChange={onCoveringChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(onCoveringChange).toHaveBeenLastCalledWith(true);
 

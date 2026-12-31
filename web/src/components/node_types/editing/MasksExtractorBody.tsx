@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * MasksExtractorBody — bespoke body for mask-extractor model nodes.
  *
@@ -15,16 +14,14 @@
 
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING,
+import {
   FlexColumn,
   FlexRow,
   RunModelButton,
   ToggleGroup,
-  ToggleOption, BORDER_RADIUS } from "../../ui_primitives";
+  ToggleOption
+} from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -38,6 +35,7 @@ import {
   useUpstreamValue
 } from "../../../hooks/nodes/useNodeIO";
 import { asImageRef } from "../../../utils/imageRef";
+import "./editingBodies.css";
 
 // Node types bound to this bespoke body — the Bria + 851-labs
 // background-removal variants.
@@ -50,65 +48,6 @@ const MASKS_EXTRACTOR_NODE_TYPES = [
 ] as const;
 
 type PreviewTab = "image" | "mask";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.masks-extractor-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".controls": {
-      flex: "0 0 auto",
-      paddingTop: theme.spacing(SPACING.micro)
-    },
-    ".tab-toggle": {
-      width: "100%",
-      ".MuiToggleButton-root": {
-        flex: "1 1 auto",
-        padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.micro)}`,
-        fontSize: theme.fontSizeSmaller,
-        fontFamily: theme.fontFamily2,
-        textTransform: "none",
-        minWidth: 0
-      }
-    },
-    ".action-row": {
-      paddingTop: theme.spacing(SPACING.micro),
-      display: "flex",
-      justifyContent: "flex-end"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface MasksExtractorBodyProps {
   id: string;
@@ -129,8 +68,6 @@ const MasksExtractorBodyInner: React.FC<MasksExtractorBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const [tab, setTab] = useState<PreviewTab>("image");
 
@@ -168,8 +105,7 @@ const MasksExtractorBodyInner: React.FC<MasksExtractorBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className="masks-extractor-body"
+      className="nt-editing-body masks-extractor-body"
       data-bespoke-body="MasksExtractor"
     >
       <HandleColumn id={id} properties={imageProperty} />

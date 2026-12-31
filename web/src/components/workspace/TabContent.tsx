@@ -7,6 +7,7 @@ import { isPageTabKey } from "./pageTabs";
 import DocumentFileNotice from "./DocumentFileNotice";
 import { inferMediaCategory } from "../chat/generation/extractGenerationTurns";
 import type { Message } from "../../stores/ApiTypes";
+import "./TabContent.css";
 
 const NO_MESSAGES: Message[] = [];
 
@@ -240,7 +241,7 @@ const TabContent = ({ tab, active }: TabContentProps) => {
     return surface;
   }
   return (
-    <FlexColumn fullWidth fullHeight sx={{ overflow: "hidden" }}>
+    <FlexColumn fullWidth fullHeight className="nt-web-tab-content-62a252-sx-1">
       <DocumentFileNotice
         type={tab.type}
         refId={tab.ref}
@@ -250,7 +251,7 @@ const TabContent = ({ tab, active }: TabContentProps) => {
           which a block box ignores, so a guided flow grew past the tab and
           its action row was clipped off the bottom. */}
       <FlexColumn
-        sx={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative" }}
+        className="nt-web-tab-content-62a252-sx-2"
       >
         {surface}
       </FlexColumn>

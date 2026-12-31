@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-trigger-activation-button-bc7208-sx-1 {
+    width: min(360px, calc(100vw - var(--nt-space-xxxl)));
+  }
+
+  .nt-web-trigger-activation-button-bc7208-sx-2 {
+    border-radius: var(--nt-radius-md);
+    padding: var(--nt-space-md);
+  }
+}

@@ -25,10 +25,11 @@ jest.mock("../../trpc/client", () => ({
   }
 }));
 
-jest.mock("../../components/timeline/Tracks/clipThumbnails", () => {
+jest.mock("@nodetool-ai/timeline-editor/tracks", () => {
   const thumbs = new Map<string, Array<{ time: number; dataUrl: string }>>();
   const subs = new Map<string, Set<() => void>>();
   return {
+    ...jest.requireActual("@nodetool-ai/timeline-editor/tracks"),
     extractVideoFrames: (...args: unknown[]) => extractVideoFrames(...args),
     getThumbnails: (key: string) => thumbs.get(key) ?? null,
     requestThumbnailsFrom: (key: string, produce: () => Promise<unknown>) => {

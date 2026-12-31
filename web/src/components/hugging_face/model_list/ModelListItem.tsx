@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-
 import React, { useMemo, useState, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -9,17 +7,13 @@ import {
   Text,
   Box,
   TextLink,
-  SPACING,
-  getSpacingPx,
   activateOnKey,
   ICON_SIZE
 } from "../../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import VisibilityIcon from "@mui/icons-material/Visibility";
+import { VisibilityIcon } from "@nodetool-ai/ui/icons";
 import { ModelComponentProps } from "../ModelUtils";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
 import { DownloadProgress } from "../DownloadProgress";
-import modelListItemStyles from "./ModelListItem.styles";
 import { ModelListItemActions } from "./ModelListItemActions";
 import {
   TOOLTIP_ENTER_NEXT_DELAY,
@@ -33,6 +27,7 @@ import ModelCompatibilityDialog from "./ModelCompatibilityDialog";
 import { classifyModelFit, estimateRequiredGb } from "./modelFit";
 import type { FitLevel } from "../onboarding/onboardingCatalog";
 import { executionForDisplay } from "../../../utils/modelNormalization";
+import "./ModelListItem.css";
 
 const IMPORTANT_TAGS = new Set(["gguf", "mlx"]);
 
@@ -127,8 +122,6 @@ const ModelListItem: React.FC<
   const download = useModelDownloadStore(
     (state) => state.downloads[downloadId]
   );
-  const theme = useTheme();
-  const cssStyles = useMemo(() => modelListItemStyles(theme), [theme]);
   const tags = useMemo(
     () => (model.tags || []).filter((tag) => IMPORTANT_TAGS.has(tag)),
     [model.tags]
@@ -168,8 +161,7 @@ const ModelListItem: React.FC<
   if (downloadId && download) {
     return (
       <Box
-        css={cssStyles}
-        className={`model-list-item ${compactView ? "compact" : ""}`}
+        className={`nt-model-list-item model-list-item ${compactView ? "compact" : ""}`}
       >
         <div className="model-content">
           <DownloadProgress name={downloadId} />
@@ -180,8 +172,7 @@ const ModelListItem: React.FC<
   const selectable = !!onSelect && execution.state === "ready";
   return (
     <Box
-      css={cssStyles}
-      className={`model-list-item ${compactView ? "compact " : ""} ${
+      className={`nt-model-list-item model-list-item ${compactView ? "compact " : ""}${
         model.downloaded ? "downloaded " : ""
       }${selectable ? "selectable" : ""}`}
       onClick={selectable ? handleRowClick : undefined}
@@ -189,7 +180,6 @@ const ModelListItem: React.FC<
       role={selectable ? "button" : undefined}
       tabIndex={selectable ? 0 : undefined}
       aria-label={selectable ? model.id : undefined}
-      sx={selectable ? { cursor: "pointer" } : undefined}
     >
       <div className="model-content">
         <div className="model-top-row">
@@ -216,7 +206,7 @@ const ModelListItem: React.FC<
                           : "default"
                   }
                   variant="outlined"
-                  sx={{ cursor: "help" }}
+                  className="nt-web-model-list-item-455b10-sx-1"
                 />
               </Tooltip>
               {tags.map((tag) => (
@@ -237,7 +227,7 @@ const ModelListItem: React.FC<
                       label={model.pipeline_tag}
                       compact
                       component="span"
-                      sx={{ cursor: "pointer" }}
+                      className="nt-web-model-list-item-455b10-sx-2"
                     />
                   </TextLink>
                 </Tooltip>
@@ -252,7 +242,7 @@ const ModelListItem: React.FC<
                     component="span"
                     color={FIT_CHIP[fit].color}
                     variant="outlined"
-                    sx={{ cursor: "help" }}
+                    className="nt-web-model-list-item-455b10-sx-1"
                   />
                 </Tooltip>
               )}
@@ -268,19 +258,7 @@ const ModelListItem: React.FC<
                       style={{ fontSize: ICON_SIZE.sm }}
                     />
                   }
-                  sx={{
-                    background:
-                      "rgba(var(--palette-primary-mainChannel) / 0.1)",
-                    cursor: "pointer",
-                    "&:hover": {
-                      background:
-                        "rgba(var(--palette-primary-mainChannel) / 0.2)"
-                    },
-                    "& .MuiChip-icon": {
-                      color: "inherit",
-                      marginLeft: getSpacingPx(SPACING.xs)
-                    }
-                  }}
+                  className="nt-web-model-list-item-455b10-sx-2 nt-model-list-item-works-with-chip"
                 />
               )}
             </div>

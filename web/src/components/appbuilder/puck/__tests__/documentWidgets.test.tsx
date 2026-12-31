@@ -2,6 +2,7 @@
  * The sketch and timeline widgets: resolving a bound value into a document,
  * fetching one that arrives as a bare ref, and the states in between.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -9,10 +10,8 @@ import {
   isTabInScope,
   useWorkspaceTabsStore
 } from "../../../../stores/WorkspaceTabsStore";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 
 interface QueryResult {
@@ -63,13 +62,13 @@ jest.mock("../../../../trpc/client", () => ({
 // The real renderers composite layers onto a canvas / mount the preview
 // compositor — neither runs under jsdom, and neither is what these tests are
 // about. Stub them down to what they were handed.
-jest.mock("../../../sketch/SketchRenderer", () => ({
+jest.mock("../../../../editor_host/sketch/components/SketchRenderer", () => ({
   __esModule: true,
   default: ({ document }: { document: { canvas: { width: number } } }) => (
     <div data-testid="sketch-renderer">sketch {document.canvas.width}</div>
   )
 }));
-jest.mock("../../../timeline/TimelineRenderer", () => ({
+jest.mock("../../../../editor_host/timeline/components/TimelineRenderer", () => ({
   __esModule: true,
   default: ({ sequence }: { sequence: { name: string } }) => (
     <div data-testid="timeline-renderer">timeline {sequence.name}</div>
@@ -87,9 +86,9 @@ const renderWidget = (
   const { wrapper: Wrapper } = makeTestRuntime(initial);
   return render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Wrapper>{element}</Wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 };

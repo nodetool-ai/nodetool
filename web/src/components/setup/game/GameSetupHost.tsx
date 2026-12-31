@@ -47,6 +47,7 @@ import { SetupFlow } from "../SetupFlow";
 import { SetupLoadState } from "../SetupLoadState";
 import type { GameStartAlternative } from "./IdeaStep";
 import { useGameSetupFlow } from "./useGameSetupFlow";
+import "./GameSetupHost.css";
 
 export interface GameSetupHostProps {
   workflowId: string;
@@ -215,7 +216,7 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
   // engine does not have. Its files stay; the gameplay is rebuilt natively.
   if (game?.template && findNativeGameTemplate(game.template) === null) {
     return (
-      <FlexColumn gap={GAP.comfortable} sx={{ padding: PADDING.section }}>
+      <FlexColumn gap={GAP.comfortable} padding={PADDING.section}>
         <Text size="big" component="h2">
           {t("pass3_5.game.legacy.title")}
         </Text>
@@ -235,7 +236,7 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
         ) : null}
         <EditorButton
           variant="contained"
-          sx={{ alignSelf: "flex-start" }}
+          className="nt-web-game-setup-host-13b172-sx-1"
           onClick={() => void createNative()}
           disabled={creatingNative}
           loading={creatingNative}
@@ -253,7 +254,7 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ padding: PADDING.section }}
+        padding={PADDING.section}
       >
         <ThinkingIndicator
           label={t("pass3_5.game.loading.openingGame")}

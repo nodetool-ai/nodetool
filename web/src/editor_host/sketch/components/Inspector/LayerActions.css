@@ -1,0 +1,106 @@
+@layer nt.editors {
+  .nt-web-layer-actions-3ca7d1-actions-row-styles {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    gap: var(--nt-space-micro);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .nt-web-layer-actions-3ca7d1-section-label-styles {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    user-select: none;
+    padding-right: var(--nt-space-micro);
+  }
+
+  .nt-web-layer-actions-run-wrap {
+    display: inline-flex;
+  }
+
+  .nt-web-layer-actions-run-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    position: relative;
+    overflow: visible;
+    border-radius: var(--nt-radius-xxl);
+    border: none;
+    box-shadow:
+      0 3px 12px color-mix(in srgb, var(--nt-color-success) 25%, transparent),
+      0 0 14px color-mix(in srgb, var(--nt-color-success) 15%, transparent);
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+    transition: all var(--nt-motion-slow) ease;
+  }
+
+  .nt-web-layer-actions-run-button svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-web-layer-actions-run-button:hover {
+    border-radius: var(--nt-radius-circle);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 85%, white);
+    box-shadow:
+      0 4px 14px color-mix(in srgb, var(--nt-color-primary) 38%, transparent),
+      0 0 20px color-mix(in srgb, var(--nt-color-success) 25%, transparent);
+  }
+
+  .nt-web-layer-actions-run-button:disabled {
+    opacity: 0.4;
+    pointer-events: none;
+    box-shadow: none;
+  }
+
+  .nt-web-layer-actions-run-button.running {
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    border-radius: var(--nt-radius-circle);
+    box-shadow: 0 2px 8px color-mix(in srgb, black 19%, transparent);
+  }
+
+  .nt-web-layer-actions-run-button.running::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    padding: var(--nt-space-xs);
+    background: conic-gradient(
+      from 0deg,
+      transparent 40%,
+      var(--nt-color-primary) 95%,
+      var(--nt-color-primary)
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    animation: nt-web-layer-actions-border-spin var(--nt-motion-spin) linear infinite;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  @keyframes nt-web-layer-actions-border-spin {
+    0% {
+      transform: rotate(0deg);
+    }
+    100% {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-layer-actions-run-button {
+      transition: none;
+    }
+
+    .nt-web-layer-actions-run-button.running::after {
+      animation: none;
+    }
+  }
+}

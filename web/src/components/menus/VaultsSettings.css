@@ -1,0 +1,43 @@
+@layer nt.editors {
+  .nt-web-vaults-settings-fa8301-sx-1 {
+    line-height: 1.5;
+    max-width: 60ch;
+  }
+
+  .nt-web-vaults-settings-fa8301-sx-2 {
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-vaults-settings-fa8301-sx-3 {
+    padding: var(--nt-space-xl);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-vaults-settings-fa8301-sx-3:last-child {
+    border-bottom: 0;
+  }
+
+  .nt-web-vaults-settings-fa8301-sx-4 {
+    min-width: 0;
+  }
+
+  .nt-web-vaults-settings-fa8301-sx-5 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-vaults-settings-fa8301-sx-6 {
+    white-space: nowrap;
+  }
+
+  .nt-web-vaults-settings-fa8301-sx-7 {
+    flex: 1 1 220px;
+    max-width: 24em;
+  }
+
+  .nt-web-vaults-settings-fa8301-sx-8 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

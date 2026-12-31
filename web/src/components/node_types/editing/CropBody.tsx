@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CropBody — bespoke body for `nodetool.image.Crop`.
  *
@@ -25,20 +24,9 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import ImageIcon from "@mui/icons-material/Image";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { ImageIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
-import { SPACING,
-  CheckerDropzone,
-  BORDER_RADIUS,
-  NodeSelect,
-  NodeMenuItem,
-  type SelectChangeEvent,
-  Tooltip
-} from "../../ui_primitives";
+import { SPACING, CheckerDropzone, NodeSelect, NodeMenuItem, type SelectChangeEvent, ToolbarIconButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
@@ -54,6 +42,7 @@ import {
   isObjectLike,
   isString
 } from "../../../utils/typePredicates";
+import "./CropBody.css";
 
 /** Aspect-ratio dropdown options. `free` means no constraint. */
 const ASPECT_OPTIONS = [
@@ -74,149 +63,6 @@ const parseAspect = (key: AspectKey): number | null => {
   const [a, b] = key.split(":").map(Number);
   return a && b ? a / b : null;
 };
-
-const styles = (theme: Theme) =>
-  css({
-    "&.crop-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".image-stage": {
-      position: "relative",
-      maxWidth: "100%",
-      maxHeight: "100%",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain",
-        userSelect: "none",
-        pointerEvents: "none"
-      }
-    },
-    ".crop-overlay": {
-      position: "absolute",
-      inset: 0,
-      pointerEvents: "none",
-      ".darken": {
-        fill: theme.vars.palette.c_scrim,
-        fillRule: "evenodd",
-        pointerEvents: "none"
-      },
-      ".crop-rect": {
-        fill: "transparent",
-        stroke: theme.vars.palette.secondary.main,
-        strokeWidth: 1.5,
-        pointerEvents: "auto",
-        cursor: "move"
-      },
-      ".grid-line": {
-        stroke: theme.vars.palette.c_overlay_strong,
-        strokeWidth: 0.5,
-        pointerEvents: "none"
-      },
-      ".handle": {
-        fill: theme.vars.palette.secondary.main,
-        stroke: theme.vars.palette.common.white,
-        strokeWidth: 1,
-        pointerEvents: "auto"
-      }
-    },
-    ".dim-badge": {
-      position: "absolute",
-      top: theme.spacing(SPACING.micro),
-      left: theme.spacing(SPACING.micro),
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)}`,
-      background: theme.vars.palette.c_scrim,
-      color: theme.vars.palette.common.white,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      borderRadius: BORDER_RADIUS.sm,
-      pointerEvents: "none"
-    },
-    ".controls": {
-      flex: "0 0 auto",
-      display: "grid",
-      gridTemplateColumns: "minmax(0, auto) minmax(40px, 1fr) auto",
-      columnGap: theme.spacing(SPACING.xs),
-      rowGap: theme.spacing(SPACING.xs),
-      alignItems: "center",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.micro)}`
-    },
-    ".ctrl-label": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "normal",
-      lineHeight: 1
-    },
-    ".aspect-select": {
-      gridColumn: "2 / span 2",
-      width: "100%"
-    },
-    ".dims-cluster": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.micro),
-      minWidth: 0,
-      "& .dim-field": {
-        flex: "1 1 0",
-        minWidth: 0
-      },
-      "& .dim-x": {
-        flex: "0 0 auto",
-        color: theme.vars.palette.text.secondary,
-        fontSize: theme.fontSizeSmaller,
-        fontFamily: theme.fontFamily2,
-        userSelect: "none"
-      }
-    },
-    ".reset-btn": {
-      gridColumn: "3",
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: 22,
-      height: 22,
-      padding: 0,
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      background: "transparent",
-      color: theme.vars.palette.text.secondary,
-      cursor: "pointer",
-      "&:hover": {
-        background: theme.vars.palette.action.hover,
-        color: theme.vars.palette.text.primary
-      },
-      "& svg": {
-        fontSize: 14
-      }
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface ImageRefLike {
   uri?: string;
@@ -291,9 +137,6 @@ const CropBodyInner: React.FC<CropBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const properties = useMemo(
     () => nodeMetadata.properties ?? [],
     [nodeMetadata.properties]
@@ -604,7 +447,7 @@ const CropBodyInner: React.FC<CropBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="crop-body" data-bespoke-body="Crop">
+    <div className="crop-body nt-web-crop-body-5fedb4-styles" data-bespoke-body="Crop">
       <HandleColumn id={id} properties={imageProperty} />
       <div className="preview-area">
         <div className="image-stage" ref={stageRef}>
@@ -758,16 +601,13 @@ const CropBodyInner: React.FC<CropBodyProps> = ({
             />
           </div>
         </div>
-        <Tooltip title={t("i18n-next46.crop.resetCrop")} describeChild>
-          <button
-            type="button"
-            className="reset-btn"
-            onClick={handleReset}
-            aria-label={t("i18n-next46.crop.resetCrop")}
-          >
-            <RestartAltIcon fontSize="small" />
-          </button>
-        </Tooltip>
+        <ToolbarIconButton
+          className="reset-btn"
+          onClick={handleReset}
+          tooltip={t("i18n-next46.crop.resetCrop")}
+          aria-label={t("i18n-next46.crop.resetCrop")}
+          icon={<RestartAltIcon fontSize="small" />}
+        />
       </div>
 
       {!isOutputNode && (

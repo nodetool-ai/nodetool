@@ -22,7 +22,7 @@ test("the timeline editor demo loads only when asked and keeps the film unchange
   const clip = frame.getByTestId("clip-S6");
   await expect(clip).toBeVisible();
 
-  // Moving a clip is put back, and the reader is told why.
+  // The read-only host blocks the move and tells the reader why.
   const before = await clip.boundingBox();
   await clip.dragTo(frame.getByTestId("clip-S5"));
   await expect(frame.getByRole("status")).toContainText("read-only");

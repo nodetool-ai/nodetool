@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-tool-permissions-settings-5020bf-sx-1 {
+    margin-bottom: var(--nt-space-xl);
+  }
+
+  .nt-web-tool-permissions-settings-5020bf-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-tool-permissions-settings-5020bf-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-tool-permissions-settings-5020bf-sx-4 {
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .nt-web-tool-permissions-settings-5020bf-sx-5 {
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-tool-permission-row--divided {
+    padding-top: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+}

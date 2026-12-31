@@ -1,7 +1,6 @@
 import React, { memo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useTheme } from "@mui/material/styles";
-import { MOTION, getSpacingPx, SPACING } from "../ui_primitives";
+import "./SpeedDisplay.css";
 
 interface SpeedDisplayProps {
   speedFactor: number;
@@ -12,7 +11,6 @@ const SpeedDisplay: React.FC<SpeedDisplayProps> = ({
   speedFactor = 1,
   isDragging
 }) => {
-  const theme = useTheme();
   const elRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number>(0);
 
@@ -43,29 +41,7 @@ const SpeedDisplay: React.FC<SpeedDisplayProps> = ({
   }
 
   const speedDisplay = (
-    <div
-      ref={elRef}
-      style={{
-        position: "fixed",
-        left: 0,
-        top: 0,
-        backgroundColor: "var(--color-background-paper)",
-        color:
-          theme.vars?.palette?.text?.primary ??
-          theme.palette?.text?.primary ??
-          "var(--palette-text-primary)",
-        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-        borderRadius: ".5em",
-        fontSize: "var(--fontSizeSmall)",
-        pointerEvents: "none",
-        zIndex: theme.zIndex.highest,
-        fontFamily: "var(--fontFamily)",
-        textAlign: "center",
-        maxWidth: "200px",
-        opacity: 0.4,
-        transition: `opacity ${MOTION.fast}`
-      }}
-    >
+    <div ref={elRef} className="nt-speed-display">
       <div>{(speedFactor * 100).toFixed(0)}%</div>
     </div>
   );

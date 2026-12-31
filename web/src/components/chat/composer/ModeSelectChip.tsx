@@ -5,15 +5,7 @@
  */
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
-import ImageIcon from "@mui/icons-material/Image";
-import BurstModeIcon from "@mui/icons-material/BurstMode";
-import MovieFilterIcon from "@mui/icons-material/MovieFilter";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
-import VideocamIcon from "@mui/icons-material/Videocam";
+import { AudiotrackIcon, AutoAwesomeIcon, AutoFixHighIcon, ChatBubbleOutlineIcon, ImageIcon, BurstModeIcon, MovieFilterIcon, RecordVoiceOverIcon, VideocamIcon } from "@nodetool-ai/ui/icons";
 
 import MediaControlChip from "./MediaControlChip";
 import MediaModeMenu from "./MediaModeMenu";

@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-
 import { create } from "zustand";
 
 type SessionStateStore = {

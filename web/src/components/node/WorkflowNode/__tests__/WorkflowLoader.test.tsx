@@ -1,7 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Node } from "@xyflow/react";
 
 import { NodeProvider, useNodes } from "../../../../contexts/NodeContext";
@@ -11,7 +11,6 @@ import type { NodeData } from "../../../../stores/NodeData";
 import { createNodeStore, type NodeStore } from "../../../../stores/NodeStore";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
 import { stub } from "../../../../test-utils/doubles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { WorkflowLoader } from "../WorkflowLoader";
 
 const nodeStores: Record<string, NodeStore> = {};
@@ -76,13 +75,13 @@ const renderLoader = async (store: NodeStore) => {
   });
   await act(async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider client={queryClient}>
           <NodeProvider createStore={() => store}>
             <LiveLoader />
           </NodeProvider>
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
   });
   await act(async () => {
@@ -144,7 +143,7 @@ describe("WorkflowLoader cycles", () => {
     const host = openWorkflow("A", {});
 
     await renderLoader(host);
-    fireEvent.mouseDown(screen.getByLabelText("Select workflow"));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
 
     expect(screen.queryByRole("option", { name: "Workflow A" })).toBeNull();
     await act(async () => {

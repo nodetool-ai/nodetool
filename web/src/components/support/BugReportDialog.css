@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-web-bug-report-dialog-4093e5-sx-1 {
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-bug-report-dialog-4093e5-sx-2 {
+    margin: 0;
+    padding: var(--nt-space-xs);
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-bug-report-dialog-4093e5-sx-3 {
+    align-self: flex-start;
+  }
+}

@@ -35,6 +35,7 @@ For the full agent harness loop — `nodetool validate` (static pre-flight),
 web/src/
 ├── components/    # React UI components (PascalCase .tsx files)
 │   └── support/   # Bug-report dialog — every error surface links to it
+├── editor_host/   # Web and desktop services, menus and editor adapters
 ├── e2e_runner/    # In-browser graph harness — runs workflows vs. real backend (see README.md)
 ├── stores/        # Zustand state stores (single-domain each)
 ├── hooks/         # Custom React hooks (useX naming)
@@ -45,6 +46,28 @@ web/src/
 ├── utils/         # Pure utility functions
 └── trpc/          # tRPC client and provider for the backend router
 ```
+
+## Editor packages
+
+Import editor roots from their workspace packages. Keep routing, authenticated
+transport, app stores and desktop features in [editor_host](editor_host/).
+Use the [web host](editor_host/webEditorHost.ts) for the current workspace.
+Create a separate instance for each mounted editor. Capture that instance
+before asynchronous work so switching tabs cannot redirect the result.
+See the [editor package design](../../docs/editor-packages-design.md) and
+[package rules](../../packages/AGENTS.md).
+
+Use [the UI package](../../packages/ui/README.md) for shared controls and
+tokens. The web adapters in [ui_primitives](components/ui_primitives/) resolve
+stored media, connect app settings and supply other workspace behavior.
+Keep the [old editor paths](../../scripts/lib/editor-packages.mjs) as direct
+re-exports for one release. Import the package or host adapter directly
+in app code, tests, mocks and stories. The Timeline
+aliases for components, views, hooks and stores use the app's
+`nodetool-dev` condition. Other consumers use the public
+[Timeline entries](../../packages/timeline-editor/package.json).
+Check the dependency graph with `npm run check:editor-boundaries -- --report`
+from the repository root.
 
 ## Specialized Guides
 
@@ -63,19 +86,23 @@ web/src/
 
 ## Key Technologies
 
-| Library | Version | Purpose |
-|---------|---------|---------|
-| React | 19.2 | UI framework |
-| TypeScript | 5.9 | Type safety |
-| Vite | 8.0 | Build tool and dev server |
-| MUI | v7.3 | Component library (with Emotion for CSS-in-JS) |
-| Zustand | 5.0 | State management |
-| ReactFlow | 12.11 | Node graph editor |
-| TanStack Query | v5.101 | Server state management |
-| React Router | v7.16 | Client-side routing |
-| Jest | 29.7 | Unit testing |
-| React Testing Library | 16.3 | Component testing |
-| Playwright | — | E2E testing |
+Check the [web manifest](../package.json) and [root manifest](../../package.json)
+for dependency versions. Editor packages use the same shared runtime ranges
+as the web app.
+
+| Library | Purpose |
+|---------|---------|
+| React | UI framework |
+| TypeScript | Type safety |
+| Vite | Build tool and dev server |
+| MUI | Component library with Emotion for CSS-in-JS |
+| Zustand | State management |
+| ReactFlow | Node graph editor |
+| TanStack Query | Server state management |
+| React Router | Client-side routing |
+| Jest | Unit testing |
+| React Testing Library | Component testing |
+| Playwright | E2E testing |
 
 ## State Management Architecture
 

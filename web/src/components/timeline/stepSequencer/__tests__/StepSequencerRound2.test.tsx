@@ -11,21 +11,11 @@ import userEvent from "@testing-library/user-event";
 
 import type { StepRow } from "@nodetool-ai/timeline";
 
+import { midiAudition, stepStripPainter } from "@nodetool-ai/timeline-editor/midi";
 import { x, stepsOf, setup } from "../../../../test-utils/stepSequencerHarness";
-import { paintStrip } from "../stepStripPaint";
 
-jest.mock("../../preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
-jest.mock("../stepStripPaint", () => {
-  const actual = jest.requireActual("../stepStripPaint");
-  return { ...actual, paintStrip: jest.fn() };
-});
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
+const paintMock = jest.spyOn(stepStripPainter, "paintStrip").mockImplementation(() => undefined);
 
 const ctxStub = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 0 }) : () => undefined), set: () => true });
 class TestPointerEvent extends MouseEvent {
@@ -46,7 +36,6 @@ const press = (target: HTMLElement, cx: number, cy: number) => ({ keys: "[MouseL
 const move = (target: HTMLElement, cx: number, cy: number) => ({ target, coords: { clientX: cx, clientY: cy } }) as const;
 const release = (target: HTMLElement, cx: number, cy: number) => ({ keys: "[/MouseLeft]", target, coords: { clientX: cx, clientY: cy } }) as const;
 
-const paintMock = paintStrip as jest.Mock;
 const lastPaint = (rowId = "kick") =>
   [...paintMock.mock.calls].reverse().find((c) => (c[1] as { row: StepRow }).row.id === rowId)?.[1] as
     | { playStep?: number; preview: unknown }
@@ -154,7 +143,7 @@ describe("Step Sequencer review round 2", () => {
     const fs = require("fs") as typeof import("fs");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const path = require("path") as typeof import("path");
-    const dir = path.join(__dirname, "..");
+    const dir = path.resolve(__dirname, "../../../../../../packages/timeline-editor/src/components/stepSequencer");
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(files.length).toBeGreaterThan(3);
     const filled = files.flatMap((f) =>
@@ -178,9 +167,20 @@ describe("Step Sequencer review round 2", () => {
   });
 
   it("M/S is one evenly bordered pill: the group draws the border", () => {
-    // jsdom does not resolve MUI's option border cascade, so this checks the
-    // group border; the screenshot checks the options.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("path") as typeof import("path");
     setup();
-    expect(getComputedStyle(screen.getByTestId("mute-kick").parentElement!).borderStyle).toBe("solid");
+    const group = screen.getByTestId("mute-kick").parentElement!;
+    expect(group).toHaveClass("nt-toggle-group", "nt-toggle-group--segmented");
+    expect(group).toHaveAttribute("data-nt-ui", "base");
+    const css = fs.readFileSync(
+      path.resolve(__dirname, "../../../../../../packages/ui/src/styles/interactiveControls.css"),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.nt-toggle-group\[data-nt-ui="base"\]\.nt-toggle-group--segmented\s*\{[^}]*border:\s*1px solid/
+    );
   });
 });

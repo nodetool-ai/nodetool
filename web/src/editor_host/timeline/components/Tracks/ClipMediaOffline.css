@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-clip-media-offline-5c6aba-sx-1 {
+    position: absolute;
+    top: var(--nt-space-xs);
+    left: var(--nt-space-md);
+    z-index: calc(var(--nt-z-base) + 4);
+  }
+}

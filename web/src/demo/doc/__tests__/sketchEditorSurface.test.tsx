@@ -7,12 +7,11 @@
  * bar's canvas size and layer count. A cast frame is the only input, so these
  * assert the frame reaches each piece of chrome.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import ThemeNodetool from "../../../components/themes/ThemeNodetool";
-import { createSketchInstance } from "../../../stores/sketch/SketchInstance";
+import { createSketchInstance } from "../../../editor_host/sketch/stores/SketchInstance";
 import { sketchCastDoc, sketchDocument, sketchLayer } from "../docCastHelpers";
 import { SketchEditorSurface, seedSketchInstance } from "../SketchEditorSurface";
 
@@ -37,9 +36,9 @@ const frame = (opacity: number) =>
 const renderSurface = (opacity = 1) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={ThemeNodetool}>
+      <ThemeRoot>
         <SketchEditorSurface documentId={DOC_ID} doc={frame(opacity)} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-timeline-player-ba768f-container-styles {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+    align-items: center;
+    justify-content: center;
+  }
+}

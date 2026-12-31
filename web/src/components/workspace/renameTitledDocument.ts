@@ -1,7 +1,7 @@
 import { trpcClient } from "../../trpc/client";
 import { getAcknowledgedStoryboardSnapshot } from "../../serverState/storyboardAcknowledgedSnapshot";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { useScriptStore } from "../../stores/script/ScriptStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { useScriptStore } from "../../editor_host/script/ScriptStore";
 
 /**
  * Persist the document title before publishing it to its editor and tab. A

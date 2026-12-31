@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ProviderSignInDialog from "../ProviderSignInDialog";
 import {
@@ -38,9 +37,9 @@ const connection = (overrides: Partial<OAuthConnection> = {}): OAuthConnection =
 
 const renderDialog = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProviderSignInDialog />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

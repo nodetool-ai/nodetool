@@ -8,3 +8,4 @@ export * from "./scene.js";
 export * from "./validate.js";
 export * from "./merge.js";
 export * from "./blockout.js";
+export * from "./metadata.js";

@@ -1,10 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { parseChoiceCardOptions, type ChoiceCardOption } from "@nodetool-ai/app-runtime";
 export type { ChoiceCardOption } from "@nodetool-ai/app-runtime";
-import type { Theme } from "@mui/material/styles";
-import type { SystemStyleObject } from "@mui/system";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -31,30 +28,27 @@ import {
   MagicGenerationFill,
   Caption,
   SectionHeader,
-  FormGroup,
   Radio,
   RadioSet,
   BORDER_RADIUS,
-  MOTION,
   SPACING,
   SPACING_PX,
-  TYPOGRAPHY,
   AudioPlayback,
   ResponsiveImage,
   VideoPlayer
 } from "../../ui_primitives";
 import { AppEvent } from "../types";
-import { PHONE_WIDTH_QUERY } from "../appThemes";
 import { useWidgetRuntime, WidgetBindingMode } from "./useWidgetRuntime";
 import { useBindingRef, useBindingValue } from "../runtime/AppRuntimeContext";
 import TemplateTextInput from "./TemplateTextInput";
 import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
-import { downloadResolvedMedia } from "../../storyboard/shotMediaDownload";
+import { downloadResolvedMedia } from "../../../editor_host/storyboard/shotMediaDownload";
 import {
   isNumber,
   isObjectLike,
   isString
 } from "../../../utils/typePredicates";
+import "./widgets.css";
 
 const REMARK_PLUGINS: Options["remarkPlugins"] = [remarkGfm];
 
@@ -180,20 +174,12 @@ const MediaPlaceholder: React.FC<{
       justify="center"
       fullWidth
       role={producing ? "status" : undefined}
-      sx={{
-        height: full ? height : Math.min(height, IDLE_PLACEHOLDER_PX),
-        border: "1px dashed",
-        borderColor: "divider",
-        borderRadius: BORDER_RADIUS.md,
-        position: "relative",
-        bgcolor: producing ? "action.hover" : "transparent",
-        color: "text.secondary",
-        transition: `height ${MOTION.normal}, ${MOTION.background}`,
-        ...(producing && { borderStyle: "solid" })
-      }}
+      data-producing={producing ? "true" : undefined}
+      className="nt-widget-media-placeholder"
+      style={{ height: full ? height : Math.min(height, IDLE_PLACEHOLDER_PX) }}
     >
       {producing && <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />}
-      <Caption color="secondary" sx={{ position: "relative" }}>
+      <Caption color="secondary" className="nt-web-widgets-1b833b-sx-1">
         {producing ? t("i18n-next53.appBuilder.status.generating") : text}
       </Caption>
     </FlexColumn>
@@ -266,20 +252,17 @@ const ImageItem: React.FC<{
   download?: boolean;
   filename?: string;
 }> = React.memo(({ src, fit, height, aspectRatio, caption, width, download = true, filename }) => (
-  <FlexColumn gap={SPACING.xs} align="flex-start" fullWidth={!width} sx={width ? { width } : undefined}>
+  <FlexColumn gap={SPACING.xs} align="flex-start" fullWidth={!width} style={width ? { width } : undefined}>
     <ResponsiveImage
       locator={src}
       alt={caption ?? ""}
       fit={fit === "cover" ? "cover" : "contain"}
       borderRadius={BORDER_RADIUS.md}
-      sx={
-        aspectRatio
-          ? { width: "100%", height: "auto", aspectRatio, border: "1px solid", borderColor: "divider" }
-          : { height }
-      }
+      className={aspectRatio ? "nt-widget-image-aspect" : undefined}
+      style={aspectRatio ? { aspectRatio } : { height }}
     />
     {caption ? (
-      <Caption color="secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
+      <Caption color="secondary" className="nt-web-widgets-1b833b-sx-2">
         {caption}
       </Caption>
     ) : null}
@@ -320,12 +303,7 @@ const VideoItem: React.FC<{
     {/* `VideoPlayer` fills its container, so the widget's height cap becomes the
         container's height rather than a max on the element. */}
     <Box
-      sx={{
-        width: "100%",
-        height,
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden"
-      }}
+      style={{ height }} className="nt-web-widgets-1b833b-sx-3"
     >
       <VideoPlayer locator={src} label={filename ?? "Video"} />
     </Box>
@@ -341,7 +319,7 @@ VideoItem.displayName = "VideoItem";
 
 export const MarkdownBlock: React.FC<{ text: string }> = React.memo(
   ({ text }) => (
-    <Box className="appbuilder-markdown" sx={{ width: "100%" }}>
+    <Box className="appbuilder-markdown nt-web-widgets-1b833b-sx-4">
       <ReactMarkdown remarkPlugins={REMARK_PLUGINS}>{text}</ReactMarkdown>
     </Box>
   )
@@ -358,16 +336,7 @@ const JsonBlock: React.FC<{ value: unknown }> = ({ value }) => {
   return (
     <Box
       component="pre"
-      sx={{
-        m: 0,
-        width: "100%",
-        overflow: "auto",
-        fontFamily: "var(--fontFamily2, monospace)",
-        fontSize: "var(--fontSizeSmaller)",
-        backgroundColor: "action.hover",
-        borderRadius: BORDER_RADIUS.md,
-        p: SPACING.md
-      }}
+      className="nt-web-widgets-1b833b-sx-5"
     >
       {formatted}
     </Box>
@@ -396,7 +365,7 @@ export const HeadingWidget: React.FC<
   return (
     <FlexColumn gap={SPACING.xs} fullWidth>
       {heading}
-      <Text color="secondary" sx={{ maxWidth: "62ch" }}>
+      <Text color="secondary" className="nt-web-widgets-1b833b-sx-6">
         {props.subtitle}
       </Text>
     </FlexColumn>
@@ -419,7 +388,8 @@ export const TextWidget: React.FC<WidgetCommon & { text?: string; tone?: TextTon
       data-focus-id={`app-widget-${props.id}`}
       size={tone === "hint" ? "small" : "normal"}
       color={tone === "default" ? undefined : "secondary"}
-      sx={{ whiteSpace: "pre-wrap", ...(tone === "muted" && { maxWidth: "62ch" }) }}
+      data-tone={tone}
+      className="nt-widget-text"
     >
       {text}
     </Text>
@@ -497,12 +467,7 @@ export const ImageWidget: React.FC<
   }
   return (
     <Box
-      sx={{
-        width: "100%",
-        display: "grid",
-        gap: SPACING.sm,
-        gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))"
-      }}
+      className="nt-web-widgets-1b833b-sx-7"
     >
       {sources.map((src, index) => (
         <ImageItem
@@ -821,7 +786,7 @@ export const TableWidget: React.FC<
         maxHeight={props.maxHeight}
         columns={columns}
         rows={rows}
-        containerSx={{ borderRadius: BORDER_RADIUS.md }}
+        containerStyle={{ borderRadius: BORDER_RADIUS.md }}
       />
     </FlexColumn>
   );
@@ -895,7 +860,7 @@ export const AlertWidget: React.FC<
       severity={severity}
       variant="outlined"
       title={props.title || undefined}
-      sx={{ width: "100%" }}
+      className="nt-web-widgets-1b833b-sx-4"
     >
       {text || t("i18n-next53.appBuilder.status.alert")}
     </AlertBanner>
@@ -927,19 +892,8 @@ export const CodeBlockWidget: React.FC<
       ) : null}
       <Box
         component="pre"
-        sx={{
-          m: 0,
-          width: "100%",
-          overflow: "auto",
-          maxHeight: props.maxHeight || undefined,
-          whiteSpace: "pre-wrap",
-          wordBreak: "break-word",
-          fontFamily: "var(--fontFamily2, monospace)",
-          fontSize: "var(--fontSizeSmaller)",
-          backgroundColor: "action.hover",
-          borderRadius: BORDER_RADIUS.md,
-          p: SPACING.md
-        }}
+        style={props.maxHeight ? { maxHeight: props.maxHeight } : undefined}
+        className="nt-web-widgets-1b833b-sx-8"
       >
         {text}
       </Box>
@@ -974,17 +928,11 @@ export const ListWidget: React.FC<
       {props.label ? <Caption color="secondary">{props.label}</Caption> : null}
       <Box
         component={props.ordered ? "ol" : "ul"}
-        sx={{
-          m: 0,
-          pl: SPACING.xl,
-          display: "flex",
-          flexDirection: "column",
-          gap: SPACING.xs
-        }}
+        className="nt-web-widgets-1b833b-sx-9"
       >
         {items.map((item, index) => (
           <Box component="li" key={index}>
-            <Text size="normal" sx={{ whiteSpace: "pre-wrap" }}>
+            <Text size="normal" className="nt-web-widgets-1b833b-sx-10">
               {typeof item === "object" ? JSON.stringify(item) : str(item)}
             </Text>
           </Box>
@@ -992,16 +940,6 @@ export const ListWidget: React.FC<
       </Box>
     </FlexColumn>
   );
-};
-
-/** Row padding, plus a top rule on every row after the first. */
-const rowDividerSx = (index: number): SystemStyleObject<Theme> => {
-  const sx: SystemStyleObject<Theme> = {
-    py: SPACING.sm,
-    borderColor: "divider"
-  };
-  if (index > 0) sx.borderTop = "1px solid";
-  return sx;
 };
 
 /**
@@ -1040,12 +978,13 @@ export const KeyValueWidget: React.FC<
             justify="space-between"
             align="flex-start"
             fullWidth
-            sx={rowDividerSx(index)}
+            data-first={index === 0 ? "true" : undefined}
+            className="nt-widget-kv-row"
           >
             <Caption color="secondary">{key}</Caption>
             <Text
               size="normal"
-              sx={{ textAlign: "right", wordBreak: "break-word" }}
+              className="nt-web-widgets-1b833b-sx-11"
             >
               {isObjectLike(entry)
                 ? JSON.stringify(entry)
@@ -1321,17 +1260,12 @@ export const ChoiceCardsWidget: React.FC<
       <Box
         role="radiogroup"
         aria-label={props.label || t("i18n-next53.appBuilder.fields.choices")}
-        sx={{
-          display: "grid",
-          gridTemplateColumns: {
-            xs: "minmax(0, 1fr)",
-            sm:
-              "repeat(" +
-              Math.max(1, Math.floor(numOr(props.columns, 2))) +
-              ", minmax(0, 1fr))"
-          },
-          gap: SPACING.sm
-        }}
+        style={
+          {
+            "--nt-choice-cols": Math.max(1, Math.floor(numOr(props.columns, 2)))
+          } as React.CSSProperties
+        }
+        className="nt-web-widgets-1b833b-sx-12"
       >
         {options.map((option) => {
           const active = selected === option.value;
@@ -1341,17 +1275,9 @@ export const ChoiceCardsWidget: React.FC<
               key={option.value}
               variant="outlined"
               padding="none"
-              // Card spreads an object sx, so these colors are CSS variables, not a theme callback.
-              sx={{
-                p: SPACING.lg,
-                cursor: disabled ? "not-allowed" : "pointer",
-                opacity: disabled ? 0.5 : 1,
-                borderColor: active ? "primary.main" : "divider",
-                bgcolor: active ? "rgba(var(--palette-primary-mainChannel) / 0.12)" : "action.hover",
-                transition: MOTION.border,
-                "&:hover": disabled || active ? {} : { borderColor: "rgba(var(--palette-primary-mainChannel) / 0.5)" },
-                "&:focus-within": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 }
-              }}
+              data-active={active ? "true" : undefined}
+              data-disabled={disabled ? "true" : undefined}
+              className="nt-web-widgets-1b833b-sx-13"
             >
               <Box
                 role="radio"
@@ -1376,7 +1302,7 @@ export const ChoiceCardsWidget: React.FC<
                     emit("change");
                   }
                 }}
-                sx={{ width: "100%", outline: "none" }}
+                className="nt-web-widgets-1b833b-sx-14"
               >
                 <FlexColumn gap={SPACING.xs} fullWidth>
                   {option.image ? (
@@ -1385,11 +1311,7 @@ export const ChoiceCardsWidget: React.FC<
                       preferThumbnail
                       alt=""
                       borderRadius={BORDER_RADIUS.sm}
-                      sx={{
-                        width: "100%",
-                        aspectRatio: "16 / 9",
-                        objectFit: "cover"
-                      }}
+                      className="nt-web-widgets-1b833b-sx-15"
                     />
                   ) : null}
                   <Text weight={600}>{option.title || option.value}</Text>
@@ -1414,12 +1336,6 @@ export interface StepperStep {
   completed?: boolean;
 }
 
-/** Marker diameter, and the connector's thickness between two markers. */
-const STEP_MARKER_PX = SPACING_PX.xxl;
-const STEP_CONNECTOR_PX = SPACING_PX.micro;
-/** Width one titled step needs, which decides when the rail drops titles. */
-const STEP_MIN_WIDTH_PX = 150;
-
 type StepState = "done" | "current" | "upcoming";
 
 const StepMarker: React.FC<{ state: StepState; index: number }> = ({
@@ -1428,27 +1344,8 @@ const StepMarker: React.FC<{ state: StepState; index: number }> = ({
 }) => (
   <Box
     aria-hidden
-    sx={{
-      width: STEP_MARKER_PX,
-      height: STEP_MARKER_PX,
-      flexShrink: 0,
-      display: "grid",
-      placeItems: "center",
-      borderRadius: BORDER_RADIUS.circle,
-      border: "1px solid",
-      borderColor: state === "upcoming" ? "divider" : "primary.main",
-      bgcolor: state === "current" ? "primary.main" : "transparent",
-      color:
-        state === "current"
-          ? "primary.contrastText"
-          : state === "done"
-            ? "primary.main"
-            : "text.secondary",
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 600,
-      lineHeight: 1,
-      transition: `${MOTION.background}, ${MOTION.border}`
-    }}
+    data-state={state}
+    className="nt-web-widgets-1b833b-sx-16"
   >
     {state === "done" ? "✓" : index + 1}
   </Box>
@@ -1495,38 +1392,13 @@ export const StepperWidget: React.FC<
       aria-label={props.label || t("i18n-next53.appBuilder.fields.steps")}
       gap={SPACING.sm}
       fullWidth
-      sx={{ containerType: "inline-size" }}
+      className="nt-web-widgets-1b833b-sx-17"
     >
       {props.label ? <Label>{props.label}</Label> : null}
       <Box
         component="ol"
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: `${SPACING_PX.sm}px`,
-          listStyle: "none",
-          m: 0,
-          p: 0,
-          width: "100%",
-          // A title truncates rather than pushing the rail past the screen
-          // edge on a phone.
-          "& > li:not([aria-hidden])": { flexShrink: 1 },
-          "& button": { maxWidth: "100%" },
-          "& .step-title": {
-            minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis"
-          },
-          // When the titles would not fit on one line, only the current step
-          // keeps its title.
-          [`@container (max-width: ${steps.length * STEP_MIN_WIDTH_PX}px)`]: {
-            gap: `${SPACING_PX.micro}px`,
-            "& > li[aria-hidden]": { minWidth: SPACING_PX.micro },
-            "& button": { p: SPACING.micro },
-            "& .step-title": { display: "none" },
-            "& [aria-current=step] .step-title": { display: "inline" }
-          }
-        }}
+        data-steps={Math.min(Math.max(steps.length, 1), 8)}
+        className="nt-web-widgets-1b833b-sx-18"
       >
         {steps.map((step, index) => {
           // A step before the current one is done unless the author says otherwise.
@@ -1543,57 +1415,30 @@ export const StepperWidget: React.FC<
                 <Box
                   component="li"
                   aria-hidden
-                  sx={{
-                    flex: "1 1 0",
-                    minWidth: SPACING_PX.lg,
-                    height: STEP_CONNECTOR_PX,
-                    borderRadius: BORDER_RADIUS.pill,
-                    bgcolor: index <= current ? "primary.main" : "divider",
-                    transition: MOTION.background
-                  }}
+                  data-done={index <= current ? "true" : undefined}
+                  className="nt-web-widgets-1b833b-sx-19"
                 />
               ) : null}
-              <Box component="li" sx={{ flex: "0 0 auto", minWidth: 0 }}>
+              <Box component="li" className="nt-web-widgets-1b833b-sx-20">
                 <Box
                   component="button"
                   type="button"
-                  className="app-stepper-step"
+                  className="app-stepper-step nt-web-widgets-1b833b-sx-21"
                   disabled={blocked(index)}
                   aria-current={index === current ? "step" : undefined}
                   aria-label={t("i18n-next53.appBuilder.fields.stepAria", { index: index + 1, total: steps.length, title, status: state === "done" ? t("i18n-next53.appBuilder.status.doneSuffix") : "" })}
                   onClick={() => choose(index)}
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: `${SPACING_PX.sm}px`,
-                    p: SPACING.xs,
-                    m: 0,
-                    border: 0,
-                    borderRadius: BORDER_RADIUS.pill,
-                    bgcolor: "transparent",
-                    color: state === "upcoming" ? "text.secondary" : "text.primary",
-                    font: "inherit",
-                    cursor: index === current ? "default" : "pointer",
-                    transition: MOTION.background,
-                    "&:hover:not(:disabled)": {
-                      bgcolor: index === current ? "transparent" : "action.hover"
-                    },
-                    "&:focus-visible": {
-                      outline: "2px solid",
-                      outlineColor: "primary.main",
-                      outlineOffset: 2
-                    },
-                    "&:disabled": { cursor: "default", opacity: index === current ? 1 : 0.5 }
-                  }}
+                  data-state={state}
+                  data-current={index === current ? "true" : undefined}
                 >
                   <StepMarker state={state} index={index} />
                   <Text
                     component="span"
-                    className="step-title"
+                    className="step-title nt-web-widgets-1b833b-sx-22"
                     size="small"
                     weight={index === current ? 600 : 500}
                     color="inherit"
-                    sx={{ whiteSpace: "nowrap" }}
+                   
                   >
                     {title}
                   </Text>
@@ -1630,14 +1475,14 @@ export const ApprovalWidget: React.FC<
     <Card
       variant="outlined"
       padding="none"
-      sx={{ p: SPACING.lg, width: "100%" }}
+      className="nt-web-widgets-1b833b-sx-23"
     >
       <FlexColumn gap={SPACING.md} fullWidth>
-        {props.label ? <Text component="h3" size="big" sx={{ color: "text.primary", m: 0 }}>{props.label}</Text> : null}
+        {props.label ? <Text component="h3" size="big" className="nt-web-widgets-1b833b-sx-24">{props.label}</Text> : null}
         {props.description ? (
-          <Text size="normal" color="secondary" sx={{ maxWidth: "70ch" }}>{props.description}</Text>
+          <Text size="normal" color="secondary" className="nt-web-widgets-1b833b-sx-25">{props.description}</Text>
         ) : null}
-        <FlexRow gap={SPACING.sm} sx={{ flexWrap: "wrap" }}>
+        <FlexRow gap={SPACING.sm} wrap>
           <EditorButton
             aria-pressed={value === "approved"}
             variant={value === "approved" ? "outlined" : "contained"}
@@ -1688,7 +1533,10 @@ export const CheckboxGroupWidget: React.FC<
   return (
     <FlexColumn gap={SPACING.micro} fullWidth>
       {props.label ? <Label>{props.label}</Label> : null}
-      <FormGroup row={Boolean(props.row)}>
+      <Box
+        data-row={props.row ? "true" : undefined}
+        className="nt-widget-checkbox-group"
+      >
         {options.map((option) => (
           <Checkbox
             key={option}
@@ -1699,7 +1547,7 @@ export const CheckboxGroupWidget: React.FC<
             onChange={(_event, checked) => toggle(option, checked)}
           />
         ))}
-      </FormGroup>
+      </Box>
     </FlexColumn>
   );
 };
@@ -1718,7 +1566,6 @@ export const DateInputWidget: React.FC<
       value={str(value)}
       size="small"
       fullWidth
-      InputLabelProps={{ shrink: true }}
       onChange={(e) => {
         setValue(e.target.value === "" ? null : e.target.value);
         emit("change");
@@ -1765,16 +1612,9 @@ export const ButtonWidget: React.FC<
       disabled={Boolean(props.disabled)}
       loading={showRunning}
       onClick={() => emit("click")}
-      sx={{
-        fontSize: TYPOGRAPHY.sans.body.fontSize,
-        fontWeight: 600,
-        height: "auto",
-        py: SPACING.sm,
-        // A step-navigation button is compact, like the stepper above it.
-        ...(!fullWidth && { px: SPACING.lg, py: SPACING.xs, fontSize: "var(--fontSizeSmall)" }),
-        // Keep the run state vivid rather than dimmed-out while it works.
-        ...(showRunning && { "&.Mui-disabled": { opacity: 1 } })
-      }}
+      data-compact={!fullWidth ? "true" : undefined}
+      data-running={showRunning ? "true" : undefined}
+      className="nt-widget-button"
     >
       {showRunning ? t("i18n-next53.appBuilder.status.running") : (props.label ?? t("i18n-next53.appBuilder.actions.button"))}
     </EditorButton>
@@ -1820,7 +1660,7 @@ export const ContainerWidget: React.FC<{
   ) : null;
   if (variant === "plain") {
     return (
-      <FlexColumn gap={SPACING.md} fullWidth sx={{ minWidth: 0 }}>
+      <FlexColumn gap={SPACING.md} fullWidth className="nt-web-widgets-1b833b-sx-26">
         {title ? <Text size="small" color="secondary">{title}</Text> : null}
         {slot}
       </FlexColumn>
@@ -1831,7 +1671,7 @@ export const ContainerWidget: React.FC<{
       <Card
         variant="outlined"
         padding="none"
-        sx={{ width: "100%", p: SPACING.lg, borderRadius: BORDER_RADIUS.md, bgcolor: "action.hover" }}
+        className="nt-web-widgets-1b833b-sx-27"
       >
         <FlexColumn gap={SPACING.md} fullWidth>
           {title ? <Text size="small" color="secondary">{title}</Text> : null}
@@ -1844,19 +1684,14 @@ export const ContainerWidget: React.FC<{
     <Card
       variant="outlined"
       padding="none"
-      sx={{
-        width: "100%",
-        p: SPACING.xl,
-        borderRadius: BORDER_RADIUS.md,
-        [PHONE_WIDTH_QUERY]: { p: SPACING.lg }
-      }}
+      className="nt-web-widgets-1b833b-sx-28"
     >
       {title ? (
         <SectionHeader
           title={title}
           size="small"
           uppercase
-          sx={{ mb: SPACING.lg }}
+          className="nt-web-widgets-1b833b-sx-29"
         />
       ) : null}
       {slot}
@@ -1884,16 +1719,9 @@ export const ColumnsWidget: React.FC<{
   // overflow. Querying the app root container keeps the editor preview and
   // the published app on the exact same layout at the same width.
   <Box
-    sx={{
-      display: "grid",
-      gridTemplateColumns: "1fr",
-      alignItems: "start",
-      "@container (min-width: 700px)": {
-        gridTemplateColumns: layout === "main-aside" ? "minmax(0, 1fr) auto" : "1fr 1fr"
-      },
-      gap: `${numOr(gap, SPACING_PX.xl)}px`,
-      width: "100%"
-    }}
+    data-layout={layout}
+    style={{ gap: `${numOr(gap, SPACING_PX.xl)}px` }}
+    className="nt-web-widgets-1b833b-sx-30"
   >
     {Left ? Left({ style: slotStack }) : null}
     {Right
@@ -1908,13 +1736,13 @@ export const ColumnsWidget: React.FC<{
 );
 
 export const DividerWidget: React.FC = () => (
-  <Box sx={{ width: "100%", py: SPACING.xs }}>
+  <Box className="nt-web-widgets-1b833b-sx-31">
     <Divider />
   </Box>
 );
 
 export const SpacerWidget: React.FC<{ height?: number }> = ({ height }) => (
-  <Box sx={{ width: "100%", height: numOr(height, SPACING_PX.xl) }} />
+  <Box style={{ height: numOr(height, SPACING_PX.xl) }} className="nt-web-widgets-1b833b-sx-4" />
 );
 
 /**
@@ -1964,10 +1792,7 @@ export const TabsWidget: React.FC<{
           <Box
             key={value}
             hidden={value !== current}
-            sx={{
-              width: "100%",
-              ...(value !== current && { display: "none" })
-            }}
+            className="nt-widget-tab-panel"
           >
             {Slot({ style: slotStack })}
           </Box>

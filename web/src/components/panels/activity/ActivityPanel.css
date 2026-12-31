@@ -1,0 +1,59 @@
+@layer nt.editors {
+  .nt-web-activity-panel-464edb-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-activity-panel-464edb-sx-2 {
+    flex: 1;
+    min-height: 0;
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .nt-web-activity-panel-464edb-sx-3 {
+    flex: 1 1 360px;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding-inline: var(--nt-space-lg);
+    padding-top: var(--nt-space-sm);
+    border-right: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-activity-panel-464edb-sx-4 {
+    flex: 1;
+    flex-wrap: wrap;
+  }
+
+  .nt-web-activity-panel-464edb-sx-5 {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-activity-panel-464edb-sx-6 {
+    padding-block: var(--nt-space-xl);
+  }
+
+  .nt-web-activity-panel-464edb-sx-7 {
+    min-width: 0;
+  }
+
+  .nt-web-activity-panel-464edb-sx-8 {
+    flex: 1.4 1 420px;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .nt-web-activity-panel-464edb-sx-9 {
+    align-items: center;
+    padding-inline: var(--nt-space-lg);
+    padding-top: var(--nt-space-sm);
+  }
+
+  .nt-web-activity-panel-464edb-sx-10 {
+    flex: 1;
+  }
+}

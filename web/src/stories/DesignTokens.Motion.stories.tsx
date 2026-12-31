@@ -7,23 +7,23 @@ import { MOTION } from "../components/ui_primitives/tokens";
  * toolbar), so this page documents the durations rather than animating them.
  */
 const MotionTokens = () => (
-  <Box sx={{ display: "flex", flexDirection: "column", gap: 1, maxWidth: 640 }}>
+  <Box style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: 640 }}>
     {Object.entries(MOTION).map(([token, value]) => (
       <Box
         key={token}
-        sx={{
+        style={{
           display: "grid",
           gridTemplateColumns: "120px 1fr",
-          gap: 2,
-          py: 1,
-          borderBottom: "1px solid var(--palette-divider)"
+          gap: 8,
+          paddingBlock: 4,
+          borderBottom: "1px solid var(--nt-color-divider)"
         }}
       >
-        <Box sx={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
+        <Box style={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
           {token}
         </Box>
         <Box
-          sx={{
+          style={{
             fontFamily: "var(--fontFamily2)",
             fontSize: "var(--fontSizeSmall)",
             opacity: 0.7

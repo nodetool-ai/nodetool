@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockCloseContextMenu = jest.fn();
 const mockTransformOutput = jest.fn();
@@ -44,7 +43,7 @@ const listType = { type: "list", type_args: [{ type: "str", type_args: [] }] };
 const strType = { type: "str", type_args: [] };
 
 const renderMenu = (menu: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{menu}</ThemeProvider>);
+  render(<ThemeRoot>{menu}</ThemeRoot>);
 
 beforeEach(() => {
   jest.clearAllMocks();

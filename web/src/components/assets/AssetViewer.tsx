@@ -1,46 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import { css, keyframes } from "@emotion/react";
-
-// Filmstrip motion. Thumbnails reveal from the center outward as the gallery
-// opens (and as new frames scroll in); the active frame pops when it changes.
-const thumbReveal = keyframes({
-  from: { opacity: 0, transform: "translateY(10px) scale(0.94)" },
-  to: { opacity: 1, transform: "translateY(0) scale(1)" }
-});
-
-const activePop = keyframes({
-  from: { opacity: 0.5, transform: "scale(0.86)" },
-  to: { opacity: 1, transform: "scale(1)" }
-});
-
-const EASE_OUT_QUINT = "cubic-bezier(0.22, 1, 0.36, 1)";
-
 import { useEffect, useState, useRef, useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
-//mui
 import {
   EditorButton,
   Dialog,
   Text,
-  MOTION,
-  reducedMotion,
-  BORDER_RADIUS,
   SPACING,
-  Z_INDEX,
-  getSpacingPx,
-  OverlayLayerProvider,
-  SHADOW
+  OverlayLayerProvider
 } from "../ui_primitives";
 //icons
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import CheckIcon from "@mui/icons-material/Check";
-import CompareIcon from "@mui/icons-material/Compare";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
-import DownloadIcon from "@mui/icons-material/Download";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { ContentCopyIcon, CheckIcon, CompareIcon, EditOutlinedIcon as EditIcon, InfoOutlinedIcon, AccountTreeIcon, AutoFixHighOutlinedIcon, DownloadIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import AssetFilmstrip from "./AssetFilmstrip";
 import { TransformWithWorkflowView } from "./TransformWithWorkflowDialog";
 import { transformSourceFromAsset } from "./transformWorkflow";
@@ -54,8 +22,6 @@ import { Asset } from "../../stores/ApiTypes";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 //utils
 import useAssets from "../../serverState/useAssets";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useAssetDownload } from "../../hooks/assets/useAssetDownload";
 import { useAssetNavigation } from "../../hooks/assets/useAssetNavigation";
 import { useSwipePager } from "../../hooks/assets/useSwipePager";
@@ -84,264 +50,12 @@ import {
   MenuItemPrimitive,
   ToolbarDivider
 } from "../ui_primitives";
+import "./AssetViewer.css";
 
 // A drag that starts on these belongs to them: player controls, sliders,
 // the 3D view's orbit, and a zoomed image's pan.
 const SWIPE_EXCLUDED = "input, textarea, [role=slider], .controls, canvas, [data-zoomed=true]";
-
-const containerStyles = css({
-  width: "100%",
-  height: "100%",
-  overflow: "hidden",
-  margin: 0,
-  position: "relative",
-  pointerEvents: "none"
-});
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      margin: 0,
-      height: "100%",
-      width: "100%",
-      top: 0,
-      display: "block"
-    },
-    ".MuiModal-root": {
-      zIndex: theme.zIndex.floating
-    },
-    ".MuiPaper-root": {
-      overflow: "hidden",
-      // dvh: a phone browser's 100vh reaches under its toolbar, which hid
-      // the filmstrip.
-      height: "100dvh",
-      maxHeight: "100dvh",
-      width: "100vw",
-      maxWidth: "100vw",
-      zIndex: theme.zIndex.floating,
-      margin: 0,
-      borderRadius: 0,
-      position: "relative"
-    },
-    // The shared Dialog primitive wraps children in MUI's DialogContent, whose
-    // default padding would push the viewer down (gap on top) and inset the
-    // overlay controls. Make it a bare full-bleed, positioned container so the
-    // media fills the screen and the toolbar/close button anchor to the edges.
-    ".MuiDialogContent-root, .dialog-content": {
-      padding: 0,
-      margin: 0,
-      width: "100%",
-      height: "100%",
-      overflow: "hidden",
-      position: "relative",
-      display: "block",
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".current-folder": {
-      top: "20px"
-    },
-    ".actions": {
-      zIndex: Z_INDEX.tooltip,
-      position: "absolute",
-      top: "1em",
-      right: "2em"
-    },
-    // One size for every icon in the bar, the caller's actions included, so
-    // the bar reads as one set of controls.
-    ".actions button svg": {
-      fontSize: theme.fontSizeBig
-    },
-    // -------------------
-    ".asset-navigation": {
-      position: "absolute",
-      width: "100%",
-      height: "120px",
-      padding: `0 0 ${getSpacingPx(SPACING.md)} 0`,
-      backgroundColor: theme.vars.palette.background.paper,
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      bottom: 0,
-      zIndex: Z_INDEX.overlay
-    },
-    ".prev-next-button": {
-      position: "absolute",
-      top: "40%",
-      width: "2em",
-      height: "2em",
-      zIndex: Z_INDEX.toast,
-      cursor: "pointer",
-      color: theme.vars.palette.text.primary,
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `2px solid ${theme.vars.palette.action.disabledBackground}`,
-      transition: `transform var(--motion-fast) ${EASE_OUT_QUINT}, ${MOTION.background}, ${MOTION.opacity}`
-    },
-    ".prev-next-button:active": {
-      transform: "scale(0.88)"
-    },
-    ".prev-next-button img": {
-      cursor: "pointer !important",
-      pointerEvents: "none"
-    },
-    ".prev-next-button:hover": {
-      backgroundColor: theme.vars.palette.action.hover,
-      color: theme.vars.palette.primary.main
-    },
-    ".prev-next-button.Mui-disabled": {
-      color: theme.vars.palette.action.disabled,
-      backgroundColor: theme.vars.palette.action.disabledBackground,
-      cursor: "default",
-      border: `1px solid ${theme.vars.palette.action.disabledBackground}`,
-      pointerEvents: "none"
-    },
-    ".prev-next-button svg": {
-      fontSize: "2em"
-    },
-    ".prev-next-button.left": {
-      left: "1em"
-    },
-    ".prev-next-button.right": {
-      right: "1em"
-    },
-    ".prev-next-items": {
-      width: "430px",
-      maxWidth: "30vw"
-    },
-    ".prev-next-items.current": {
-      boxSizing: "border-box",
-      flexShrink: 0,
-      width: "100px",
-      height: "100px",
-      overflow: "hidden",
-      borderRadius: BORDER_RADIUS.lg,
-      border: `2px solid ${theme.vars.palette.primary.main}`,
-      boxShadow: `0 0 0 4px rgb(${theme.vars.palette.primary.mainChannel} / 0.18), ${SHADOW(theme).lg}`,
-      // Re-keyed by asset id on navigation, so this replays each time the
-      // centered frame changes — a quick confident pop, no bounce.
-      animation: `${activePop} ${MOTION.slow}`
-    },
-    ".prev-next-items .item": {
-      backgroundColor: theme.vars.palette.background.paper,
-      padding: "0",
-      width: "120px",
-      height: "80px",
-      overflow: "hidden",
-      borderRadius: BORDER_RADIUS.md,
-      cursor: "pointer !important",
-      willChange: "transform",
-      transition: `transform var(--motion-normal) ${EASE_OUT_QUINT}, ${MOTION.shadow}`,
-      // `backwards` keeps the from-state during the stagger delay but releases
-      // the element afterward, so the hover transition below still applies.
-      animation: `${thumbReveal} ${MOTION.slow} backwards`
-    },
-    ".prev-next-items .item:hover": {
-      transform: "translateY(-6px) scale(1.06)",
-      boxShadow: SHADOW(theme).lg,
-      zIndex: Z_INDEX.raised
-    },
-    // Press feedback: quick dip on click before the frame slides to center.
-    ".prev-next-items .item:active": {
-      transform: "translateY(-1px) scale(0.95)",
-      transition: MOTION.transform,
-      zIndex: Z_INDEX.raised
-    },
-    // Cascade from the center outward: nearest-to-center frame leads. These
-    // per-item stagger delays are functional offsets, not a motion-design tier,
-    // so they stay as explicit ms values (see DESIGN.md §5).
-    ".prev-next-items.left .item:nth-last-child(1)": {
-      animationDelay: `${20}ms`
-    },
-    ".prev-next-items.left .item:nth-last-child(2)": {
-      animationDelay: `${60}ms`
-    },
-    ".prev-next-items.left .item:nth-last-child(3)": {
-      animationDelay: `${100}ms`
-    },
-    ".prev-next-items.left .item:nth-last-child(4)": {
-      animationDelay: `${140}ms`
-    },
-    ".prev-next-items.left .item:nth-last-child(5)": {
-      animationDelay: `${180}ms`
-    },
-    ".prev-next-items.right .item:nth-child(1)": { animationDelay: `${20}ms` },
-    ".prev-next-items.right .item:nth-child(2)": { animationDelay: `${60}ms` },
-    ".prev-next-items.right .item:nth-child(3)": { animationDelay: `${100}ms` },
-    ".prev-next-items.right .item:nth-child(4)": { animationDelay: `${140}ms` },
-    ".prev-next-items.right .item:nth-child(5)": { animationDelay: `${180}ms` },
-    ...reducedMotion({
-      ".prev-next-items .item, .prev-next-items.current": {
-        animation: "none",
-        transition: "none"
-      },
-      ".prev-next-items .item:hover, .prev-next-items .item:active, .prev-next-button:active":
-        {
-          transform: "none"
-        }
-    }),
-    ".prev-next-items .item .asset-item": {
-      cursor: "pointer"
-    },
-    ".compare-mode-bar": {
-      position: "absolute",
-      top: "1em",
-      left: "50%",
-      transform: "translateX(-50%)",
-      padding: theme.spacing(1, 2),
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.md,
-      zIndex: Z_INDEX.modal,
-      color: theme.vars.palette.text.primary,
-      fontSize: theme.fontSizeSmall
-    },
-    ".compare-mode-bar button": {
-      color: theme.vars.palette.text.primary,
-      textTransform: "none"
-    },
-    ".select-for-compare": {
-      position: "absolute",
-      bottom: "130px",
-      left: "50%",
-      transform: "translateX(-50%)",
-      zIndex: Z_INDEX.modal,
-      padding: theme.spacing(1, 1.5),
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.md,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.primary
-    },
-    ".prev-next-items .item.compare-selected": {
-      outline: "3px solid",
-      outlineColor: theme.vars.palette.primary.main
-    },
-    // The caption a caller supplies for the current asset: text over the media
-    // rather than beside it, so the picture keeps the whole frame.
-    ".caption-overlay": {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      display: "flex",
-      justifyContent: "center",
-      padding: `${SPACING.lg}px ${SPACING.xxl}px`,
-      pointerEvents: "none",
-      zIndex: Z_INDEX.overlay,
-      background:
-        "linear-gradient(to top, rgba(var(--palette-common-black-channel) / 0.72), rgba(var(--palette-common-black-channel) / 0))"
-    },
-    ".caption-overlay .caption-text": {
-      maxWidth: "70ch",
-      textAlign: "center",
-      textShadow: "0 1px 3px rgb(0 0 0 / 0.9)",
-      color: theme.vars.palette.common.white
-    },
-    ".info-panel-overlay": {
-      position: "absolute",
-      top: 0,
-      right: 0,
-      height: "calc(100% - 120px)",
-      overflowY: "auto",
-      zIndex: Z_INDEX.modal,
-      backgroundColor: theme.vars.palette.background.paper,
-      boxShadow: SHADOW(theme).lg
-    }
-  });
+const FLOATING_Z_INDEX = 10003;
 
 type AssetViewerProps = {
   asset?: Asset;
@@ -389,7 +103,6 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
   // The transform action's label is shared with the editors, outside this
   // viewer's key prefix.
   const { t: tShared } = useTranslation();
-  const theme = useTheme();
   const {
     asset,
     sortedAssets,
@@ -760,9 +473,9 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
   }
 
   return (
-    <div ref={containerRef} css={containerStyles}>
+    <div ref={containerRef} className="nt-web-asset-viewer-cefb2c-container-styles">
       <Dialog
-        css={styles(theme)}
+        className="asset-viewer-dialog"
         maxWidth={false}
         fullWidth
         open={open}
@@ -784,7 +497,7 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
 
         {/* Show ImageComparer when both assets selected, otherwise show normal viewer */}
         {compareAssetA && compareAssetB ? (
-          <div style={{ width: "100%", height: "calc(100% - 120px)" }}>
+          <div className="asset-compare-container">
             <ImageComparer
               imageA={compareAssetA.get_url || ""}
               imageB={compareAssetB.get_url || ""}
@@ -801,7 +514,6 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
           <div
             ref={swipe.wrapperRef}
             className="asset-swipe-area"
-            style={{ display: "contents" }}
             onTouchStart={swipe.onTouchStart}
             onTouchMove={swipe.onTouchMove}
             onTouchEnd={swipe.onTouchEnd}
@@ -835,19 +547,19 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
           and would otherwise take precedence for equal/ambiguous stacking.
         */}
         <FloatingToolbar
-          className="actions"
+          className="actions nt-web-asset-viewer-cefb2c-sx-1"
           aria-label={t("assetViewer.label")}
-          sx={{ zIndex: Z_INDEX.tooltip }}
+         
         >
           {currentAsset && !compareMode && (
-            <OverlayLayerProvider value={theme.zIndex.floating}>
+            <OverlayLayerProvider value={FLOATING_Z_INDEX}>
               <AssetFileStatus asset={currentAsset} onRemoved={handleClose} />
             </OverlayLayerProvider>
           )}
           {callerActions != null && callerActions !== false && (
             // Menus and dialogs these actions open have to stack above the
             // fullscreen viewer, not under it at the modal layer.
-            <OverlayLayerProvider value={theme.zIndex.floating}>
+            <OverlayLayerProvider value={FLOATING_Z_INDEX}>
               {callerActions}
               <ToolbarDivider />
             </OverlayLayerProvider>

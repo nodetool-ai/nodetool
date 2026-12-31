@@ -19,7 +19,7 @@ import {
   googleFontFamilyReady,
   resetBundledFontsForTest,
   resetGoogleFontsForTest
-} from "../fontLoading";
+} from "@nodetool-ai/timeline-editor/preview";
 
 const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
 
@@ -118,11 +118,9 @@ function textClip(
 }
 
 describe("ensureGoogleFontsLoaded / googleFontFamilyReady", () => {
-  const originalFetch = globalThis.fetch;
 
   afterEach(() => {
     resetGoogleFontsForTest();
-    globalThis.fetch = originalFetch;
     if (originalFonts) {
       Object.defineProperty(document, "fonts", originalFonts);
     } else {
@@ -131,21 +129,16 @@ describe("ensureGoogleFontsLoaded / googleFontFamilyReady", () => {
   });
 
   it("is ready for a bundled family with no network call", async () => {
-    const fetchMock = jest.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const loadStyles = jest.fn();
     expect(googleFontFamilyReady("Inter")).toBe(true);
-    await ensureGoogleFontsLoaded([textClip("Inter")]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    await ensureGoogleFontsLoaded([textClip("Inter")], loadStyles);
+    expect(loadStyles).not.toHaveBeenCalled();
   });
 
-  it("fetches the resolve endpoint once per family, at the document's exact weights, injects the CSS and loads it", async () => {
+  it("requests the host stylesheet once per family, at the document's exact weights, injects the CSS and loads it", async () => {
     const load = jest.fn().mockResolvedValue([]);
     installFontFaceSet(load);
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      text: async () => '@font-face { font-family: "Poppins"; }'
-    });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const loadStyles = jest.fn().mockResolvedValue('@font-face { font-family: "Poppins"; }');
 
     expect(googleFontFamilyReady("Poppins")).toBe(false);
     // Two clips, same family, one weight each — the request names both, once,
@@ -153,15 +146,10 @@ describe("ensureGoogleFontsLoaded / googleFontFamilyReady", () => {
     await ensureGoogleFontsLoaded([
       textClip("Poppins", 400),
       textClip("Poppins", 800)
-    ]);
+    ], loadStyles);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const url = new URL(
-      String(fetchMock.mock.calls[0]?.[0]),
-      "http://localhost"
-    );
-    expect(url.pathname).toBe("/api/assets/packages/timeline/fonts/google/Poppins/css");
-    expect(url.searchParams.get("weights")).toBe("400,800");
+    expect(loadStyles).toHaveBeenCalledTimes(1);
+    expect(loadStyles).toHaveBeenCalledWith("Poppins", "400,800");
     expect(googleFontFamilyReady("Poppins")).toBe(true);
     expect(
       document.head.querySelector('style[data-google-font="Poppins"]')?.textContent
@@ -170,48 +158,38 @@ describe("ensureGoogleFontsLoaded / googleFontFamilyReady", () => {
 
   it("tops up an already-loaded family with a weight nothing has fetched yet", async () => {
     installFontFaceSet(jest.fn().mockResolvedValue([]));
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      text: async () => '@font-face { font-family: "Poppins"; }'
-    });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const loadStyles = jest.fn().mockResolvedValue('@font-face { font-family: "Poppins"; }');
 
     // First clip settles at 400 before the second, at 800, is even seen —
     // the Halo-wordmark shape: body text loads first, a display title's
     // weight must not be dropped just because the family "is ready" already.
-    await ensureGoogleFontsLoaded([textClip("Poppins", 400)]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await ensureGoogleFontsLoaded([textClip("Poppins", 400)], loadStyles);
+    expect(loadStyles).toHaveBeenCalledTimes(1);
 
-    await ensureGoogleFontsLoaded([textClip("Poppins", 800)]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const secondUrl = new URL(
-      String(fetchMock.mock.calls[1]?.[0]),
-      "http://localhost"
-    );
-    expect(secondUrl.searchParams.get("weights")).toBe("800");
+    await ensureGoogleFontsLoaded([textClip("Poppins", 800)], loadStyles);
+    expect(loadStyles).toHaveBeenCalledTimes(2);
+    expect(loadStyles).toHaveBeenLastCalledWith("Poppins", "800");
 
     // Asking for 400 again fetches nothing more.
-    await ensureGoogleFontsLoaded([textClip("Poppins", 400)]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await ensureGoogleFontsLoaded([textClip("Poppins", 400)], loadStyles);
+    expect(loadStyles).toHaveBeenCalledTimes(2);
   });
 
   it("marks a family unavailable rather than throwing, and stops retrying it", async () => {
-    const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 404 });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const loadStyles = jest.fn().mockRejectedValue(new Error("Missing font"));
 
-    await ensureGoogleFontsLoaded([textClip("Not A Real Family")]);
+    await ensureGoogleFontsLoaded([textClip("Not A Real Family")], loadStyles);
     expect(googleFontFamilyReady("Not A Real Family")).toBe(true);
 
-    ensureGoogleFontLoaded("Not A Real Family");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    ensureGoogleFontLoaded("Not A Real Family", undefined, undefined, loadStyles);
+    expect(loadStyles).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing for an undefined or empty family", async () => {
-    const fetchMock = jest.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const loadStyles = jest.fn();
     expect(googleFontFamilyReady(undefined)).toBe(true);
-    ensureGoogleFontLoaded(undefined);
-    await ensureGoogleFontsLoaded([textClip(undefined)]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    ensureGoogleFontLoaded(undefined, undefined, undefined, loadStyles);
+    await ensureGoogleFontsLoaded([textClip(undefined)], loadStyles);
+    expect(loadStyles).not.toHaveBeenCalled();
   });
 });

@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { ContextMenuProvider } from "../../../providers/ContextMenuProvider";
 import { useContextMenuActions } from "../../../stores/ContextMenuStore";
 import { useSidebarDocumentActionsStore } from "../../../stores/SidebarDocumentActionsStore";
@@ -49,11 +48,11 @@ const openOn = async (payload: Payload) => {
     onDelete: jest.fn()
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ContextMenuProvider active>
         <Harness payload={payload} />
       </ContextMenuProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   await userEvent.click(screen.getByRole("button", { name: "open" }));
 };

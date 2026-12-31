@@ -1,12 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
-import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
-import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
-import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
-import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
-import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
+import { CheckCircleOutlinedIcon, RadioButtonUncheckedIcon, WarningAmberOutlinedIcon, FolderOpenOutlinedIcon, ContentCopyOutlinedIcon, DownloadOutlinedIcon, LinkOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   Box,
@@ -33,6 +27,7 @@ import {
   type ExtensionPairInfo
 } from "../../serverState/useExtensionStatus";
 import { BASE_URL } from "../../stores/BASE_URL";
+import "./BrowserExtensionSettingsMenu.css";
 
 const CHROME_EXTENSIONS_URL = "chrome://extensions";
 
@@ -469,7 +464,7 @@ const BrowserExtensionSettingsMenu = () => {
               iconPosition="end"
               unmountOnExit
             >
-              <Box sx={{ pt: SPACING.md }}>{setupContent}</Box>
+              <Box className="nt-web-browser-extension-settings-menu-a20ce4-sx-1">{setupContent}</Box>
             </CollapsibleSection>
           ) : (
             setupContent
@@ -489,7 +484,7 @@ const BrowserExtensionSettingsMenu = () => {
             iconPosition="end"
             unmountOnExit
           >
-            <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.md }}>
+            <FlexColumn gap={SPACING.md} className="nt-web-browser-extension-settings-menu-a20ce4-sx-1">
               <Caption color="secondary">
                 {t("screens4_1.browserExtension.manualPairingHint", {
                   defaultValue:
@@ -589,7 +584,7 @@ const BrowserExtensionSettingsMenu = () => {
               iconPosition="end"
               unmountOnExit
             >
-              <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.md }}>
+              <FlexColumn gap={SPACING.md} className="nt-web-browser-extension-settings-menu-a20ce4-sx-1">
                 {distExists && (
                   <FlexColumn gap={SPACING.sm}>
                     <FlexRow gap={SPACING.sm} wrap>

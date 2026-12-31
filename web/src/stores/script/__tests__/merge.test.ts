@@ -7,7 +7,7 @@
  * conflict that never happened.
  */
 import type { DocumentOp } from "@nodetool-ai/protocol";
-import { scriptMergeAdapter } from "../merge";
+import { scriptMergeAdapter } from "@nodetool-ai/script-editor/merge";
 
 const touched = (op: DocumentOp): { kind: string; unitId?: string }[] =>
   scriptMergeAdapter.unitsTouchedByOp?.(op) ?? [];

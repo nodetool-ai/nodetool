@@ -4,12 +4,18 @@
 
 > **Read [docs/DEVELOPMENT_STANDARDS.md](../docs/DEVELOPMENT_STANDARDS.md) first.** It is the canonical source for TypeScript, ES modules, Fastify, Drizzle, Zod, testing, error handling, and security standards. The rules below are the area-specific overlay for `packages/`.
 
-The `packages/` directory contains the TypeScript backend — a set of npm workspace packages that implement the NodeTool workflow runtime, API server, CLI, and supporting libraries.
+The `packages/` workspaces implement the workflow runtime, API server, CLI,
+[React editors](../docs/editor-packages-design.md) and supporting libraries.
 
 ## Package Overview
 
 | Package | Description |
 |---------|-------------|
+| [Document client](document-client/README.md) | Live backend contract, host interfaces and optimistic sessions |
+| [UI](ui/README.md), [editor kit](editor-kit/README.md) | Shared controls and view behavior |
+| [Editor packages](../docs/editor-packages-design.md#f3-editors) | Portable React editor roots, stores and sessions |
+| [Server host](editor-host-server/README.md), [memory host](editor-host-memory/README.md) | NodeTool transport or in-page WASM and media |
+| [Timeline core](timeline-core/README.md), [canvas core](canvas-core/README.md) | Shared domain code for multiple consumers |
 | `@nodetool-ai/presets` | Browser-safe preset schemas, model families and prompt compilation |
 | `@nodetool-ai/protocol` | Shared message types, Zod schemas, protocol definitions |
 | `@nodetool-ai/config` | Configuration loading and logging utilities |
@@ -141,6 +147,20 @@ Windows test portability: build expected OS-local filesystem paths with
 another native path; Windows returns `\` separators.
 
 The in-browser workflow harness exercises the full backend end-to-end via `packages/websocket/src/e2e-server.ts` (real runner, in-memory DB, scripted-provider fallback). Run it from `web` with `npm run test:e2e-runner`. See **[web/src/e2e_runner/README.md](../web/src/e2e_runner/README.md)**.
+
+## Browser packages
+
+Follow the [layer rules](../docs/editor-packages-design.md#target-layers).
+Import from public package entry points. Use a host port for services and
+a slot for app panels. Keep WASM imports specific to the document kind.
+Each mounted editor owns its stores and subscriptions. Keep a single copy
+of React and shared framework libraries through peer dependencies.
+
+Run `npm run check:editor-boundaries -- --report` to see callers and
+compatibility paths. Run `npm run test:editor:packed -- <package>` after
+changing an editor root, export, runtime dependency, asset or host adapter.
+The [Canvas plugin](../plugins/pi-roam-canvas/README.md#develop-the-plugin)
+uses its SDK's separate dependency tree.
 
 ## Package Dependency Order
 

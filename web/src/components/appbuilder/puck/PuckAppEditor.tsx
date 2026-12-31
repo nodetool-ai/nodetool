@@ -1,13 +1,9 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 import React, { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Puck, useGetPuck, type Data } from "@puckeditor/core";
-import "@puckeditor/core/puck.css";
+import "../../../styles/vendor/puck.css";
 import "./puckTheme.css";
-import SaveIcon from "@mui/icons-material/Save";
-import PhoneIphoneIcon from "@mui/icons-material/PhoneIphone";
-import TabletMacIcon from "@mui/icons-material/TabletMac";
-import AspectRatioIcon from "@mui/icons-material/AspectRatio";
+import { SaveIcon, PhoneIphoneIcon, TabletMacIcon, AspectRatioIcon } from "@nodetool-ai/ui/icons";
 
 import { Workflow } from "../../../stores/ApiTypes";
 import { NodeContext } from "../../../contexts/NodeContext";
@@ -30,9 +26,9 @@ import {
   Box,
   EditorButton,
   ToggleGroup,
-  ToggleOption,
-  ICON_SIZE
+  ToggleOption
 } from "../../ui_primitives";
+import "./PuckAppEditor.css";
 
 interface PuckAppEditorProps {
   /** The application being edited — the id the agent's `ui_app_*` tools take. */
@@ -109,9 +105,9 @@ const PreviewWidthToggle: React.FC<{
       if (next) onChange(next);
     }}
   >
-    <ToggleOption value="phone" aria-label={t("i18n-next115.appBuilder.previewWidth.phone")} title={t("i18n-next115.appBuilder.previewWidth.phone")} icon={<PhoneIphoneIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
-    <ToggleOption value="tablet" aria-label={t("i18n-next115.appBuilder.previewWidth.tablet")} title={t("i18n-next115.appBuilder.previewWidth.tablet")} icon={<TabletMacIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
-    <ToggleOption value="fit" aria-label={t("i18n-next115.appBuilder.previewWidth.fit")} title={t("i18n-next115.appBuilder.previewWidth.fit")} icon={<AspectRatioIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
+    <ToggleOption value="phone" aria-label={t("i18n-next115.appBuilder.previewWidth.phone")} title={t("i18n-next115.appBuilder.previewWidth.phone")} icon={<PhoneIphoneIcon size="sm" />} />
+    <ToggleOption value="tablet" aria-label={t("i18n-next115.appBuilder.previewWidth.tablet")} title={t("i18n-next115.appBuilder.previewWidth.tablet")} icon={<TabletMacIcon size="sm" />} />
+    <ToggleOption value="fit" aria-label={t("i18n-next115.appBuilder.previewWidth.fit")} title={t("i18n-next115.appBuilder.previewWidth.fit")} icon={<AspectRatioIcon size="sm" />} />
   </ToggleGroup>
   );
 };
@@ -206,8 +202,8 @@ const PuckAppEditor: React.FC<PuckAppEditorProps> = ({
           <Box
             className={`appbuilder-editor${
               previewWidth !== "fit" ? ` preview-${previewWidth}` : ""
-            }`}
-            sx={{ width: "100%", height: "100%" }}
+            } nt-web-puck-app-editor-8d5a9f-sx-1`}
+           
           >
             <Puck
               config={appConfig}

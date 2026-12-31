@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { act } from "@testing-library/react";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { useTimelineGenerationStore } from "../TimelineGenerationStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineGenerationStore } from "../../../editor_host/timeline/TimelineGenerationStore";
 import ResultsStore from "../../ResultsStore";
 
 const mockPatchClip = jest.fn();
 let mockClips: TimelineClip[] = [];
 
-jest.mock("../TimelineStore", () => ({
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
   useTimelineStore: {
     getState: () => ({
       clips: mockClips,
@@ -65,7 +66,7 @@ describe("TimelineGenerationStore", () => {
   describe("registerJob", () => {
     it("creates a queued job entry", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
       });
 
       const { clipJobs, jobToClip } = useTimelineGenerationStore.getState();
@@ -81,8 +82,8 @@ describe("TimelineGenerationStore", () => {
 
     it("overwrites an existing job for the same clip", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-2", "wf-2");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-2", "wf-2", { timeline: useTimelineStore });
       });
 
       const { clipJobs, jobToClip } = useTimelineGenerationStore.getState();
@@ -92,8 +93,8 @@ describe("TimelineGenerationStore", () => {
 
     it("removes the superseded job's reverse mapping so its replayed events no-op", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-2", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-2", "wf-1", { timeline: useTimelineStore });
       });
 
       expect(
@@ -111,8 +112,8 @@ describe("TimelineGenerationStore", () => {
 
     it("tracks multiple clips independently", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
-        useTimelineGenerationStore.getState().registerJob("clip-2", "job-2", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
+        useTimelineGenerationStore.getState().registerJob("clip-2", "job-2", "wf-1", { timeline: useTimelineStore });
       });
 
       const { clipJobs } = useTimelineGenerationStore.getState();
@@ -123,7 +124,7 @@ describe("TimelineGenerationStore", () => {
   describe("updateJobStatus", () => {
     it("transitions a queued job to running", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "running");
       });
 
@@ -132,7 +133,7 @@ describe("TimelineGenerationStore", () => {
 
     it("transitions to failed with error message", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "failed", {
           errorMessage: "GPU out of memory"
         });
@@ -145,7 +146,7 @@ describe("TimelineGenerationStore", () => {
 
     it("transitions to completed with assetId", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "completed", {
           assetId: "asset-42"
         });
@@ -165,7 +166,7 @@ describe("TimelineGenerationStore", () => {
       ];
 
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         mockPatchClip.mockClear();
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "completed", {
           assetId: "asset-42"
@@ -195,7 +196,7 @@ describe("TimelineGenerationStore", () => {
       mockClips = [makeMockClip({ locked: true, currentAssetId: "asset-old" })];
 
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         mockPatchClip.mockClear();
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "completed", {
           assetId: "asset-new"
@@ -212,7 +213,7 @@ describe("TimelineGenerationStore", () => {
       mockClips = [makeMockClip()];
 
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         mockPatchClip.mockClear();
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "completed");
       });
@@ -225,7 +226,7 @@ describe("TimelineGenerationStore", () => {
 
     it("no-ops for an unknown jobId", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobStatus("unknown-job", "running");
       });
 
@@ -236,7 +237,7 @@ describe("TimelineGenerationStore", () => {
   describe("updateJobProgress", () => {
     it("updates progress within the valid range", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobProgress("job-1", 50);
       });
 
@@ -245,7 +246,7 @@ describe("TimelineGenerationStore", () => {
 
     it("clamps progress to 0-100", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobProgress("job-1", 150);
       });
 
@@ -260,7 +261,7 @@ describe("TimelineGenerationStore", () => {
 
     it("no-ops for an unknown jobId", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobProgress("unknown-job", 50);
       });
 
@@ -271,7 +272,7 @@ describe("TimelineGenerationStore", () => {
   describe("derived id-list stability (perf)", () => {
     it("keeps the generating id list reference across progress-only updates", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "running");
       });
 
@@ -290,8 +291,8 @@ describe("TimelineGenerationStore", () => {
 
     it("keeps the failed id list reference across unrelated progress updates", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
-        useTimelineGenerationStore.getState().registerJob("clip-2", "job-2", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
+        useTimelineGenerationStore.getState().registerJob("clip-2", "job-2", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore
           .getState()
           .updateJobStatus("job-2", "failed", { errorMessage: "x" });
@@ -309,12 +310,12 @@ describe("TimelineGenerationStore", () => {
 
     it("changes the generating id list reference when membership changes", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
       });
       const before = useTimelineGenerationStore.getState().generatingClipIds;
 
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-2", "job-2", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-2", "job-2", "wf-1", { timeline: useTimelineStore });
       });
       const after = useTimelineGenerationStore.getState().generatingClipIds;
 
@@ -324,7 +325,7 @@ describe("TimelineGenerationStore", () => {
 
     it("moves a clip from generating to failed when its status changes", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().updateJobStatus("job-1", "running");
       });
       expect(useTimelineGenerationStore.getState().generatingClipIds).toEqual([
@@ -347,7 +348,7 @@ describe("TimelineGenerationStore", () => {
   describe("clearJob", () => {
     it("removes the job entry", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().clearJob("clip-1");
       });
 
@@ -358,7 +359,7 @@ describe("TimelineGenerationStore", () => {
 
     it("no-ops for an unknown clipId", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
         useTimelineGenerationStore.getState().clearJob("nonexistent");
       });
 
@@ -369,7 +370,7 @@ describe("TimelineGenerationStore", () => {
   describe("getClipJobState", () => {
     it("returns the job state for a registered clip", () => {
       act(() => {
-        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1");
+        useTimelineGenerationStore.getState().registerJob("clip-1", "job-1", "wf-1", { timeline: useTimelineStore });
       });
 
       const state = useTimelineGenerationStore.getState().getClipJobState("clip-1");

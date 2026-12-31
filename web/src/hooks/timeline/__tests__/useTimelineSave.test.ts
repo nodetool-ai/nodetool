@@ -1,8 +1,9 @@
 import { describe, expect, it, beforeEach, jest } from "@jest/globals";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { renderHook } from "../../../test-utils/renderTimeline";
 
 import type { TimelineClip, TimelineSequence } from "@nodetool-ai/timeline";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {
@@ -13,7 +14,7 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 import { trpcClient } from "../../../trpc/client";
-import { useTimelineSave } from "../useTimelineSave";
+import { useTimelineSave } from "@nodetool-ai/timeline-editor/hooks";
 
 const updateMutate = trpcClient.timeline.update.mutate as jest.Mock;
 

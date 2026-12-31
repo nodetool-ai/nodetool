@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ImageModelSelect from "../ImageModelSelect";
 
 const models = [
@@ -30,13 +29,13 @@ jest.mock("../../../studio/StudioContext", () => ({
 
 it("shows the selected provider when two image models share an ID", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ImageModelSelect
         value="shared"
         provider="second"
         onChange={jest.fn()}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   expect(

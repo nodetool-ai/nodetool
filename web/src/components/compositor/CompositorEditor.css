@@ -1,0 +1,72 @@
+@layer nt.editors {
+  .nt-web-compositor-editor-4fd204-sx-1 {
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .compositor-editor {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    min-height: 0;
+  }
+
+  .compositor-editor .stage-pane {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .compositor-editor .side-panel {
+    flex: 0 0 320px;
+    width: 320px;
+    border-left: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-surface);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: var(--nt-space-xs);
+    gap: var(--nt-space-xs);
+    overflow-y: auto;
+  }
+
+  .compositor-editor .size-row .field {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .compositor-editor .field-label {
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    margin-bottom: var(--nt-space-micro);
+  }
+
+  .compositor-editor .layer-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+  }
+
+  .compositor-editor .layer-slot {
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+
+  .compositor-editor .layer-slot.selected {
+    border-color: var(--nt-color-primary);
+  }
+
+  @media (max-width: 599.95px) {
+    .compositor-editor {
+      flex-direction: column;
+    }
+
+    .compositor-editor .side-panel {
+      flex: 0 1 auto;
+      width: 100%;
+      border-left: none;
+      border-top: 1px solid var(--nt-color-divider);
+    }
+  }
+}

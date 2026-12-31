@@ -17,12 +17,12 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { Screenplay } from "@nodetool-ai/protocol";
 import { DEFAULT_SETUP_SHOT_COUNT } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import type { StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import type { StoryboardBoard } from "../../../editor_host/storyboard/StoryboardStore";
 import type { EntitySuggestion } from "./entitySuggestions";
 // The Director run records the fingerprint itself, so the comparison the genre
 // step makes and the value the run writes cannot drift apart.
-import { directionFingerprint } from "../../../hooks/storyboard/directionFingerprint";
+import { directionFingerprint } from "../../../editor_host/storyboard/directionFingerprint";
 
 export { DEFAULT_SETUP_SHOT_COUNT, directionFingerprint };
 

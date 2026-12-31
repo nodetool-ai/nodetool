@@ -36,16 +36,15 @@ import {
   FlexColumn,
   FlexRow,
   GAP,
-  getSpacingPx,
   ResponsiveImage,
   Text,
   TextArea
 } from "../../ui_primitives";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useExampleStoryboards } from "../../../hooks/storyboard/useStoryboards";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useExampleStoryboards } from "../../../editor_host/storyboard/useStoryboards";
 import { useEntities } from "../../../serverState/useEntities";
-import { useSetupMediaImport } from "../../../hooks/timeline/useSetupMediaImport";
-import type { SetupMediaImportResult } from "../../../hooks/timeline/useSetupMediaImport";
+import { useSetupMediaImport } from "../../../editor_host/timeline/hooks/useSetupMediaImport";
+import type { SetupMediaImportResult } from "../../../editor_host/timeline/hooks/useSetupMediaImport";
 import { assetIdFromLocator } from "../../../utils/mediaRef";
 import ReportBugButton from "../../support/ReportBugButton";
 import ErrorBanner from "../../support/ErrorBanner";
@@ -55,9 +54,7 @@ import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 import { useVideoSetupContext } from "./setupContext";
 import CreativeContextFields from "./CreativeContextFields";
-
-/** How wide a carried reference thumbnail is drawn. */
-const REFERENCE_THUMBNAIL = getSpacingPx(12);
+import "./IdeaStep.css";
 
 /** How many example loglines are offered as inspiration (PRD § 8.1). */
 const INSPIRATION_COUNT = 3;
@@ -117,7 +114,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   const importingRef = useRef(false);
   const [dragging, setDragging] = useState(false);
   const mediaInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const { data: examples } = useExampleStoryboards();
   // What the project composer was holding when the Video card was clicked
   // (F4). Shown so the creator can see it arrived rather than guessing.
@@ -292,15 +289,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
-          xs: "1fr",
-          md: `minmax(0, 2fr) minmax(${getSpacingPx(60)}, 1fr)`
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
+      className="nt-web-idea-step-b8bb98-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
@@ -447,10 +436,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
                           fit="cover"
                           borderRadius={BORDER_RADIUS.sm}
                           showErrorFallback
-                          sx={{
-                            width: REFERENCE_THUMBNAIL,
-                            height: REFERENCE_THUMBNAIL
-                          }}
+                          className="nt-video-idea-ref-thumb"
                         />
                       </GalleryFrame>
                       <Caption color="secondary">

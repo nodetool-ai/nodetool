@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptTake
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import { StudioProvider } from "../../../studio/StudioContext";
 
 jest.mock("../../../trpc/client", () => ({
@@ -15,20 +14,20 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
 const mockExportAudio = jest.fn(() => Promise.resolve());
-jest.mock("../../../hooks/script/useScriptAudioExport", () => ({
-  ...jest.requireActual("../../../hooks/script/useScriptAudioExport"),
+jest.mock("../../../editor_host/script/useScriptAudioExport", () => ({
+  ...jest.requireActual("../../../editor_host/script/useScriptAudioExport"),
   useScriptAudioExport: () => ({
     exportAudio: mockExportAudio,
     exporting: null
   })
 }));
 
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-toolbar";
 
@@ -69,9 +68,9 @@ const seed = (voiced: boolean) => {
 
 const renderPane = (studio = false) => {
   const pane = (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return render(studio ? <StudioProvider>{pane}</StudioProvider> : pane);
 };

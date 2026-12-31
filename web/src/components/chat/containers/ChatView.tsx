@@ -1,8 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
-import type { Theme } from "@mui/material/styles";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { isModelSelected, type ChatSource } from "@nodetool-ai/protocol";
@@ -17,15 +13,12 @@ import {
   LanguageModel,
   TodoItem
 } from "../../../stores/ApiTypes";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { AddOutlinedIcon as AddIcon, ContentCopyIcon } from "@nodetool-ai/ui/icons";
 import {
   FlexColumn,
   FlexRow,
   SPACING,
-  ToolbarIconButton,
-  getSpacingPx,
-  Z_INDEX
+  ToolbarIconButton
 } from "../../ui_primitives";
 import ChatThreadView from "../thread/ChatThreadView";
 import { isCompactionMessage } from "../message/CompactionCard";
@@ -45,7 +38,6 @@ import {
   type UiContextInput
 } from "../../../lib/chat/uiContext";
 import {
-  CHAT_COLUMN_MAX_WIDTH,
   type ChatCommand,
   type ChatStatus
 } from "../types/chat.types";
@@ -55,132 +47,7 @@ import type {
   ChatOutgoingMessage,
   MediaGenerationRequest
 } from "../../../stores/MediaGenerationStore";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      position: "relative",
-      height: "100%",
-      maxHeight: "100%",
-      width: "100%",
-      display: "flex",
-      flexDirection: "row",
-      overflow: "hidden",
-      minHeight: 0,
-      padding: theme.spacing(0, 6, 6, 6),
-      // On a phone the 24px gutters plus the assistant turn's own inset
-      // leave the reply a narrow strip down the middle of the screen.
-      [theme.breakpoints.down("sm")]: {
-        padding: theme.spacing(0, SPACING.md, SPACING.md)
-      },
-      "&[data-media-category]": {
-        padding: 0,
-        ".chat-thread-container": {
-          maxWidth: "none",
-          paddingBottom: 0,
-          width: "100%",
-          height: "100%"
-        },
-        ".chat-input-section": {
-          position: "absolute",
-          bottom: theme.spacing(3),
-          left: "50%",
-          transform: "translateX(-50%)",
-          zIndex: Z_INDEX.dropdown,
-          width: `calc(100% - ${theme.spacing(4)})`,
-          maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`
-        }
-      }
-    },
-    ".chat-main": {
-      position: "relative",
-      flex: 1,
-      minWidth: 0,
-      display: "flex",
-      flexDirection: "column",
-      overflow: "hidden",
-      paddingRight: 0
-    },
-    // Floats over the thread rather than reserving a row of its own.
-    ".chat-overlay-actions": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.md),
-      right: getSpacingPx(SPACING.lg),
-      zIndex: Z_INDEX.dropdown,
-      "& svg": { fontSize: "var(--fontSizeNormal)" }
-    },
-    ".chat-overlay-title": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.md),
-      left: getSpacingPx(SPACING.lg),
-      zIndex: Z_INDEX.dropdown,
-      maxWidth: "50%",
-      minWidth: 0,
-      "& .chat-title-button": { maxWidth: "100%", minWidth: 0 }
-    },
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      pointerEvents: "none",
-      background: `radial-gradient(circle at top center, rgb(${theme.vars.palette.common.whiteChannel} / 0.035), transparent 38%)`
-    },
-    ".chat-thread-container": {
-      flex: 1,
-      minHeight: 0,
-      display: "flex",
-      flexDirection: "column",
-      paddingBottom: theme.spacing(2),
-      width: "100%",
-      maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
-      alignSelf: "center"
-    },
-    // The conversation scrolls across the whole panel, so the wheel works over
-    // the margins and the scrollbar sits at the panel edge. The message list
-    // keeps itself to the reading column.
-    ".chat-thread-container.has-thread": {
-      maxWidth: "none"
-    },
-    // The new chat: greeting and composer as one block in the middle, a
-    // little above centre so the composer sits at eye height.
-    ".chat-main.empty-centered": {
-      justifyContent: "center",
-      paddingBottom: "12vh",
-      // A phone keeps the composer at the bottom, where the thumb reaches
-      // and where it stays once the first message is sent.
-      [theme.breakpoints.down("sm")]: {
-        justifyContent: "flex-end",
-        paddingBottom: 0
-      }
-    },
-    ".chat-main.empty-centered .chat-thread-container": {
-      flex: "0 1 auto",
-      paddingBottom: theme.spacing(SPACING.xl)
-    },
-    ".chat-main.empty-centered .chat-welcome": {
-      flex: "0 1 auto",
-      paddingTop: 0,
-      paddingBottom: 0
-    },
-    ".chat-main.empty-centered .chat-input-section": {
-      marginTop: 0
-    },
-    ".chat-controls": {
-      padding: "0",
-      marginTop: "auto",
-      zIndex: Z_INDEX.dropdown,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".chat-composer-wrapper": {
-      flex: 1,
-      minWidth: 0,
-      width: "100%",
-      maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
-      alignSelf: "center"
-    }
-  });
+import "./ChatView.css";
 
 type ChatViewProps = {
   status: ChatStatus;
@@ -336,9 +203,7 @@ const ChatView = ({
   focusMessage,
   autoSend
 }: ChatViewProps) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const buildOutgoing = useCallback(
@@ -460,7 +325,7 @@ const ChatView = ({
 
   // Copying a conversation is a desktop gesture and the button crowds the
   // phone header. New chat stays: the composer has no new-chat action.
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useBreakpointDown("sm");
   const hasAgentExecutionMessages = useMemo(
     () => messages.some((message) => message.role === "agent_execution"),
     [messages]
@@ -715,7 +580,6 @@ const ChatView = ({
   return (
     <div
       className="chat-view"
-      css={cssStyles}
       ref={rootRef}
     >
       <div
@@ -775,19 +639,14 @@ const ChatView = ({
               }
             />
           ) : (
-            noMessagesPlaceholder ?? <div style={{ flex: 1 }} />
+            noMessagesPlaceholder ?? <div className="chat-empty-spacer" />
           )}
         </div>
 
         {chatError && (
           <FlexColumn
             fullWidth
-            sx={{
-              maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
-              alignSelf: "center",
-              pb: SPACING.sm,
-              zIndex: Z_INDEX.dropdown
-            }}
+            className="nt-web-chat-view-1f2922-sx-1"
           >
             <ChatErrorBanner
               error={chatError}

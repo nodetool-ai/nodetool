@@ -115,7 +115,7 @@ jest.mock("../../../../trpc/client", () => ({
 }));
 
 const runJsScript = jest.fn();
-jest.mock("../../../jsScript/runJsScript", () => ({
+jest.mock("../../../../editor_host/jsScript/runJsScript", () => ({
   runJsScript: (
     id: string,
     inputs: Record<string, unknown>,

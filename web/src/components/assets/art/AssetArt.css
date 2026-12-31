@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-asset-art-7321de-sx-1 {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+  }
+
+  .nt-web-asset-art-7321de-sx-2 {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--asset-art-color) 24%, var(--nt-color-surface)),
+      color-mix(in srgb, var(--asset-art-color) 7%, var(--nt-color-surface))
+    );
+  }
+
+  .nt-asset-art-svg {
+    display: block;
+  }
+}

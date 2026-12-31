@@ -1,0 +1,220 @@
+{
+  "name": "@nodetool-ai/editor-kit",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Host capabilities, live sessions and shared React editor controls",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "nodetool": {
+    "layer": "F2"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./ports": {
+      "nodetool-dev": "./src/ports.ts",
+      "types": "./dist/ports.d.ts",
+      "import": "./dist/ports.js",
+      "default": "./dist/ports.js"
+    },
+    "./presets": {
+      "nodetool-dev": "./src/presets.tsx",
+      "types": "./dist/presets.d.ts",
+      "import": "./dist/presets.js",
+      "default": "./dist/presets.js"
+    },
+    "./audioSample": {
+      "nodetool-dev": "./src/audioSample.ts",
+      "types": "./dist/audioSample.d.ts",
+      "import": "./dist/audioSample.js",
+      "default": "./dist/audioSample.js"
+    },
+    "./feed": {
+      "nodetool-dev": "./src/feed.ts",
+      "types": "./dist/feed.d.ts",
+      "import": "./dist/feed.js",
+      "default": "./dist/feed.js"
+    },
+    "./host": {
+      "nodetool-dev": "./src/host.ts",
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js",
+      "default": "./dist/host.js"
+    },
+    "./liveSession": {
+      "nodetool-dev": "./src/liveSession.ts",
+      "types": "./dist/liveSession.d.ts",
+      "import": "./dist/liveSession.js",
+      "default": "./dist/liveSession.js"
+    },
+    "./documentMerge": {
+      "nodetool-dev": "./src/documentMerge.ts",
+      "types": "./dist/documentMerge.d.ts",
+      "import": "./dist/documentMerge.js",
+      "default": "./dist/documentMerge.js"
+    },
+    "./documentHistory": {
+      "nodetool-dev": "./src/documentHistory.ts",
+      "types": "./dist/documentHistory.d.ts",
+      "import": "./dist/documentHistory.js",
+      "default": "./dist/documentHistory.js"
+    },
+    "./documentSync": {
+      "nodetool-dev": "./src/documentSync.ts",
+      "types": "./dist/documentSync.d.ts",
+      "import": "./dist/documentSync.js",
+      "default": "./dist/documentSync.js"
+    },
+    "./temporal": {
+      "nodetool-dev": "./src/temporal.ts",
+      "types": "./dist/temporal.d.ts",
+      "import": "./dist/temporal.js",
+      "default": "./dist/temporal.js"
+    },
+    "./instanceStoreHook": {
+      "nodetool-dev": "./src/instanceStoreHook.ts",
+      "types": "./dist/instanceStoreHook.d.ts",
+      "import": "./dist/instanceStoreHook.js",
+      "default": "./dist/instanceStoreHook.js"
+    },
+    "./predicates": {
+      "nodetool-dev": "./src/predicates.ts",
+      "types": "./dist/predicates.d.ts",
+      "import": "./dist/predicates.js",
+      "default": "./dist/predicates.js"
+    },
+    "./extras": {
+      "nodetool-dev": "./src/extras.ts",
+      "types": "./dist/extras.d.ts",
+      "import": "./dist/extras.js",
+      "default": "./dist/extras.js"
+    },
+    "./testing": {
+      "nodetool-dev": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./conflicts": {
+      "nodetool-dev": "./src/ConflictStore.ts",
+      "types": "./dist/ConflictStore.d.ts",
+      "import": "./dist/ConflictStore.js",
+      "default": "./dist/ConflictStore.js"
+    },
+    "./saveErrors": {
+      "nodetool-dev": "./src/saveErrors.ts",
+      "types": "./dist/saveErrors.d.ts",
+      "import": "./dist/saveErrors.js",
+      "default": "./dist/saveErrors.js"
+    },
+    "./media": {
+      "nodetool-dev": "./src/media.tsx",
+      "types": "./dist/media.d.ts",
+      "import": "./dist/media.js",
+      "default": "./dist/media.js"
+    },
+    "./frame": {
+      "nodetool-dev": "./src/frame.tsx",
+      "types": "./dist/frame.d.ts",
+      "import": "./dist/frame.js",
+      "default": "./dist/frame.js"
+    },
+    "./locale": {
+      "nodetool-dev": "./src/locale.tsx",
+      "types": "./dist/locale.d.ts",
+      "import": "./dist/locale.js",
+      "default": "./dist/locale.js"
+    },
+    "./dockLocale": {
+      "nodetool-dev": "./src/dockLocale.ts",
+      "types": "./dist/dockLocale.d.ts",
+      "import": "./dist/dockLocale.js",
+      "default": "./dist/dockLocale.js"
+    },
+    "./dock": {
+      "nodetool-dev": "./src/dock.ts",
+      "types": "./dist/dock.d.ts",
+      "import": "./dist/dock.js",
+      "default": "./dist/dock.js"
+    },
+    "./gizmoConstants": {
+      "nodetool-dev": "./src/gizmoConstants.ts",
+      "types": "./dist/gizmoConstants.d.ts",
+      "import": "./dist/gizmoConstants.js",
+      "default": "./dist/gizmoConstants.js"
+    },
+    "./redact": {
+      "nodetool-dev": "./src/redact.ts",
+      "types": "./dist/redact.d.ts",
+      "import": "./dist/redact.js",
+      "default": "./dist/redact.js"
+    },
+    "./assetMedia": {
+      "nodetool-dev": "./src/assetMedia.ts",
+      "types": "./dist/assetMedia.d.ts",
+      "import": "./dist/assetMedia.js",
+      "default": "./dist/assetMedia.js"
+    },
+    "./documentBar": {
+      "nodetool-dev": "./src/documentBar.tsx",
+      "types": "./dist/documentBar.d.ts",
+      "import": "./dist/documentBar.js",
+      "default": "./dist/documentBar.js"
+    },
+    "./styles.css": {
+      "nodetool-dev": "./src/styles.css",
+      "types": "./dist/styles.css.d.ts",
+      "default": "./dist/styles.css"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs && node ../../scripts/build-package-css.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/presets": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/document-cores-wasm": "*",
+    "@nodetool-ai/ui": "*",
+    "zod": "^4.4.3"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "jsdom": "^26.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    }
+  }
+}

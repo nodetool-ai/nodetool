@@ -3,19 +3,19 @@
  * places it in one undo entry, a double-click removes it, the header turns a
  * lane off or removes it, and the target list covers each track type.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import type { TFunction } from "i18next";
 import { findInstrumentPreset, INSTRUMENT_DEVICE_ID, type AutomationLane } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { getTimelineTemporal, useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { AutomationLaneView } from "../automation/AutomationLaneView";
-import { AutomationLaneHeader } from "../automation/AutomationLaneHeader";
-import { automationTargetSpecs } from "../automation/automationTargets";
-import { AUTOMATION_LANE_HEIGHT_PX } from "../automation/automationLayout";
+import { getTimelineTemporal, useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { AutomationLaneView } from "@nodetool-ai/timeline-editor/tracks";
+import { AutomationLaneHeader } from "@nodetool-ai/timeline-editor/tracks";
+import { automationTargetSpecs } from "@nodetool-ai/timeline-editor/tracks";
+import { AUTOMATION_LANE_HEIGHT_PX } from "@nodetool-ai/timeline-editor/tracks";
 
 // jsdom has no PointerEvent, so fireEvent would drop the coordinates.
 class FakePointerEvent extends MouseEvent {
@@ -52,15 +52,15 @@ const lanePoints = () => useTimelineStore.getState().tracks[0].automation?.[0]?.
 function renderLane() {
   const track = () => useTimelineStore.getState().tracks[0];
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AutomationLaneView track={track()} lane={track().automation![0]} widthPx={2000} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const rerender = () =>
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AutomationLaneView track={track()} lane={track().automation![0]} widthPx={2000} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
   return { rerender, root: screen.getByTestId("automation-lane-lane-1") };
 }
@@ -166,17 +166,17 @@ describe("AutomationLaneHeader", () => {
     setup({ ...VOLUME, points: [{ timeMs: 0, value: 0 }] });
     const track = () => useTimelineStore.getState().tracks[0];
     const view = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AutomationLaneHeader track={track()} lane={track().automation![0]} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Volume")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Turn lane off" }));
     expect(track().automation?.[0].enabled).toBe(false);
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AutomationLaneHeader track={track()} lane={track().automation![0]} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove lane" }));
     expect(track().automation).toBeUndefined();

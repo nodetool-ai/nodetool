@@ -6,18 +6,19 @@
  * Store state is seeded AFTER render so `getState()` routes to the mounted
  * provider's instance.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import {
   TimelineProvider,
   getTimelineTemporal
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
@@ -25,11 +26,11 @@ jest.mock("../../../../lib/rest-fetch", () => ({
 
 const renderRegion = (onGenerate?: () => void) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} onGenerate={onGenerate} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const resetDoc = () => {
@@ -62,7 +63,17 @@ describe("TracksRegion empty-sequence hint", () => {
     expect(hint).toHaveTextContent(
       "Drag media here from the Library, or add a track to start."
     );
-    expect(getComputedStyle(hint).pointerEvents).toBe("none");
+    expect(hint).toHaveClass("nt-timeline-tracks-empty-hint");
+    const css = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../../../packages/timeline-editor/src/styles/tracksCore.css"
+      ),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.nt-timeline-tracks-empty-hint\s*\{[^}]*pointer-events:\s*none;/
+    );
 
     act(() => {
       useTimelineStore

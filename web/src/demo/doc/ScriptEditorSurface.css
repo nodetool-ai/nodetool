@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-script-editor-surface-c3cda1-sx-1 {
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .nt-web-script-editor-surface-c3cda1-sx-2 {
+    width: 300px;
+    flex-shrink: 0;
+    border-right: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-script-editor-surface-c3cda1-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+}

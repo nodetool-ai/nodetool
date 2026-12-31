@@ -7,22 +7,23 @@
  * The store is real because the undo assertion is the point: one `undo()` has
  * to put every edited field back, which a mocked `updateShot` cannot show.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import {
   act,
+  cleanup,
   render,
   screen,
-  waitForElementToBeRemoved,
+  waitFor,
   within
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Scene, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
+import { initKeyListeners, useKeyPressedStore } from "../../../stores/KeyPressedStore";
 
 const generateKeyframeMock = jest.fn(async () => undefined);
 const generateClipMock = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: generateKeyframeMock,
     generateClip: generateClipMock
@@ -116,7 +117,7 @@ jest.mock("../../node_types/editing/promptComposer/AssetMentionMenu", () => ({
 
 // Pricing reaches the provider catalogs; the cost line has no bearing here.
 let mockCostShot: Shot | null = null;
-jest.mock("../../../hooks/storyboard/useShotCostEstimate", () => ({
+jest.mock("../../../editor_host/storyboard/useShotCostEstimate", () => ({
   __esModule: true,
   useShotCostEstimate: (_boardId: string, shot: Shot) => {
     mockCostShot = shot;
@@ -130,7 +131,7 @@ const stub = (name: string) => ({
   __esModule: true,
   default: () => <div data-testid={name} />
 });
-jest.mock("../ShotRenderDialog", () => ({
+jest.mock("../../../editor_host/storyboard/ShotRenderDialog", () => ({
   __esModule: true,
   default: ({ step, shot }: { step: string; shot: { action?: string } }) => (
     <div
@@ -140,13 +141,13 @@ jest.mock("../ShotRenderDialog", () => ({
     />
   )
 }));
-jest.mock("../ShotEditViewer", () => stub("shot-edit-viewer"));
-jest.mock("../ShotTakesGallery", () => stub("takes-gallery"));
-jest.mock("../ShotScriptPanel", () => stub("script-panel"));
-jest.mock("../ShotStillModifyPanel", () => stub("still-modify"));
+jest.mock("../../../editor_host/storyboard/ShotEditViewer", () => stub("shot-edit-viewer"));
+jest.mock("../../../editor_host/storyboard/ShotTakesGallery", () => stub("takes-gallery"));
+jest.mock("../../../editor_host/ShotScriptPanel", () => stub("script-panel"));
+jest.mock("../../../editor_host/storyboard/ShotStillModifyPanel", () => stub("still-modify"));
 
-import ShotEditPanel from "../ShotEditPanel";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotEditPanel from "../../../editor_host/storyboard/ShotEditPanel";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-edit";
 
@@ -216,7 +217,7 @@ const renderPanel = (
   props: Partial<React.ComponentProps<typeof ShotEditPanel>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotEditPanel
         boardId={BOARD}
         shotId="shot-1"
@@ -224,7 +225,7 @@ const renderPanel = (
         onShotChange={onShotChange}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** Pick `option` out of the select whose accessible name is `label`. */
@@ -246,7 +247,9 @@ const typeInto = async (label: string, text: string) => {
   await userEvent.paste(text);
 };
 
+let detachKeys: () => void;
 beforeEach(() => {
+  detachKeys = initKeyListeners();
   onClose.mockClear();
   onShotChange.mockClear();
   generateKeyframeMock.mockClear();
@@ -255,7 +258,12 @@ beforeEach(() => {
   lineIsVoiced = true;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  detachKeys();
   useStoryboardStore.getState().removeBoard(BOARD);
 });
 
@@ -427,7 +435,7 @@ describe("ShotEditPanel fields (criterion 14)", () => {
       within(dialog).getByRole("option", { name: "handheld" })
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
-    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"), {
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), {
       timeout: 5000
     });
     await userEvent.keyboard("{Control>}s{/Control}");
@@ -610,6 +618,18 @@ describe("ShotEditPanel keyboard", () => {
 });
 
 describe("ShotEditPanel in a background tab", () => {
+  it("leaves Escape to the owning surface when editor shortcuts are paused", async () => {
+    seed([baseShot()]);
+    renderPanel();
+    useKeyPressedStore.getState().setPaused(true);
+    try {
+      await userEvent.keyboard("{Escape}");
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      useKeyPressedStore.getState().setPaused(false);
+    }
+  });
+
   it("ignores Esc and Cmd/Ctrl+S while its tab is inert", async () => {
     seed([baseShot()]);
     const { container } = renderPanel();
@@ -813,7 +833,7 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
 
     // Choose Keep editing: stays open, preserves valid draft fields, focuses duration input.
     await userEvent.click(within(dialog).getByRole("button", { name: /keep editing/i }));
-    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByLabelText("Description")).toHaveValue("Updated lighthouse note");
     expect(screen.getByLabelText("Shot duration in seconds")).toHaveFocus();
 

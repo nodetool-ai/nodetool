@@ -13,6 +13,7 @@ import {
 import type { ImportMode } from "../../stores/AssetStore";
 import { formatFileSize } from "../../utils/formatUtils";
 import type { ImportModeRequest } from "./hooks/useImportModeChoice";
+import "./AssetImportDialog.css";
 
 interface AssetImportDialogProps {
   readonly request: ImportModeRequest | null;
@@ -62,11 +63,11 @@ const ImportChoice = ({
             aria-label={t("pass3_33.assets.importMode.title")}
           >
             <Radio value="copy" label={t("pass3_33.assets.importMode.copy")} />
-            <Caption sx={{ pl: SPACING.xl }}>
+            <Caption className="nt-web-asset-import-dialog-4a5377-sx-1">
               {t("pass3_33.assets.importMode.copyHint")}
             </Caption>
             <Radio value="link" label={t("pass3_33.assets.importMode.link")} />
-            <Caption sx={{ pl: SPACING.xl }}>
+            <Caption className="nt-web-asset-import-dialog-4a5377-sx-1">
               {t("pass3_33.assets.importMode.linkHint")}
             </Caption>
           </RadioSet>

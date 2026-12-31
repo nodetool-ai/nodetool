@@ -1,16 +1,14 @@
+import { ThemeRoot, ListGroup, ListItemRow } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { ListGroup, ListItemRow } from "../ListGroup";
 
 const renderRow = (props: React.ComponentProps<typeof ListItemRow>) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ListGroup>
         <ListItemRow {...props} />
       </ListGroup>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ListItemRow", () => {
@@ -21,8 +19,8 @@ describe("ListItemRow", () => {
     expect(button).toHaveAttribute("tabindex", "-1");
   });
 
-  it("applies buttonSx after the shared row styles", () => {
-    renderRow({ primary: "Fit", onClick: jest.fn(), buttonSx: { minHeight: "44px" } });
-    expect(getComputedStyle(screen.getByRole("button", { name: "Fit" })).minHeight).toBe("44px");
+  it("applies buttonClassName to the clickable row button", () => {
+    renderRow({ primary: "Fit", onClick: jest.fn(), buttonClassName: "custom-row-btn" });
+    expect(screen.getByRole("button", { name: "Fit" })).toHaveClass("custom-row-btn");
   });
 });

@@ -13,42 +13,9 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import useMediaQuery from "@mui/material/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
-import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import PhotoLibraryOutlinedIcon from "@mui/icons-material/PhotoLibraryOutlined";
-import {
-  AssistantToggle,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Card,
-  ConfirmDialog,
-  EditorButton,
-  EditorMenu,
-  EmptyState,
-  FieldError,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  MenuItemPrimitive,
-  MOTION,
-  PANEL_HEADER_HEIGHT,
-  ResponsiveImage,
-  SaveStatus,
-  ScrollArea,
-  SPACING,
-  TabGroup,
-  Text,
-  Tooltip,
-  TYPOGRAPHY,
-  focusRing
-} from "../ui_primitives";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { ArrowBackOutlinedIcon, AutoAwesomeOutlinedIcon, DeleteOutlineIcon, EditOutlinedIcon, FileUploadOutlinedIcon, KeyboardArrowDownIcon, PhotoLibraryOutlinedIcon } from "@nodetool-ai/ui/icons";
+import { AssistantToggle, Box, Caption, Card, ConfirmDialog, EditorButton, EditorMenu, EmptyState, FieldError, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, ResponsiveImage, SaveStatus, ScrollArea, SPACING, TabGroup, Text, Tooltip } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { useDeleteEntity, useEntity } from "../../serverState/useEntities";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -71,8 +38,8 @@ import {
 import GenerateReferenceDialog from "../entities/GenerateReferenceDialog";
 import { DocumentMoreMenu, explicitSaveStatus } from "./documentBarParts";
 import { openPageTab } from "./openPageTab";
+import "./EntitySurface.css";
 
-const STUDIO_MAX_WIDTH = 1120;
 const AUTOSAVE_DELAY_MS = 600;
 
 type MobilePane = "reference" | "assistant";
@@ -92,9 +59,8 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
   tab
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const isNarrowDesktop = useMediaQuery(theme.breakpoints.down("md"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
+  const isNarrowDesktop = useMediaQuery((t) => t.breakpoints.down("md"));
 
   const { data: entity, isLoading, error } = useEntity(refId);
   const deleteEntity = useDeleteEntity();
@@ -370,7 +336,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
       <FlexColumn
         fullWidth
         fullHeight
-        sx={{ alignItems: "center", justifyContent: "center" }}
+        align="center" justify="center"
       >
         <LoadingSpinner text={t("screens4_22.entities.loadingEntities")} />
       </FlexColumn>
@@ -383,11 +349,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
         fullWidth
         fullHeight
         gap={SPACING.lg}
-        sx={{
-          alignItems: "center",
-          justifyContent: "center",
-          px: SPACING.xl
-        }}
+        className="nt-web-entity-surface-bdc13c-sx-1"
       >
         {error ? (
           <ErrorBanner
@@ -479,8 +441,8 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
   );
 
   const identityControlsNode = (
-    <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0, flex: "0 1 auto" }}>
-      <FlexRow align="center" gap={SPACING.sm} sx={{ minWidth: 0 }}>
+    <FlexColumn gap={SPACING.micro} className="nt-web-entity-surface-bdc13c-sx-2">
+      <FlexRow align="center" gap={SPACING.sm} className="nt-web-entity-surface-bdc13c-sx-3">
         {titleEditing || nameEmpty ? (
           <Box
             ref={titleInputRef}
@@ -495,26 +457,8 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
             onChange={(event) => editor.setField("name", event.target.value)}
             onBlur={handleTitleCommit}
             onKeyDown={handleTitleKeyDown}
-            sx={{
-              ...TYPOGRAPHY.sans.title,
-              color: theme.vars.palette.text.primary,
-              backgroundColor: theme.vars.palette.background.paper,
-              border: `1px solid ${
-                nameEmpty
-                  ? theme.vars.palette.error.main
-                  : theme.vars.palette.primary.main
-              }`,
-              borderRadius: BORDER_RADIUS.sm,
-              px: SPACING.sm,
-              py: SPACING.micro,
-              outline: "none",
-              minWidth: 140,
-              maxWidth: 320,
-              "&::placeholder": {
-                color: theme.vars.palette.text.secondary,
-                opacity: 1
-              }
-            }}
+            data-invalid={nameEmpty ? "true" : undefined}
+            className="nt-web-entity-surface-bdc13c-sx-4"
           />
         ) : (
           <Box
@@ -525,42 +469,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
               name: displayName,
               defaultValue: "Rename {{name}}"
             })}
-            sx={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: SPACING.xs,
-              minWidth: 0,
-              maxWidth: "100%",
-              px: SPACING.xs,
-              py: SPACING.micro,
-              ml: -SPACING.xs,
-              borderRadius: BORDER_RADIUS.sm,
-              border: "1px solid transparent",
-              background: "transparent",
-              color: theme.vars.palette.text.primary,
-              cursor: "pointer",
-              textAlign: "left",
-              transition: `${MOTION.background}, ${MOTION.border}`,
-              "& .entity-title-edit-icon": {
-                opacity: 0.45,
-                color: theme.vars.palette.text.secondary,
-                flexShrink: 0,
-                transition: MOTION.opacity
-              },
-              "&:hover": {
-                borderColor: theme.vars.palette.divider,
-                backgroundColor: theme.vars.palette.action.hover,
-                "& .entity-title-edit-icon": {
-                  opacity: 1
-                }
-              },
-              "&:focus-visible": {
-                ...focusRing(theme),
-                "& .entity-title-edit-icon": {
-                  opacity: 1
-                }
-              }
-            }}
+            className="nt-web-entity-surface-bdc13c-sx-5"
           >
             <Text size="big" weight={600} component="h1" truncate>
               {displayName}
@@ -582,27 +491,9 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
             defaultValue: "Reference kind"
           })}
           onClick={(event) => setKindMenuAnchor(event.currentTarget)}
-          sx={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: SPACING.micro,
-            flexShrink: 0,
-            px: SPACING.sm,
-            py: SPACING.micro,
-            borderRadius: BORDER_RADIUS.pill,
-            border: `1px solid ${theme.vars.palette.divider}`,
-            backgroundColor: "transparent",
-            color: theme.vars.palette.text.secondary,
-            cursor: "pointer",
-            transition: `${MOTION.background}, ${MOTION.border}, color ${MOTION.fast}`,
-            "&:hover": {
-              backgroundColor: theme.vars.palette.action.hover,
-              color: theme.vars.palette.text.primary
-            },
-            "&:focus-visible": focusRing(theme)
-          }}
+          className="nt-web-entity-surface-bdc13c-sx-6"
         >
-          <Caption component="span" sx={{ color: "inherit", fontWeight: 500 }}>
+          <Caption component="span" className="nt-web-entity-surface-bdc13c-sx-7">
             {t(`screens4_22.entities.kinds.${editor.values.kind}`)}
           </Caption>
           <KeyboardArrowDownIcon fontSize="small" aria-hidden="true" />
@@ -620,18 +511,14 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
   );
 
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0 }}>
+    <FlexColumn fullHeight className="nt-web-entity-surface-bdc13c-sx-8">
       {isMobile && (
         <FlexRow
           align="center"
           gap={SPACING.xs}
-          sx={{
-            flexShrink: 0,
-            px: SPACING.sm,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-entity-surface-bdc13c-sx-9"
         >
-          <Box sx={{ flex: "0 1 auto", minWidth: 0 }}>
+          <Box className="nt-web-entity-surface-bdc13c-sx-10">
             <TabGroup
               tabs={mobileTabs}
               value={mobilePane}
@@ -646,7 +533,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
           <FlexRow
             align="center"
             gap={SPACING.xs}
-            sx={{ ml: "auto", flexShrink: 0 }}
+            className="nt-web-entity-surface-bdc13c-sx-11"
           >
             {mobilePane === "reference" && (
               <>
@@ -656,51 +543,30 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
             )}
             <Box
               ref={setMobileAssistantActionsEl}
-              sx={{
-                display: mobilePane === "assistant" ? "flex" : "none",
-                alignItems: "center",
-                flexShrink: 0,
-                "& .panel-header": {
-                  borderBottom: "none",
-                  minHeight: "auto",
-                  paddingInline: 0,
-                  width: "auto"
-                }
-              }}
+              data-hidden={mobilePane !== "assistant" ? "true" : undefined}
+              className="nt-web-entity-surface-bdc13c-sx-12"
             />
           </FlexRow>
         </FlexRow>
       )}
 
-      <FlexRow sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+      <FlexRow className="nt-web-entity-surface-bdc13c-sx-13">
         <Box
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            minHeight: 0,
-            display: referenceVisible ? "flex" : "none",
-            flexDirection: "column",
-            containerType: "inline-size"
-          }}
+          data-hidden={!referenceVisible ? "true" : undefined}
+          className="nt-web-entity-surface-bdc13c-sx-14"
         >
           {!isMobile && (
             <FlexRow
               align="center"
               justify="space-between"
               gap={SPACING.md}
-              sx={{
-                flexShrink: 0,
-                minHeight: PANEL_HEADER_HEIGHT,
-                px: SPACING.xxl,
-                py: SPACING.sm,
-                borderBottom: `1px solid ${theme.vars.palette.divider}`
-              }}
+              className="nt-web-entity-surface-bdc13c-sx-15"
             >
               {identityControlsNode}
               <FlexRow
                 align="center"
                 gap={SPACING.sm}
-                sx={{ flexShrink: 0, ml: "auto" }}
+                className="nt-web-entity-surface-bdc13c-sx-16"
               >
                 {saveStatusNode}
                 <AssistantToggle
@@ -715,13 +581,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
           <ScrollArea fullHeight>
             <FlexColumn
               gap={SPACING.lg}
-              sx={{
-                width: "100%",
-                maxWidth: STUDIO_MAX_WIDTH,
-                mx: "auto",
-                px: { xs: SPACING.xl, sm: SPACING.xxl },
-                py: { xs: SPACING.lg, sm: SPACING.xl }
-              }}
+              className="nt-web-entity-surface-bdc13c-sx-17"
             >
               {isMobile && identityControlsNode}
 
@@ -748,81 +608,35 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
               )}
 
               <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: "minmax(0, 1fr)",
-                  gap: SPACING.xxl,
-                  alignItems: "start",
-                  "@container (min-width: 680px)": {
-                    gridTemplateColumns:
-                      "minmax(300px, 340px) minmax(0, 1fr)"
-                  },
-                  "@container (min-width: 900px)": {
-                    gridTemplateColumns:
-                      "minmax(380px, 480px) minmax(0, 1fr)"
-                  }
-                }}
+                className="nt-web-entity-surface-bdc13c-sx-18"
               >
                 {/* Hero reference image showcase */}
                 <Card
                   variant="outlined"
                   padding="none"
                   data-testid="entity-hero-card"
-                  sx={{
-                    overflow: "hidden",
-                    borderRadius: BORDER_RADIUS.lg,
-                    backgroundColor: theme.vars.palette.background.paper
-                  }}
+                  className="nt-web-entity-surface-bdc13c-sx-19"
                 >
                   <Box
-                    sx={{
-                      width: "100%",
-                      minHeight: heroLocator ? undefined : 240,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: theme.vars.palette.background.default,
-                      p: SPACING.md
-                    }}
+                    data-empty={!heroLocator ? "true" : undefined}
+                    className="nt-web-entity-surface-bdc13c-sx-20"
                   >
                     <ResponsiveImage
                       locator={heroLocator}
                       alt={displayName}
                       fit="contain"
                       showSkeleton
-                      sx={{
-                        width: "100%",
-                        height: "auto",
-                        minHeight: heroLocator ? undefined : 220,
-                        maxHeight: 540,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        borderRadius: BORDER_RADIUS.md,
-                        "& img": {
-                          width: "auto",
-                          height: "auto",
-                          maxWidth: "100%",
-                          maxHeight: 540,
-                          borderRadius: BORDER_RADIUS.md
-                        }
-                      }}
+                      data-empty={!heroLocator ? "true" : undefined}
+                      className="nt-web-entity-surface-bdc13c-sx-21"
                     />
                   </Box>
 
                   <FlexColumn
                     gap={SPACING.sm}
-                    sx={{
-                      p: SPACING.md,
-                      borderTop: `1px solid ${theme.vars.palette.divider}`
-                    }}
+                    className="nt-web-entity-surface-bdc13c-sx-22"
                   >
                     <Box
-                      sx={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                        gap: SPACING.sm
-                      }}
+                      className="nt-web-entity-surface-bdc13c-sx-23"
                     >
                       <Tooltip
                         describeChild
@@ -856,7 +670,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
                           }
                         )}
                       >
-                        <Box component="span" sx={{ display: "block" }}>
+                        <Box component="span" className="nt-web-entity-surface-bdc13c-sx-24">
                           <EditorButton
                             variant="outlined"
                             color="inherit"
@@ -949,13 +763,9 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
         {/* Docked CodeAct assistant — hidden rather than unmounted so the thread survives toggling. */}
         <Box
           data-testid="entity-assistant-dock"
-          sx={{
-            display: assistantVisible ? "flex" : "none",
-            flex: isMobile ? 1 : undefined,
-            flexDirection: isMobile ? "column" : "row",
-            minWidth: 0,
-            minHeight: 0
-          }}
+          data-mobile={isMobile ? "true" : undefined}
+          style={{ display: assistantVisible ? "flex" : "none" }}
+          className="nt-web-entity-surface-bdc13c-sx-25"
         >
           <ResizableSideDock
             storageKey="entity_assistant"

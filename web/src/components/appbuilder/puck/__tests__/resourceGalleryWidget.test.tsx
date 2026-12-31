@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ResourceBinding } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 
 const ITEMS = [
@@ -60,11 +59,11 @@ const renderGallery = () => {
     { resources: [BINDING], selectResource }
   );
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>
         <ResourceGalleryWidget id="g1" resourceBindingId="rb1" label="Shots" />
       </Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { selectResource };
 };

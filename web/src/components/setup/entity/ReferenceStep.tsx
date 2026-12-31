@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EntityKind } from "@nodetool-ai/protocol";
-import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AddPhotoAlternateOutlinedIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import EntityAssetPickerDialog from "../../entities/EntityAssetPickerDialog";
 import GenerateReferenceDialog from "../../entities/GenerateReferenceDialog";
@@ -15,8 +14,8 @@ import {
   ResponsiveImage,
   Text
 } from "../../ui_primitives";
-import { SETUP_CONTENT_WIDTH, SETUP_MEDIA_WIDTH } from "../layout";
 import { GalleryFrame } from "../MediaGallery";
+import "./ReferenceStep.css";
 
 interface ReferenceStepProps {
   readonly name: string;
@@ -49,7 +48,7 @@ export const ReferenceStep = ({
   const [generatorOpen, setGeneratorOpen] = useState(false);
 
   return (
-    <FlexColumn gap={GAP.spacious} sx={{ maxWidth: SETUP_CONTENT_WIDTH }}>
+    <FlexColumn gap={GAP.spacious} className="nt-entity-ref-step-root">
       <FlexColumn gap={GAP.tight}>
         <Text size="big" component="h2">
           {t("i18n-cont-setup-05.entity.reference.title")}
@@ -81,11 +80,7 @@ export const ReferenceStep = ({
             fit="contain"
             borderRadius={BORDER_RADIUS.md}
             showErrorFallback
-            sx={{
-              width: SETUP_MEDIA_WIDTH,
-              maxWidth: "100%",
-              maxHeight: "48vh"
-            }}
+            className="nt-web-reference-step-acf78c-sx-1"
           />
         </GalleryFrame>
       ) : null}

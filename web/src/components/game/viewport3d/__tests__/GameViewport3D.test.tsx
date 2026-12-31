@@ -1,7 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createRef } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { Box3, BoxGeometry, Group, Matrix4, Mesh, Object3D, OrthographicCamera, PerspectiveCamera, Quaternion, Scene, Vector3 } from "three";
 import { createGameSession3D, createNative3DGame, type AnyGameDocumentOp } from "@nodetool-ai/game-runtime";
 import { GameInput3D } from "@nodetool-ai/game-renderer";
@@ -10,7 +10,6 @@ import { getGameDraftStore } from "../../../../stores/game/GameDraftStore";
 import { createGamePanelLayoutStore } from "../../../../stores/game/GamePanelLayoutStore";
 import type { GamePlaySession3D } from "../../useGamePlaySession3D";
 import GameViewport3D from "../GameViewport3D";
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameEditorShell from "../../shell/GameEditorShell";
 import { getGameShortcutStore } from "../../../../stores/game/GameShortcutStore";
 import { getGameViewportSettings3DStore } from "../../../../stores/game/GameViewportSettings3DStore";
@@ -115,7 +114,7 @@ async function mountViewport(useCommandStore = false, useShell = false) {
   const viewport = <GameViewport3D document={document} host={host}
     selectedIds={["player-visual"]} sceneId={document.entrySceneId} onOps={onOps}
     onGestureStart={onGestureStart} onGestureEnd={onGestureEnd} />;
-  const view = render(<ThemeProvider theme={mockTheme}>{useShell
+  const view = render(<ThemeRoot>{useShell
     ? <GameEditorShell dimension="3d"
       toolbar={{ name: "Viewport undo", playing: false, playSession: false, loading: false, saving: false,
         saveStatus: "saved", assistantOpen: false, sceneTreeOpen: false, inspectorOpen: false, playHref: "/game/undo",
@@ -126,7 +125,7 @@ async function mountViewport(useCommandStore = false, useShell = false) {
       layoutStore={createGamePanelLayoutStore({ anonymous: true },
         { getItem: () => null, setItem: () => undefined, removeItem: () => undefined })}
       commands={{ "edit.undo": { run: () => store.getState().undo() }, "edit.redo": { run: () => store.getState().redo() } }} />
-    : viewport}</ThemeProvider>);
+    : viewport}</ThemeRoot>);
   const controls = mockGizmo;
   if (!controls?.object) { view.unmount(); session.dispose(); throw new Error("Gizmo did not attach to the real selected target"); }
   return { view, session, controls, onOps, onGestureStart, onGestureEnd, store, document };
@@ -293,10 +292,10 @@ it("releases pointer lock when a running play session fails", async () => {
     backend: "webgl2", playing, playDocument: document, error, beginPlay: jest.fn(), restart: jest.fn(), stop: jest.fn(), step: jest.fn(),
     save: jest.fn(), load: jest.fn().mockResolvedValue(undefined), replayBeforeError: jest.fn().mockResolvedValue(undefined)
   });
-  const view = (playing: boolean, error: string | null) => <ThemeProvider theme={mockTheme}>
+  const view = (playing: boolean, error: string | null) => <ThemeRoot>
     <GameViewport3D document={document} host={host(playing, error)} sceneId={document.entrySceneId}
       onOps={jest.fn()} onGestureStart={jest.fn(() => 1)} onGestureEnd={jest.fn()} />
-  </ThemeProvider>;
+  </ThemeRoot>;
   const rendered = render(view(true, null));
   try {
     locked = screen.getByLabelText("3D game viewport");
@@ -362,7 +361,7 @@ async function mountSceneViewport(selectedIds: string[]) {
   const viewport = (ids: readonly string[]) => <GameViewport3D document={document} host={host} selectedIds={ids}
     sceneId={document.entrySceneId} onOps={onOps} onSelect={onSelect} onSelectMany={onSelectMany}
     onGestureStart={() => store.getState().beginGesture()} onGestureEnd={(id) => store.getState().endGesture(id)} />;
-  const view = render(<ThemeProvider theme={mockTheme}><GameEditorShell dimension="3d"
+  const view = render(<ThemeRoot><GameEditorShell dimension="3d"
     toolbar={{ name: "Viewport multi-select", playing: false, playSession: false, loading: false, saving: false,
       saveStatus: "saved", assistantOpen: false, sceneTreeOpen: false, inspectorOpen: false, playHref: "/game/multi",
       onPlay: jest.fn(), onStop: jest.fn(), onStep: jest.fn(), onSave: jest.fn(), onLoad: jest.fn(),
@@ -372,7 +371,7 @@ async function mountSceneViewport(selectedIds: string[]) {
     layoutStore={createGamePanelLayoutStore({ anonymous: true },
       { getItem: () => null, setItem: () => undefined, removeItem: () => undefined })}
     commands={{ "edit.undo": { run: () => store.getState().undo() }, "edit.redo": { run: () => store.getState().redo() } }} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   const controls = mockGizmo;
   if (!controls) { view.unmount(); session.dispose(); throw new Error("Gizmo missing"); }
   const entity = (id: string) => {
@@ -579,9 +578,9 @@ it.each(["missing", "void", "denied", "disabled-look"] as const)("delivers autho
     frame: null, inspection: null, backend: "webgl2", error: null, beginPlay: jest.fn(), restart: jest.fn(), stop: jest.fn(), step: jest.fn(),
     save: jest.fn(), load: jest.fn().mockResolvedValue(undefined), replayBeforeError: jest.fn().mockResolvedValue(undefined)
   };
-  const view = render(<ThemeProvider theme={mockTheme}>
+  const view = render(<ThemeRoot>
     <GameViewport3D document={document} host={host} sceneId={document.entrySceneId} playerOnly />
-  </ThemeProvider>);
+  </ThemeRoot>);
   try {
     const canvas = screen.getByLabelText("3D game viewport") as HTMLCanvasElement;
     const request = jest.fn(() => mode === "denied" ? Promise.reject(new Error("Denied")) : undefined);

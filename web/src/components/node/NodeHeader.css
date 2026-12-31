@@ -1,0 +1,110 @@
+@layer nt.editors {
+  .node-header {
+    width: 100%;
+    min-height: 24px;
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    margin: var(--nt-space-none);
+    padding: var(--nt-space-none);
+    border-radius: calc(var(--nt-radius-lg) - var(--nt-space-micro) / 2) calc(var(--nt-radius-lg) - var(--nt-space-micro) / 2) 0 0;
+    border-bottom: none;
+    transition: background-color var(--nt-motion-normal) ease, opacity var(--nt-motion-fast) ease;
+  }
+
+  .node-header .header-left {
+    padding: var(--nt-space-none);
+    flex: 1;
+    min-width: 0;
+  }
+
+  .node-header .header-right {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-micro) var(--nt-space-micro);
+    flex-shrink: 0;
+  }
+
+  .node-header .node-icon {
+    width: 20px;
+    min-width: 20px;
+    height: 20px;
+    border-radius: var(--nt-radius-sm);
+    display: grid;
+    place-items: center;
+    margin-right: var(--nt-space-xs);
+    flex-shrink: 0;
+    opacity: 0.65;
+  }
+
+  /* Hit target must be this div (not nested SVG), otherwise React Flow / d3-drag may not
+     treat the gesture as starting on .node-drag-handle in some browsers. */
+  .node-header .node-icon * {
+    pointer-events: none;
+  }
+
+  .node-header .node-icon svg {
+    transform: scale(0.8);
+  }
+
+  .node-header .node-title {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    flex-grow: 1;
+    min-width: 0;
+    text-align: left;
+    word-wrap: break-word;
+    line-height: 1.2em;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    letter-spacing: 0.01em;
+    padding: var(--nt-space-micro) var(--nt-space-none);
+    color: var(--nt-color-text);
+  }
+
+  .node-header .node-title-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .node-header .node-code-badge {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .node-header .node-title-input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: inherit;
+    font: inherit;
+    padding: var(--nt-space-none);
+    margin: var(--nt-space-none);
+  }
+
+  .nt-web-node-header-4f6096-sx-1 {
+    padding: var(--nt-space-micro);
+    margin-left: var(--nt-space-micro);
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-node-header-4f6096-sx-1:hover {
+    color: var(--nt-color-primary);
+    background-color: var(--nt-color-overlay);
+  }
+
+  .nt-web-node-header-4f6096-sx-2 {
+    padding: var(--nt-space-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .node-header {
+      transition: none;
+    }
+  }
+}

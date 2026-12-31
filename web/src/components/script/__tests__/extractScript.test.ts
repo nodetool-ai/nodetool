@@ -3,7 +3,7 @@
  */
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { buildScriptFromTimeline } from "../extractScript";
+import { buildScriptFromTimeline } from "../../../editor_host/script/extractScript";
 
 const track = makeTrack({ type: "audio", name: "VO", index: 0 });
 

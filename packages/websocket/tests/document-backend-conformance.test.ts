@@ -5,7 +5,8 @@
  * Runs the shared `runDocumentBackendConformanceSuite` against:
  * 1. `WorkspaceDocumentBackend` on local SQLite using native N-API `@nodetool-ai/document-cores`
  * 2. `WorkspaceDocumentBackend` on local SQLite using WASM fallback (`forceWasm: true`)
- * 3. `WorkspaceDocumentBackend` on PGlite PostgreSQL using `@nodetool-ai/document-cores`
+ * 3. Browser editor host through the tRPC HTTP adapter on SQLite and WASM
+ * 4. `WorkspaceDocumentBackend` on PGlite PostgreSQL using `@nodetool-ai/document-cores`
  *
  * Plus R8 multi-tenant isolation, `WorkflowCollaborator` editor vs viewer/non-collaborator
  * authorization, `checkSaveAttach` refusal on unauthorized third-party asset IDs across
@@ -16,7 +17,25 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { and, eq } from "drizzle-orm";
+import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
+import { createJsScriptInstance, emptyJsScriptDocument } from "@nodetool-ai/jsscript-editor/store";
+import { connectJsScript } from "@nodetool-ai/jsscript-editor/sync";
+import { exerciseScriptEditors } from "./document-backend-editors.js";
+import { exerciseTimelineEditor, initialTimeline } from "./document-backend-timeline.js";
+import { exerciseMarkdownEditor } from "./document-backend-markdown.js";
+import {
+  exerciseModel3DEditor,
+  initialModelBytes,
+  initialModelScene
+} from "./document-backend-model3d.js";
+import { exerciseSketchEditor } from "./document-backend-sketch.js";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/session";
+import { encodeSketchLayerData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
+import { createServerHost, type ServerHost } from "@nodetool-ai/editor-host-server";
+import { NodeRegistry } from "@nodetool-ai/node-sdk";
+import { createWorkspaceUndoBlobStore } from "../src/lib/document-undo-blobs.js";
 import {
   Application,
   Asset,
@@ -44,7 +63,7 @@ import {
   listApplicationVersions,
   lockAccessEpochs
 } from "@nodetool-ai/models";
-import { createWorkspace, type Workspace } from "@nodetool-ai/runtime";
+import { createWorkspace, PythonStdioBridge, type Workspace } from "@nodetool-ai/runtime";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import {
   DaemonDocumentBackend,
@@ -54,6 +73,7 @@ import {
   DocumentValidationError,
   WorkspaceDocumentBackend,
   clearDocumentBackendResolver,
+  setDocumentBackendResolver,
   type DocumentDaemonClient
 } from "@nodetool-ai/document-services/backend";
 import {
@@ -61,10 +81,14 @@ import {
   deriveDeterministicDocumentId
 } from "@nodetool-ai/protocol";
 import {
+  clientProtocolVersion,
+  SYNC_PROTOCOL_HEADER
+} from "@nodetool-ai/protocol/api-schemas/sync.js";
+import {
   CONFORMANCE_NODE_TYPE_CONTRACTS,
   runDocumentBackendConformanceSuite,
   type DocumentBackendConformanceFixture
-} from "../../document-services/tests/document-backend-conformance.js";
+} from "@nodetool-ai/document-client/testing";
 import { initPgliteDb } from "../../project-services/tests/_helpers/pglite-db.js";
 import {
   LOCAL_DAEMON_OWNER_ID,
@@ -78,6 +102,7 @@ import {
   ResourceChangeBus,
   type ResourceChange
 } from "../src/lib/resource-change-bus.js";
+import { appRouter } from "../src/trpc/router.js";
 
 const OWNER_ID = "owner_alpha";
 const COLLAB_EDITOR_ID = "editor_beta";
@@ -92,10 +117,40 @@ function hexId(n: number): string {
   return n.toString(16).padStart(32, "0");
 }
 
+function createBrowserHost(getToken = () => OWNER_ID): ServerHost {
+  const registry = new NodeRegistry();
+  const pythonBridge = new PythonStdioBridge();
+  return createServerHost({
+    baseUrl: "https://editor.test",
+    getToken,
+    fetch(input, init) {
+      const req = new Request(input, init);
+      const userId = [OWNER_ID, COLLAB_EDITOR_ID].find(
+        (id) => req.headers.get("authorization") === `Bearer ${id}`
+      );
+      return fetchRequestHandler({
+        req,
+        endpoint: "/trpc",
+        router: appRouter,
+        allowMethodOverride: true,
+        createContext: () => ({
+          userId: userId ?? null,
+          clientProtocol: clientProtocolVersion(req.headers.get(SYNC_PROTOCOL_HEADER) ?? undefined),
+          registry,
+          apiOptions: { registry },
+          pythonBridge,
+          getPythonBridgeReady: () => false
+        })
+      });
+    }
+  });
+}
+
 async function createWorkspaceConformanceFixture(options: {
   readonly dialect: "sqlite" | "postgres";
   readonly forceWasm?: boolean;
   readonly expectedCoreBackend?: "napi" | "wasm";
+  readonly browser?: boolean;
 }): Promise<DocumentBackendConformanceFixture> {
   if (options.dialect === "sqlite") {
     await initTestDb();
@@ -105,6 +160,7 @@ async function createWorkspaceConformanceFixture(options: {
   await Project.create<Project>({
     id: PROJECT_ID,
     user_id: OWNER_ID,
+    kind: "personal",
     name: "Conformance Project"
   });
   clearDocumentBackendResolver();
@@ -145,9 +201,20 @@ async function createWorkspaceConformanceFixture(options: {
     now: () => nowMs,
     workflowSaved: async () => undefined
   });
+  const browser = options.browser ? createBrowserHost() : undefined;
+  const collaborator = options.browser ? createBrowserHost(() => COLLAB_EDITOR_ID) : undefined;
+  if (browser) {
+    setDocumentBackendResolver(() => backend);
+  }
 
   return {
-    backend,
+    backend: browser && collaborator ? {
+      ...browser.documents,
+      applyOp(req) {
+        const client = req.userId === COLLAB_EDITOR_ID ? collaborator : browser;
+        return client.documents.applyOp(req);
+      }
+    } : backend,
     userId: OWNER_ID,
     collaboratorUserId: COLLAB_EDITOR_ID,
     projectId: PROJECT_ID,
@@ -177,6 +244,36 @@ async function createWorkspaceConformanceFixture(options: {
         name: wf.name,
         updatedAt: wf.updated_at
       };
+    },
+
+    async saveWorkflowLegacy({ id, name, baseUpdatedAt }) {
+      await backend.saveLegacy({
+        kind: "workflow",
+        userId: OWNER_ID,
+        id,
+        baseUpdatedAt,
+        body: { name, graph: { nodes: [], edges: [] } }
+      });
+    },
+
+    async seedJsScript() {
+      const js = await JsScript.create<JsScript>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "JS script conformance",
+        document: JSON.stringify({
+          schemaVersion: 1,
+          description: "",
+          code: "",
+          inputs: [],
+          outputs: [],
+          secrets: [],
+          timeoutSeconds: 30,
+          tests: []
+        }),
+        revision: 0
+      });
+      return { id: js.id };
     },
 
     async verifyAssetMetadataZeroRevisionBump() {
@@ -240,6 +337,9 @@ async function createWorkspaceConformanceFixture(options: {
     },
 
     async cleanup() {
+      browser?.dispose();
+      collaborator?.dispose();
+      backend.dispose();
       clearDocumentBackendResolver();
       resetServerDocumentBackendDefaults();
       await closeDb();
@@ -261,7 +361,8 @@ if (HAS_NATIVE_NAPI) {
         dialect: "sqlite",
         forceWasm: false,
         expectedCoreBackend: "napi"
-      })
+      }),
+    { describe, it, expect }
   );
 }
 
@@ -272,8 +373,240 @@ runDocumentBackendConformanceSuite(
       dialect: "sqlite",
       forceWasm: true,
       expectedCoreBackend: "wasm"
-    })
+    }),
+  { describe, it, expect }
 );
+
+runDocumentBackendConformanceSuite(
+  "Server editor host (browser tRPC + SQLite + WASM)",
+  () =>
+    createWorkspaceConformanceFixture({
+      dialect: "sqlite",
+      forceWasm: true,
+      expectedCoreBackend: "wasm",
+      browser: true
+    }),
+  { describe, it, expect }
+);
+
+describe("Server editor host transport", () => {
+  it("replays Sketch edits, remote changes, shared undo and reopen through both transports", async () => {
+    const fixture = await createWorkspaceConformanceFixture({
+      dialect: "sqlite", forceWasm: true, browser: true
+    });
+    const sketch = createDefaultDocument(8, 8);
+    sketch.layers[0].data = encodeSketchLayerData(
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+p5VNhAAAAABJRU5ErkJggg==",
+      { x: 2, y: 1, width: 1, height: 1 }
+    );
+    const document = { sketch, layerBindings: [] };
+    const { id, revision } = await ImageDocument.create<ImageDocument>({
+      user_id: OWNER_ID, project_id: PROJECT_ID, name: "Clouds", width: 8, height: 8,
+      background_color: sketch.canvas.backgroundColor, document: JSON.stringify(document), revision: 0
+    });
+    const memory = createMemoryHost({
+      userId: OWNER_ID, projectId: PROJECT_ID,
+      documents: [{ id, kind: "image_document", document, revision }]
+    });
+    const server = createBrowserHost();
+    try {
+      expect(await exerciseSketchEditor(server, id)).toEqual(await exerciseSketchEditor(memory, id));
+    } finally {
+      memory.dispose();
+      server.dispose();
+      await fixture.cleanup();
+    }
+  }, 30_000);
+
+  it("replays Script and Storyboard edits, remote changes, shared undo and reopen through both transports", async () => {
+    const fixture = await createWorkspaceConformanceFixture({
+      dialect: "sqlite", forceWasm: true, browser: true
+    });
+    const memory = createMemoryHost({ userId: OWNER_ID, projectId: PROJECT_ID });
+    const server = createBrowserHost();
+    try {
+      expect(await exerciseScriptEditors(server, PROJECT_ID)).toEqual(
+        await exerciseScriptEditors(memory, PROJECT_ID)
+      );
+    } finally {
+      memory.dispose();
+      server.dispose();
+      await fixture.cleanup();
+    }
+  }, 30_000);
+
+  it("replays Timeline edits, shared undo and reopen through both transports", async () => {
+    const fixture = await createWorkspaceConformanceFixture({
+      dialect: "sqlite", forceWasm: true, browser: true
+    });
+    const memory = createMemoryHost({ userId: OWNER_ID, projectId: PROJECT_ID });
+    const server = createBrowserHost();
+    try {
+      const { id, revision } = await TimelineSequence.create<TimelineSequence>({
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: initialTimeline.name,
+        fps: initialTimeline.fps,
+        width: initialTimeline.width,
+        height: initialTimeline.height,
+        duration_ms: initialTimeline.durationMs,
+        document: JSON.stringify(initialTimeline)
+      });
+      memory.seedDocument({ id, kind: "timeline", document: initialTimeline, revision });
+      expect(await exerciseTimelineEditor(server, id)).toEqual(
+        await exerciseTimelineEditor(memory, id)
+      );
+      expect(await TimelineSequenceVersion.listForTimeline(id)).toHaveLength(1);
+    } finally {
+      memory.dispose();
+      server.dispose();
+      await fixture.cleanup();
+    }
+  }, 30_000);
+
+  it("replays the JS Script editor journey through both transports", async () => {
+    const fixture = await createWorkspaceConformanceFixture({
+      dialect: "sqlite", forceWasm: true, browser: true
+    });
+    const { id } = await fixture.seedJsScript();
+    const memory = createMemoryHost({
+      userId: OWNER_ID, projectId: PROJECT_ID,
+      documents: [{ id, kind: "jsscript", name: "JS script conformance", document: emptyJsScriptDocument() }]
+    });
+    const server = createBrowserHost();
+    const run = async (host: typeof memory | typeof server) => {
+      const instance = createJsScriptInstance();
+      const mounted = connectJsScript(instance, host, id);
+      try {
+        expect(await mounted.ready).toBe("ready");
+        await instance.flush();
+        const state = instance.store.getState();
+        const session = state.liveSessions[id];
+        const ref = { id, userId: OWNER_ID, kind: "jsscript" } as const;
+        const revisions = [session.getConfirmedRevision()];
+        state.setCode(id, "return 1;");
+        expect(await instance.flush()).toMatchObject({ ok: true });
+        revisions.push(session.getConfirmedRevision());
+        const remote = {
+          ...ref, expectedRevision: session.getConfirmedRevision(),
+          mutationId: hexId(1011), editingInstance: hexId(1012),
+          op: { op: "setCode", code: "return 2;" }
+        } as const;
+        await host.documents.applyOp(remote);
+        await session.reconcile();
+        revisions.push(session.getConfirmedRevision());
+        expect(instance.store.getState().scripts[id].document.code).toBe("return 2;");
+        await expect(host.documents.applyOp({
+          ...remote, mutationId: hexId(1013), op: { op: "setCode", code: "stale" }
+        })).rejects.toMatchObject({ code: expect.any(String) });
+        state.undo(id);
+        await instance.flush();
+        revisions.push(session.getConfirmedRevision());
+        expect(instance.store.getState().scripts[id].document.code).toBe("return 1;");
+        await session.checkpoint({ saveType: "manual" });
+        mounted.dispose();
+        const reopened = createJsScriptInstance();
+        const next = connectJsScript(reopened, host, id);
+        try {
+          expect(await next.ready).toBe("ready");
+          await reopened.flush();
+          const result = reopened.store.getState();
+          const live = result.liveSessions[id];
+          revisions.push(live.getConfirmedRevision());
+          const { undoDepth, redoDepth, canUndo, canRedo } = live.getHistorySummary();
+          const code = result.scripts[id].document.code;
+          expect(code).toBe("return 1;");
+          expect(revisions).toEqual([0, 1, 2, 3, 3]);
+          return { revisions, code, undoDepth, redoDepth, canUndo, canRedo };
+        } finally {
+          next.dispose();
+        }
+      } finally {
+        mounted.dispose();
+      }
+    };
+    try {
+      expect(await run(server)).toEqual(await run(memory));
+    } finally {
+      memory.dispose();
+      server.dispose();
+      await fixture.cleanup();
+    }
+  }, 30_000);
+
+  it("catches up after another writer edits while the reader's token is expired", async () => {
+    const fixture = await createWorkspaceConformanceFixture({
+      dialect: "sqlite", forceWasm: true, browser: true
+    });
+    let token = OWNER_ID;
+    const reader = createBrowserHost(() => token);
+    try {
+      const { id } = await fixture.seedJsScript();
+      const ref = { id, userId: STRANGER_ID, kind: "jsscript" } as const;
+      const { revision } = await reader.documents.getSnapshot(ref);
+      token = "expired";
+      await expect(reader.documents.getSnapshot(ref)).rejects.toBeInstanceOf(DocumentForbiddenError);
+      await fixture.backend.applyOp({
+        ...ref,
+        userId: OWNER_ID,
+        expectedRevision: revision,
+        mutationId: hexId(1019),
+        op: { op: "setCode", code: "return 42" }
+      });
+      token = OWNER_ID;
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const reconcile = vi.fn(() =>
+        reader.documents.getDeltasSince({ ...ref, fromRevision: revision })
+      );
+      const release = reader.documents.subscribe(ref.kind, id, reconcile);
+      vi.advanceTimersByTime(5000);
+      expect(reconcile).toHaveBeenCalledExactlyOnceWith(null);
+      await expect(reconcile.mock.results[0].value).resolves.toMatchObject({
+        fullReloadRequired: false,
+        currentRevision: revision + 1,
+        deltas: [{ mutationId: hexId(1019) }]
+      });
+      release();
+      await expect(reader.documents.getSnapshot(ref)).resolves.toMatchObject({
+        document: { code: "return 42" }
+      });
+    } finally {
+      reader.dispose();
+      vi.useRealTimers();
+      await fixture.cleanup();
+    }
+  });
+
+  it("creates and updates a detached JS script and refuses a stale draft", async () => {
+    const fixture = await createWorkspaceConformanceFixture({ dialect: "sqlite" });
+    const host = createBrowserHost();
+    try {
+      const draft = await host.jsScripts.create({
+        id: hexId(1020),
+        name: "Draft",
+        projectId: PROJECT_ID
+      });
+      const input = {
+        id: draft.id,
+        document: { ...draft.document, code: "return 42" },
+        baseUpdatedAt: draft.updatedAt,
+        mutationId: hexId(1021)
+      };
+      const updated = await host.jsScripts.update(input);
+      expect(updated.document.code).toBe("return 42");
+      await expect(host.jsScripts.update(input)).resolves.toMatchObject({ replayed: true });
+      await expect(host.jsScripts.update({
+        ...input,
+        mutationId: hexId(1022),
+        name: "Overwritten"
+      })).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+      await expect(host.jsScripts.get(draft.id)).resolves.toEqual(updated);
+    } finally {
+      host.dispose();
+      await fixture.cleanup();
+    }
+  });
+});
 
 runDocumentBackendConformanceSuite(
   "WorkspaceDocumentBackend (PGlite PostgreSQL + document-cores)",
@@ -281,7 +614,8 @@ runDocumentBackendConformanceSuite(
     createWorkspaceConformanceFixture({
       dialect: "postgres",
       forceWasm: false
-    })
+    }),
+  { describe, it, expect }
 );
 
 // ── 2. Default evaluator wiring, R8 multi-tenant isolation & security pipeline ──
@@ -2135,7 +2469,10 @@ describe.each([
       const adapter = new FileStorageAdapter(tempDir);
       workspace = createWorkspace(adapter, { localDir: tempDir });
 
-      const evaluator = createNativeDocumentCoreEvaluator({ forceWasm });
+      const blobs = createWorkspaceUndoBlobStore(workspace);
+      const evaluator = createNativeDocumentCoreEvaluator({
+        forceWasm, resolveUndoBlobStore: () => blobs
+      });
       for (const k of [
         "workflow",
         "timeline",
@@ -2176,6 +2513,7 @@ describe.each([
         bus,
         now: () => nowMs,
         resolveWorkspace: () => workspace,
+        resolveUndoBlobStore: () => blobs,
         workflowSaved: async () => undefined
       });
     });
@@ -2717,6 +3055,51 @@ describe.each([
       });
     });
 
+    it("replays GLB edits, competing saves, reopen and undo through both transports", async () => {
+      const id = hexId(8550);
+      const asset = {
+        id,
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "marker.glb",
+        content_type: "model/gltf-binary",
+        workspace_path: "Models/marker.glb",
+        revision: 0
+      };
+      await workspace.write(asset.workspace_path, initialModelBytes, asset.content_type);
+      await Asset.create(asset);
+      setDocumentBackendResolver(() => backend);
+      const server = createBrowserHost();
+      const memory = createMemoryHost({
+        userId: OWNER_ID,
+        projectId: PROJECT_ID,
+        documents: [{
+          id, kind: "model3d", document: { ...asset, scene: initialModelScene },
+          fileBytes: initialModelBytes
+        }]
+      });
+      try {
+        const result = await exerciseModel3DEditor({
+          ...server,
+          media: {
+            ...server.media,
+            async readBytes(locator) {
+              expect(locator).toBe(`asset://${id}`);
+              const file = await workspace.read(asset.workspace_path);
+              if (!file) {
+                throw new Error("Missing GLB");
+              }
+              return new Uint8Array(file).buffer;
+            }
+          }
+        }, id, OWNER_ID);
+        expect(result).toEqual(await exerciseModel3DEditor(memory, id, OWNER_ID));
+      } finally {
+        server.dispose();
+        memory.dispose();
+      }
+    }, 30_000);
+
     it("model3d: rejects bare model asset without hydrated scene (ASTRA-DOC-BE-7)", async () => {
       const bareAssetId = hexId(8510);
       await Asset.create({
@@ -2860,6 +3243,38 @@ describe.each([
       });
     });
 
+    it("replays Markdown edits, competing saves and reopen through both transports", async () => {
+      const id = hexId(8650);
+      const text = `# Notes\n\n![Photo](asset://${ASSET_OWNED})\n\nCaption\n`;
+      const asset = {
+        id,
+        user_id: OWNER_ID,
+        project_id: PROJECT_ID,
+        name: "notes.md",
+        content_type: "text/markdown",
+        workspace_path: "Notes/notes.md",
+        metadata: { keep: true },
+        revision: 0
+      };
+      await workspace.write(asset.workspace_path, text, asset.content_type);
+      await Asset.create(asset);
+      setDocumentBackendResolver(() => backend);
+      const server = createBrowserHost();
+      const memory = createMemoryHost({
+        userId: OWNER_ID,
+        projectId: PROJECT_ID,
+        documents: [{ id, kind: "text-document", document: { ...asset, text } }]
+      });
+      try {
+        const result = await exerciseMarkdownEditor(server, id, text);
+        expect(result).toEqual(await exerciseMarkdownEditor(memory, id, text));
+        expect(await workspace.readText(asset.workspace_path)).toBe(result.text);
+      } finally {
+        server.dispose();
+        memory.dispose();
+      }
+    }, 30_000);
+
     it("text-document: applyOp, 500 ms groupId coalescing, applyBatch + failedIndex rollback, unified-diff undo/redo + getDeltasSince contiguity, text_document_versions checkpoint, and emitUiHint", async () => {
       const docId = hexId(8600);
       await workspace.write("Notes/conf.md", "Alpha\nBeta\n", "text/markdown");
@@ -2870,6 +3285,7 @@ describe.each([
         name: "conf.md",
         content_type: "text/markdown",
         workspace_path: "Notes/conf.md",
+        metadata: { keep: "yes" },
         revision: 0
       });
 
@@ -2898,6 +3314,13 @@ describe.each([
       expect(coalesced.revision).toBe(2);
       expect(coalesced.history.undoDepth).toBe(1);
       expect(await workspace.readText("Notes/conf.md")).toBe("Alpha!!\nBeta\n");
+      expect((await Asset.find(OWNER_ID, docId))?.metadata).toMatchObject({
+        keep: "yes",
+        document_blocks: {
+          version: 1,
+          blocks: [{ id: expect.stringMatching(/^[\da-f]{32}$/), hash: expect.any(String) }]
+        }
+      });
 
       await expect(
         backend.applyBatch({

@@ -1,12 +1,11 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
 
@@ -18,9 +17,9 @@ import NotificationButton from "../NotificationButton";
 
 const renderBell = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NotificationButton />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("NotificationButton", () => {

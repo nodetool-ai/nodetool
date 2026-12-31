@@ -28,7 +28,7 @@
 import { splitImportedText } from "@nodetool-ai/protocol";
 import type { ScriptSetup } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
-import { parseFdx, type FdxImport } from "../storyboard/parseFdx";
+import { parseFdx, type FdxImport } from "@nodetool-ai/storyboard-editor/parsers";
 import { parseSrt, type SubtitleImport } from "./parseSrt";
 
 /** One imported line, before it is given an id and put on the document. */

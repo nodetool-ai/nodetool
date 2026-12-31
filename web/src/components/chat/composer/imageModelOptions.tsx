@@ -8,9 +8,7 @@
  * model-constrained options and can't drift apart.
  */
 
-import DisplaySettingsIcon from "@mui/icons-material/DisplaySettings";
-import TuneIcon from "@mui/icons-material/Tune";
-import LayersIcon from "@mui/icons-material/Layers";
+import { DisplaySettingsIcon, TuneIcon, LayersIcon } from "@nodetool-ai/ui/icons";
 import type { ImageModel } from "../../../stores/ApiTypes";
 import {
   IMAGE_ASPECT_RATIOS,

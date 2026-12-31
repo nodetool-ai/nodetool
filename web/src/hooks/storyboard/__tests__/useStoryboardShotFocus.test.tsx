@@ -8,9 +8,9 @@ import { beforeEach, describe, expect, it } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react";
 import type { Shot } from "@nodetool-ai/protocol";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useDocumentFocusStore } from "../../../stores/DocumentFocusStore";
-import { useStoryboardShotFocus } from "../useStoryboardShotFocus";
+import { useStoryboardShotFocus } from "../../../editor_host/storyboard/useStoryboardShotFocus";
 
 const shot = (id: string, index: number): Shot => ({
   type: "shot",

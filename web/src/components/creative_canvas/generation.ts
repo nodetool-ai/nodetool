@@ -12,9 +12,6 @@ import type { StoreApi } from "zustand";
 
 import {
   INTERRUPTED_SLOT_ERROR,
-  beginSlotGeneration,
-  endSlotGeneration,
-  isSlotGenerationActive,
   type CreativeCanvasState
 } from "./CreativeCanvasStore";
 import { collectRemarks, remarkLines } from "./canvasRemarks";
@@ -47,7 +44,7 @@ import {
   resolveImageSize,
   type ImageResolution
 } from "../../stores/MediaGenerationStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { redactSecretsInText } from "../../utils/bugReportBundle";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
@@ -81,38 +78,16 @@ const VISUAL_ROLE_PRIORITY: readonly ReferenceRole[] = [
   "lighting"
 ];
 
-/** Active `generate_media` / simulated AbortControllers keyed by canvas `SlotItem.id`. */
-const activeSlotControllers = new Map<string, AbortController>();
+export { INTERRUPTED_SLOT_ERROR };
 
-export { INTERRUPTED_SLOT_ERROR, isSlotGenerationActive };
-
-/** Abort one in-flight slot generation and cancel it on the server. */
-export const cancelSlotGeneration = (slotId: string): void => {
-  const controller = activeSlotControllers.get(slotId);
-  if (controller) {
-    activeSlotControllers.delete(slotId);
-    endSlotGeneration(slotId);
-    controller.abort();
-  }
-};
-
-/**
- * Abort every in-flight slot generation in `slotIds`.
- * When `store` is supplied (canvas unmount), interrupted active slots are
- * immediately marked retryable so they never persist or restore as dead spinners.
- */
-export const cancelCanvasGenerations = (
-  slotIds: readonly string[],
-  store?: StoreApi<CreativeCanvasState>
-): void => {
-  for (const slotId of slotIds) {
-    const wasActive = isSlotGenerationActive(slotId);
-    cancelSlotGeneration(slotId);
-    if (wasActive && store) {
-      const slot = findSlotAcrossHistory(store.getState(), slotId);
-      if (slot && !slot.error) {
-        store.getState().failSlot(slotId, INTERRUPTED_SLOT_ERROR, slot.requestId);
-      }
+/** Leave only this view's interrupted requests retryable on close. */
+export const cancelCanvasGenerations = (store: StoreApi<CreativeCanvasState>): void => {
+  const { slotJobs } = store.getState();
+  for (const slotId of slotJobs.activeIds()) {
+    slotJobs.cancel(slotId);
+    const slot = findSlotAcrossHistory(store.getState(), slotId);
+    if (slot && !slot.error) {
+      store.getState().failSlot(slotId, INTERRUPTED_SLOT_ERROR, slot.requestId);
     }
   }
 };
@@ -145,7 +120,7 @@ const shotKeyframeAssetId = (
   storyboardId: string,
   shotId: string
 ): string | undefined => {
-  const shot = useStoryboardStore
+  const shot = getCanvasStoryboardStore()
     .getState()
     .boards[storyboardId]?.shots.find((candidate) => candidate.id === shotId);
   if (shot?.keyframe?.asset_id) {
@@ -372,9 +347,11 @@ const fillSlotWithMedia = async (
     return;
   }
 
-  const controller = new AbortController();
-  activeSlotControllers.set(slotId, controller);
-  beginSlotGeneration(slotId);
+  const { slotJobs } = store.getState();
+  const controller = slotJobs.start(slotId);
+  if (!controller) {
+    return;
+  }
 
   try {
     const visualRefs = preparedInputs
@@ -478,10 +455,7 @@ const fillSlotWithMedia = async (
     }
     store.getState().failSlot(slotId, sanitizeError(error), request.id);
   } finally {
-    if (activeSlotControllers.get(slotId) === controller) {
-      activeSlotControllers.delete(slotId);
-      endSlotGeneration(slotId);
-    }
+    slotJobs.finish(slotId, controller);
   }
 };
 
@@ -625,9 +599,11 @@ const fillOneSimulated = async (
   if (!initialSlot) {
     return;
   }
-  const controller = new AbortController();
-  activeSlotControllers.set(slotId, controller);
-  beginSlotGeneration(slotId);
+  const { slotJobs } = store.getState();
+  const controller = slotJobs.start(slotId);
+  if (!controller) {
+    return;
+  }
   try {
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, mockLatency());
@@ -681,10 +657,7 @@ const fillOneSimulated = async (
     const message = error instanceof Error ? error.message : String(error);
     store.getState().failSlot(slotId, message, request.id);
   } finally {
-    if (activeSlotControllers.get(slotId) === controller) {
-      activeSlotControllers.delete(slotId);
-      endSlotGeneration(slotId);
-    }
+    slotJobs.finish(slotId, controller);
   }
 };
 
@@ -720,7 +693,7 @@ export const runGeneration = (
 export const retrySlot = (store: StoreApi<CreativeCanvasState>, slotId: string): void => {
   const state = store.getState();
   const slot = state.items.find((item) => item.id === slotId);
-  if (!slot || slot.type !== "slot") {
+  if (!slot || slot.type !== "slot" || state.slotJobs.isActive(slotId)) {
     return;
   }
   const request = state.requests.find((candidate) => candidate.id === slot.requestId);

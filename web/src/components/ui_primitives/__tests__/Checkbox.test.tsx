@@ -1,14 +1,12 @@
+import { ThemeRoot, Checkbox } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { Checkbox } from "../Checkbox";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 
 describe("Checkbox", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 

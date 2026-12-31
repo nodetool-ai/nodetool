@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -6,7 +5,7 @@ import {
   StatusIndicator,
   ToolbarIconButton
 } from "../ui_primitives";
-import StopCircleIcon from "@mui/icons-material/StopCircle";
+import { StopCircleIcon } from "@nodetool-ai/ui/icons";
 import { useWorkers } from "../../hooks/useWorkers";
 import { useNotificationStore } from "../../stores/NotificationStore";
 

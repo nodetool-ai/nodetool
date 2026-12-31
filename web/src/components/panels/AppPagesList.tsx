@@ -3,36 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import { useAppMenuActions } from "./useAppMenuActions";
 import {
-  BORDER_RADIUS,
   Caption,
-  CONTROL,
   FlexColumn,
-  ICON_SIZE,
   ListGroup,
   ListItemRow,
-  SectionHeader,
-  SPACING
+  SectionHeader
 } from "../ui_primitives";
-
-const PAGE_ROW_SX = {
-  minHeight: CONTROL.height.lg,
-  borderRadius: BORDER_RADIUS.sm,
-  gap: SPACING.md,
-  px: SPACING.md,
-  py: SPACING.xs,
-  color: "text.primary",
-  "& .MuiListItemIcon-root": {
-    minWidth: ICON_SIZE.lg,
-    color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md }
-  }
-} as const;
-
-const PAGE_ROW_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary"
-  }
-} as const;
+import "./AppPagesList.css";
 
 interface AppPagesListProps {
   /** Dismisses the sheet so the opened destination isn't hidden behind it. */
@@ -57,7 +34,7 @@ const AppPagesList: React.FC<AppPagesListProps> = ({
   );
 
   return (
-    <FlexColumn sx={{ pb: SPACING.md }}>
+    <FlexColumn className="nt-web-app-pages-list-054d45-sx-1">
       {showSectionTitle && filteredActions.length > 0 && (
         <SectionHeader
           title={t("i18n-next58.panels.application")}
@@ -69,8 +46,8 @@ const AppPagesList: React.FC<AppPagesListProps> = ({
           <ListItemRow
             key={action.key}
             onClick={action.onClick}
-            buttonSx={PAGE_ROW_SX}
-            textSx={PAGE_ROW_TEXT_SX}
+            buttonClassName="nt-app-page-row-btn"
+            textClassName="nt-app-page-row-text"
             icon={action.icon}
             primary={action.label}
           >

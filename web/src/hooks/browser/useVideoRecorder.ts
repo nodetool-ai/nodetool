@@ -40,7 +40,7 @@ export function useVideoRecorder({
   onChange,
   workflowId
 }: VideoRecorderProps): Readonly<VideoRecorderReturn> {
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);

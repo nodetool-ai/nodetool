@@ -1,0 +1,158 @@
+@layer nt.editors {
+  .property-input-container {
+    position: relative;
+    min-height: 0;
+  }
+
+  .property-input-container.has-reset-offset {
+    --property-reset-button-offset: 40px;
+  }
+
+  /* Editor is driven by a connected input edge — dim it and block interaction. */
+  .property-input-container .property-connected-disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Changed-value bar is painted on .node-property in properties.css. */
+  .property-input-container .property-reset-anchor {
+    position: absolute;
+    top: 0;
+    right: var(--property-reset-button-offset, 0px);
+    width: 0;
+    height: 0;
+    overflow: visible;
+    line-height: 0;
+    font-size: 0;
+    pointer-events: none;
+  }
+
+  .property-input-container .property-reset-anchor .reset-button {
+    pointer-events: none;
+  }
+
+  .property-input-container .property-reset-anchor .reset-button.is-active {
+    pointer-events: auto;
+  }
+
+  /* ACTION ICONS — hidden by default, shown on hover. */
+  .property-input-container .action-icons {
+    position: absolute;
+    right: var(--property-reset-button-offset, 0px);
+    top: calc(-1 * var(--nt-space-xs));
+    height: var(--nt-control-height-xs);
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--nt-motion-normal) ease;
+    z-index: var(--nt-z-raised);
+    background: var(--nt-color-surface);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .property-input-container:hover .action-icons,
+  .property-input-container:focus-within .action-icons,
+  .property-input-container:hover .reset-button.is-active,
+  .property-input-container:focus-within .reset-button.is-active {
+    opacity: 1;
+  }
+
+  .property-input-container:hover .action-icons,
+  .property-input-container:focus-within .action-icons {
+    pointer-events: auto;
+  }
+
+  /* Touch devices have no hover; keep the action icons and reset reachable. */
+  @media (pointer: coarse) {
+    .property-input-container .action-icons,
+    .property-input-container .reset-button.is-active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  .property-input-container .action-icon {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+    cursor: pointer;
+    padding: var(--nt-space-none);
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-text-secondary);
+    transition: color var(--nt-motion-fast) ease, background var(--nt-motion-fast) ease;
+  }
+
+  .property-input-container .action-icon:hover {
+    color: var(--nt-color-text);
+    background: var(--nt-color-action-hover);
+  }
+
+  .property-input-container .action-icon svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .property-input-container .action-icon.close:hover {
+    color: var(--nt-color-error);
+  }
+
+  /* RESET BUTTON — shown on hover when value differs from default. */
+  .property-input-container .reset-button {
+    position: absolute;
+    right: var(--property-reset-button-offset, 0px);
+    top: 0;
+    display: flex;
+    align-items: center;
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+    z-index: var(--nt-z-raised);
+    cursor: pointer;
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .property-input-container .reset-button:hover {
+    color: var(--nt-color-primary);
+  }
+
+  .property-input-container .reset-button svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  /* INPUT FORM */
+  .property-input-container .property-input-form {
+    display: inline;
+  }
+
+  .property-input-container .property-input-form input {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    background: transparent;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  /* Inspector header reset button rendered via InspectorHeaderResetProvider. */
+  .inspector-reset-button {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .inspector-reset-button:disabled {
+    opacity: 0.5;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .inspector-reset-button.is-changed {
+    color: var(--nt-color-primary-contrast);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .property-input-container .action-icons,
+    .property-input-container .action-icon,
+    .property-input-container .reset-button {
+      transition: none;
+    }
+  }
+}

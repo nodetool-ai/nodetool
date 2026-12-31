@@ -3,13 +3,12 @@
  * render on its confirm button, and on confirm saves the scene clip on the
  * board and starts it on the run's first shot.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Entity, SceneClipDirection, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 let mockScript: unknown = undefined;
 jest.mock("../../../trpc/client", () => ({
@@ -21,7 +20,7 @@ jest.mock("../../../serverState/useEntities", () => ({
   useEntities: () => ({ data: mockEntities })
 }));
 const mockStartOneTakeClip = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({ startOneTakeClip: mockStartOneTakeClip })
 }));
 jest.mock("../../../hooks/useModelsByProvider", () => ({
@@ -66,8 +65,8 @@ jest.mock("../../ui_primitives/VideoPlayer", () => ({
 }));
 
 const mockDownload = jest.fn(async () => undefined);
-jest.mock("../shotMediaDownload", () => ({
-  ...jest.requireActual("../shotMediaDownload"),
+jest.mock("../../../editor_host/storyboard/shotMediaDownload", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/shotMediaDownload"),
   // SAFETY: the mock forwards the arguments untouched to a jest.fn that resolves undefined.
   downloadResolvedMedia: (...args: unknown[]) =>
     (mockDownload as unknown as (...a: unknown[]) => Promise<void>)(...args)
@@ -78,8 +77,8 @@ jest.mock("../../../hooks/useResolvedMediaUri", () => ({
     locator ? "/storage/clip-1.mp4" : undefined
 }));
 
-import SceneClipDialog from "../SceneClipDialog";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import SceneClipDialog from "../../../editor_host/storyboard/SceneClipDialog";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 
 const BOARD = "board-scene-clip-dialog";
@@ -125,7 +124,7 @@ const renderDialog = (
 ) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SceneClipDialog
           boardId={BOARD}
           sceneShots={shots}
@@ -134,7 +133,7 @@ const renderDialog = (
           onClose={onClose}
           {...props}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

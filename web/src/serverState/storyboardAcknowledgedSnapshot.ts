@@ -1,5 +1,5 @@
 import { queryClient } from "../queryClient";
-import type { StoryboardBoard } from "../stores/storyboard/StoryboardStore";
+import type { StoryboardBoard } from "../editor_host/storyboard/StoryboardStore";
 
 export interface AcknowledgedStoryboardSnapshot {
   revision: string;

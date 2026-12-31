@@ -1,24 +1,15 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React from "react";
 
 import {
   ToolbarIconButton,
   Box,
   EditorMenu,
-  EditorMenuItem,
-  ListItemText
+  MenuItemPrimitive
 } from "../ui_primitives";
-import StraightenIcon from "@mui/icons-material/Straighten";
+import { StraightenIcon } from "@nodetool-ai/ui/icons";
 import useModelFiltersStore, { SizeBucket } from "../../stores/ModelFiltersStore";
 import { isProduction } from "../../lib/env";
-
-const barStyles = css({
-  display: "flex",
-  gap: 0,
-  alignItems: "center",
-  flexWrap: "nowrap"
-});
+import "./ModelFiltersBar.css";
 
 const sizeOptions: SizeBucket[] = [
   "1-2B",
@@ -39,7 +30,7 @@ const ModelFiltersBar: React.FC = () => {
   const openSize = Boolean(sizeAnchor);
 
   return (
-    <Box css={barStyles} className="model-menu__filters-bar">
+    <Box className="model-menu__filters-bar nt-web-model-filters-bar-f7c954-bar-styles">
       {/* Size dropdown (single). Parameter-count buckets only describe local
           models, so the cloud version has nothing to filter. */}
       {!isProduction && (
@@ -58,25 +49,23 @@ const ModelFiltersBar: React.FC = () => {
             onClose={() => setSizeAnchor(null)}
             keepMounted
           >
-            <EditorMenuItem
+            <MenuItemPrimitive
+              label="Any size"
               onClick={(e) => {
                 e.stopPropagation();
                 setSizeBucket(null);
               }}
-            >
-              <ListItemText primary="Any size" />
-            </EditorMenuItem>
+            />
             {sizeOptions.map((s) => (
-              <EditorMenuItem
+              <MenuItemPrimitive
                 key={s}
+                label={s}
+                selected={sizeBucket === s}
                 onClick={(e) => {
                   e.stopPropagation();
                   setSizeBucket(s);
                 }}
-                selected={sizeBucket === s}
-              >
-                <ListItemText primary={s} />
-              </EditorMenuItem>
+              />
             ))}
           </EditorMenu>
         </>

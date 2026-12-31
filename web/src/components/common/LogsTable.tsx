@@ -1,15 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { Text, TextLink, Tooltip, ToolbarIconButton, Card, Popover, FlexColumn, FlexRow, MOTION, Z_INDEX, SPACING, getSpacingPx, VirtualList, SHADOW, EYEBROW } from "../ui_primitives";
+import { Text, TextLink, Tooltip, ToolbarIconButton, Card, Popover, FlexColumn, FlexRow, VirtualList } from "../ui_primitives";
 import type { VirtualListHandle } from "../ui_primitives";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import DataObjectIcon from "@mui/icons-material/DataObject";
+import { KeyboardArrowDownIcon, DataObjectIcon } from "@nodetool-ai/ui/icons";
 import { CopyButton } from "../ui_primitives";
 import { formatTimeOfDay } from "../../utils/formatUtils";
+import "./LogsTable.css";
+
+const VIRTUAL_SCROLL_OVERSCAN_SMALL = 10;
 
 export type Severity = "info" | "warning" | "error";
 
@@ -36,182 +34,6 @@ export type LogsTableProps = {
   onRevealNode?: (workflowId: string, nodeId: string) => void;
 };
 
-const SEVERITY_COLORS = (theme: Theme) => ({
-  error: { 
-    bg: `${theme.vars.palette.error.main}1f`, 
-    text: theme.vars.palette.error.main, 
-    border: `${theme.vars.palette.error.main}4d` 
-  },
-  warning: { 
-    bg: `${theme.vars.palette.warning.main}1f`, 
-    text: theme.vars.palette.warning.main, 
-    border: `${theme.vars.palette.warning.main}4d` 
-  },
-  info: { 
-    bg: `${theme.vars.palette.info.main}14`, 
-    text: theme.vars.palette.info.main, 
-    border: `${theme.vars.palette.info.main}33` 
-  }
-});
-
-const tableStyles = (theme: Theme) =>
-  css({
-    height: "100%",
-    width: "100%",
-    position: "relative",
-
-    ".table": {
-      flex: 1,
-      minHeight: 0,
-      borderRadius: theme.rounded.md,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`
-    },
-
-    ".header": {
-      display: "grid",
-      gridTemplateColumns: "1fr 60px",
-      gap: 8,
-      alignItems: "center",
-      height: 32,
-      backgroundColor: theme.vars.palette.background.default,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      padding: `0 ${getSpacingPx(SPACING.lg)}`,
-      ...EYEBROW,
-      color: theme.vars.palette.grey[400],
-    },
-
-    ".row": {
-      display: "grid",
-      gridTemplateColumns: "1fr 60px",
-      gap: 8,
-      alignItems: "center",
-      height: 36,
-      padding: `0 ${getSpacingPx(SPACING.lg)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: "transparent",
-      transition: MOTION.background,
-      cursor: "pointer",
-      borderLeft: "3px solid transparent",
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&:active": {
-        backgroundColor: theme.vars.palette.action.selected
-      },
-      "&.expanded": {
-        alignItems: "flex-start",
-        paddingTop: 8,
-        paddingBottom: 8
-      },
-      // Hide copy button by default, show on hover
-      "& .copy-btn": {
-        opacity: 0,
-        transition: MOTION.opacity
-      },
-      "&:hover .copy-btn, &:focus-within .copy-btn": {
-        opacity: 1
-      },
-    },
-
-    ".row-error": {
-      backgroundColor: `${theme.vars.palette.error.main}0a`,
-      "&:hover": {
-        backgroundColor: `${theme.vars.palette.error.main}14`
-      }
-    },
-
-    ".row-warning": {
-      backgroundColor: `${theme.vars.palette.warning.main}0a`,
-      "&:hover": {
-        backgroundColor: `${theme.vars.palette.warning.main}14`
-      }
-    },
-
-    ".cell": {
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.primary
-    },
-
-    ".cell.actions": {
-      justifyContent: "flex-end",
-      whiteSpace: "normal",
-      gap: 4
-    },
-
-    ".content": {
-      fontFamily: theme.fontFamily2,
-      color: theme.vars.palette.grey[300],
-      cursor: "default"
-    },
-
-    ".execution-context": {
-      color: theme.vars.palette.text.secondary,
-      marginRight: getSpacingPx(SPACING.md),
-      whiteSpace: "nowrap"
-    },
-
-    ".context-separator": {
-      color: theme.vars.palette.text.disabled,
-      margin: `0 ${getSpacingPx(SPACING.xs)}`
-    },
-
-    ".node-link": {
-      fontFamily: "inherit",
-      fontSize: "inherit",
-      lineHeight: "inherit"
-    },
-
-    ".content.expanded": {
-      whiteSpace: "normal",
-      overflow: "visible",
-      textOverflow: "clip",
-      lineHeight: "1.35"
-    },
-
-    ".timestamp": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.grey[500],
-      opacity: 1,
-      fontVariantNumeric: "tabular-nums"
-    },
-
-    ".empty": {
-      height: "100%",
-      color: theme.vars.palette.grey[500],
-      fontSize: "var(--fontSizeNormal)"
-    },
-
-    ".scroll-to-bottom": {
-      position: "absolute",
-      bottom: 16,
-      right: 16,
-      zIndex: Z_INDEX.dropdown,
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      boxShadow: SHADOW(theme).md,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    },
-
-    ".list-container": {
-      flex: 1,
-      minHeight: 0
-    },
-
-    // Hover-revealed row details are unreachable on touch — show them.
-    "@media (hover: none)": {
-      ".row .copy-btn": { opacity: 1 },
-      ".timestamp": { opacity: 1 }
-    }
-  });
-
 type RowItemProps = {
   row: LogRow;
   rowKey: string;
@@ -236,17 +58,14 @@ const RowItem = memo(({
   onRevealNode
 }: RowItemProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const colors = SEVERITY_COLORS(theme)[row.severity];
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
   const timeTooltip = showTimestampColumn ? "" : formatTimeOfDay(row.timestamp);
 
   const rowStyle = useMemo<React.CSSProperties>(
     () => ({
       gridTemplateColumns: columns,
-      borderLeftColor: colors.text,
     }),
-    [columns, colors.text]
+    [columns]
   );
 
   const handleClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
@@ -350,8 +169,8 @@ const RowItem = memo(({
             value={row.content}
             tooltip={t("batch2_10.logs.copyLog")}
             tooltipPlacement="top"
-            className="copy-btn"
-            sx={{ padding: getSpacingPx(SPACING.micro) }}
+            className="copy-btn nt-web-logs-table-03a603-sx-1"
+           
           />
           {row.data !== undefined && row.data !== null && (
             <>
@@ -360,7 +179,7 @@ const RowItem = memo(({
                 tooltip={t("batch2_10.logs.viewLogData")}
               onClick={handleClick}
               size="small"
-              sx={{ padding: getSpacingPx(SPACING.micro) }}
+              className="nt-web-logs-table-03a603-sx-1"
             />
               <Popover
                 open={open}
@@ -370,22 +189,16 @@ const RowItem = memo(({
                 maxWidth={400}
                 maxHeight={300}
               >
-                <FlexColumn gap={0} sx={{ p: 2 }}>
-                  <pre style={{ margin: 0, fontSize: "var(--fontSizeSmall)", fontFamily: "var(--fontFamily2)" }}>
+                <FlexColumn gap={0} className="nt-web-logs-table-03a603-sx-2">
+                  <pre className="nt-logs-table-data-pre">
                     {JSON.stringify(row.data, null, 2)}
                   </pre>
-                  <FlexRow justify="flex-end" sx={{ mt: 1, pt: 1, borderTop: 1, borderColor: "divider" }}>
+                  <FlexRow justify="flex-end" className="nt-web-logs-table-03a603-sx-3">
                     <Text
                       component="button"
                       type="button"
                       size="small"
-                      sx={{
-                        background: "none",
-                        border: "none",
-                        padding: 0,
-                        cursor: "pointer",
-                        color: "primary.main"
-                      }}
+                      className="nt-web-logs-table-03a603-sx-4"
                       onClick={handleClose}
                     >
                       {t("batch2_10.logs.close")}
@@ -413,8 +226,6 @@ export const LogsTable: React.FC<LogsTableProps> = ({
   onRevealNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const styles = useMemo(() => tableStyles(theme), [theme]);
   const listRef = useRef<VirtualListHandle>(null);
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -546,15 +357,15 @@ export const LogsTable: React.FC<LogsTableProps> = ({
   );
 
   return (
-    <FlexColumn css={styles} style={height ? { height } : undefined} fullWidth>
-      <Card variant="outlined" className="table" sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn fullWidth fullHeight sx={{ minHeight: 0 }}>
+    <FlexColumn className="nt-web-logs-table-03a603-table-styles" style={height ? { height } : undefined} fullWidth>
+      <Card variant="outlined" className="table nt-web-logs-table-03a603-sx-5">
+        <FlexColumn fullWidth fullHeight className="nt-web-logs-table-03a603-sx-6">
           <div className="header" style={{ gridTemplateColumns: columns }}>
             <span>{t("batch2_10.logs.message")}</span>
             {showTimestampColumn && <span>{t("batch2_10.logs.time")}</span>}
-            <span style={{ textAlign: "right" }}></span>
+            <span className="nt-logs-table-header-actions"></span>
           </div>
-          <FlexColumn className="list-container" fullWidth sx={{ flex: 1, minHeight: 0 }}>
+          <FlexColumn className="list-container nt-web-logs-table-03a603-sx-5" fullWidth>
             {filteredRows.length === 0 ? (
               <FlexColumn className="empty" fullWidth fullHeight align="center" justify="center">
                 <Text size="small">{emptyText ?? t("batch2_10.logs.empty")}</Text>
@@ -564,10 +375,10 @@ export const LogsTable: React.FC<LogsTableProps> = ({
                 ref={listRef}
                 onScroll={handleScroll}
                 direction="both"
-                style={{ width: "100%", height: "100%" }}
+                className="nt-logs-table-virtual-list"
                 items={filteredRows}
                 estimateSize={estimateSize}
-                overscan={theme.virtualScroll.overscan.small}
+                overscan={VIRTUAL_SCROLL_OVERSCAN_SMALL}
                 getItemKey={getItemKey}
                 getItemProps={getItemProps}
                 ariaLabel={t("batch2_10.logs.ariaLabel")}

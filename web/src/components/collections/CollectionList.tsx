@@ -1,27 +1,15 @@
 import { memo, useEffect, useCallback, useMemo } from "react";
 import CollectionForm from "./CollectionForm";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import CollectionHeader from "./CollectionHeader";
 import EmptyCollectionState from "./EmptyCollectionState";
 import CollectionItem from "./CollectionItem";
 import { useCollectionStore } from "../../stores/CollectionStore";
 import { useShallow } from "zustand/react/shallow";
-import {
-  CreateFab,
-  Dialog,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  ListGroup,
-  ListItemRow,
-  LoadingSpinner,
-  Surface,
-  Text,
-  BORDER_RADIUS,
-  SPACING
-} from "../ui_primitives";
+import { CreateFab, Dialog, EmptyState, FlexColumn, FlexRow, ListGroup, ListItemRow, LoadingSpinner, Surface, Text, SPACING } from "../ui_primitives";
 import { CollectionResponse } from "../../stores/ApiTypes";
 import { useTranslation } from "react-i18next";
+import "./CollectionList.css";
 
 const CollectionList = () => {
   const { t } = useTranslation();
@@ -128,10 +116,7 @@ const CollectionList = () => {
           <FlexRow
             align="center"
             justify="space-between"
-            sx={{
-              mb: 2,
-              mt: 1
-            }}
+            className="nt-web-collection-list-09954a-sx-1"
           >
             <Text size="small" color="secondary">
               {t("i18n-next30.collections.count", { count: totalCount })}
@@ -146,7 +131,7 @@ const CollectionList = () => {
 
           {collections?.collections.length ? <CollectionHeader /> : null}
           {isLoading ? (
-            <FlexColumn gap={2} justify="center" align="center" sx={{ mt: 4 }}>
+            <FlexColumn gap={2} justify="center" align="center" className="nt-web-collection-list-09954a-sx-2">
               <LoadingSpinner
                 size="large"
                 text={t("i18n-next30.collections.loading")}
@@ -157,7 +142,7 @@ const CollectionList = () => {
               gap={2}
               justify="center"
               align="center"
-              sx={{ mt: 4, px: 2 }}
+              className="nt-web-collection-list-09954a-sx-3"
             >
               <EmptyState
                 variant="error"
@@ -173,12 +158,7 @@ const CollectionList = () => {
             <Surface
               elevation={0}
               background="transparent"
-              sx={(theme) => ({
-                mt: 2,
-                borderRadius: BORDER_RADIUS.md,
-                p: 1,
-                border: `1px solid ${theme.vars.palette.divider}`
-              })}
+              className="nt-web-collection-list-09954a-sx-4"
             >
               <ListGroup>
                 {collections?.collections.map(
@@ -224,13 +204,13 @@ const CollectionList = () => {
         >
           <FlexColumn gap={SPACING.md}>
             <Text>{t("i18n-next30.collections.indexingErrorsIntro")}</Text>
-            <ListGroup compact flush sx={{ pl: SPACING.md }}>
+            <ListGroup compact flush className="nt-web-collection-list-09954a-sx-5">
               {indexErrors.map((error) => (
                 <ListItemRow
                   key={error.file}
                   primary={<strong>{error.file}</strong>}
                   secondary={error.error}
-                  sx={{ display: "list-item" }}
+                  className="nt-web-collection-list-09954a-sx-6"
                 />
               ))}
             </ListGroup>

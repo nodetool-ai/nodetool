@@ -1,0 +1,144 @@
+@layer nt.editors {
+  .nt-list-generator-body {
+    --nt-list-index-size: 18px;
+    position: relative;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-sm);
+    padding: 0 var(--nt-space-md) var(--nt-space-md);
+  }
+
+  .nt-list-generator-body > .handle-column .react-flow__handle-left {
+    left: calc(-6px - var(--node-body-padding, 0px) - var(--nt-space-md));
+  }
+
+  .nt-list-generator-body .list-header {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-list-generator-body .list-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--nt-color-scroll-thumb) transparent;
+  }
+
+  .nt-list-generator-body .list-item {
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-list-generator-body .list-item:last-of-type {
+    border-bottom: none;
+  }
+
+  .nt-list-generator-body .list-head {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-sm) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+    user-select: none;
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-list-generator-body .list-head:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-list-generator-body .list-index {
+    flex-shrink: 0;
+    min-width: 18px;
+    height: 18px;
+    border-radius: var(--nt-radius-pill);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 18%, transparent);
+    color: var(--nt-color-primary);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--nt-space-sm);
+  }
+
+  .nt-list-generator-body .list-preview {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+  }
+
+  .nt-list-generator-body .list-actions {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal);
+  }
+
+  .nt-list-generator-body .list-head:hover .list-actions,
+  .nt-list-generator-body .list-head:focus-within .list-actions {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .nt-list-generator-body .list-actions {
+      opacity: 1;
+    }
+  }
+
+  .nt-list-generator-body .list-chevron {
+    flex-shrink: 0;
+    --nt-icon-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-list-generator-body .list-chevron.expanded {
+    transform: rotate(90deg);
+  }
+
+  .nt-list-generator-body .list-full {
+    padding-top: 0;
+    padding-right: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-sm);
+    padding-left: calc(var(--nt-list-index-size) + var(--nt-space-md) + var(--nt-space-xs));
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+  }
+
+  .nt-list-generator-body .list-empty {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--nt-color-text-disabled);
+    font-size: var(--nt-font-size-caption);
+    padding: var(--nt-space-lg);
+  }
+
+  .nt-list-generator-body .outputs-row {
+    flex: 0 0 auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-list-generator-body .list-head,
+    .nt-list-generator-body .list-actions,
+    .nt-list-generator-body .list-chevron {
+      transition: none;
+    }
+  }
+}

@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-model-actions-common-4ef23b-sx-1 {
+    min-width: auto;
+    padding: var(--nt-space-sm);
+  }
+
+  .model-external-link-img {
+    width: 1.25em;
+    height: auto;
+  }
+
+  .model-external-link-img--no-filter {
+    filter: none;
+  }
+}

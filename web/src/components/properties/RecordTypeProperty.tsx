@@ -1,55 +1,17 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { PropertyProps } from "../node/PropertyInput";
 import { ColumnDef } from "../../stores/ApiTypes";
 import ColumnsManager from "../node/ColumnsManager";
-import { EditorButton, ButtonGroup, BORDER_RADIUS, getSpacingPx, SPACING } from "../ui_primitives";
+import { EditorButton, ButtonGroup } from "../ui_primitives";
 // icons
-import TableRowsIcon from "@mui/icons-material/TableRows";
+import { TableRowsIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md),
-      padding: "0",
-      backgroundColor: "transparent"
-    },
-    ".button-group": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.md),
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    button: {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[100],
-      backgroundColor: theme.vars.palette.grey[600],
-      border: 0,
-      display: "flex",
-      alignItems: "center",
-      margin: 0,
-      gap: getSpacingPx(SPACING.xs),
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xl)} 0 ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.sm
-    },
-    "button:hover": {
-      color: theme.vars.palette.grey[0]
-    },
-    "button svg": {
-      fontSize: theme.fontSizeSmall
-    }
-  });
+import "./RecordTypeProperty.css";
 
 const RecordTypeProperty = ({ value, onChange }: PropertyProps) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
-  const theme = useTheme();
   if (value === undefined) {
     value = {
       columns: [],
@@ -89,10 +51,10 @@ const RecordTypeProperty = ({ value, onChange }: PropertyProps) => {
   }, [onChange, value]);
 
   return (
-    <div css={styles(theme)}>
+    <div className="nt-web-record-type-property-1c9901-styles">
       <ButtonGroup className="button-group">
         <EditorButton onClick={addColumn}>
-          <TableRowsIcon style={{ rotate: "90deg" }} /> {t("record.addColumn")}
+          <TableRowsIcon className="add-column-icon" /> {t("record.addColumn")}
         </EditorButton>
       </ButtonGroup>
       <ColumnsManager

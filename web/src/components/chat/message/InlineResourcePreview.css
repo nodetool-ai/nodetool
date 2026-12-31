@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-inline-resource-preview-3b3c4d-sx-1 {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-inline-resource-frame {
+    width: 100%;
+    height: 280px;
+    overflow: hidden;
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-inline-resource-frame[data-kind="game"] {
+    height: 360px;
+  }
+}

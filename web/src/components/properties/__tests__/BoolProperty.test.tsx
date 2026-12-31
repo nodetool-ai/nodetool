@@ -1,27 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-
-// Mock NodeSwitch to avoid Switch theme complexities
-jest.mock("../../editor_ui/NodeSwitch", () => ({
-  __esModule: true,
-  NodeSwitch: ({
-    checked,
-    onChange,
-    id,
-    inputProps
-  }: React.ComponentProps<"input"> & {
-    inputProps?: React.ComponentProps<"input">;
-  }) => (
-    <input
-      type="checkbox"
-      id={id}
-      checked={checked}
-      onChange={onChange}
-      {...inputProps}
-    />
-  )
-}));
 
 jest.mock("../../../config/data_types", () => ({}));
 
@@ -42,22 +20,22 @@ const defaultProps = {
 describe("BoolProperty", () => {
   it("renders a switch and label", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BoolProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
-    expect(screen.getByRole("checkbox")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Enabled" })).toBeInTheDocument();
     expect(screen.getByText("Enabled")).toBeInTheDocument();
   });
 
   it("calls onChange when toggled", () => {
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BoolProperty {...defaultProps} onChange={onChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
     expect(onChange).toHaveBeenCalledWith(true);
   });
 });

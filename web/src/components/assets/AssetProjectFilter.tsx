@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import FilterAltOffIcon from "@mui/icons-material/FilterAltOff";
+import { ArrowDropDownIcon, FilterAltOffIcon } from "@nodetool-ai/ui/icons";
 import { ALL_PROJECTS, useAssetGridStore } from "../../stores/AssetGridStore";
 import { useAssetProjectScope } from "../../hooks/assets/useAssetProjectScope";
 import { useProjects } from "../../hooks/useProjects";
@@ -11,19 +10,12 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import { useAuth } from "../../stores/useAuth";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  Box,
-  ContextMenu,
-  EditorButton,
-  MenuItemPrimitive,
-  SPACING,
-  TruncatedText,
-  LoadingSpinner
-} from "../ui_primitives";
+import { Box, ContextMenu, EditorButton, MenuItemPrimitive, TruncatedText, LoadingSpinner } from "../ui_primitives";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "../projects/projectIdentity";
+import "./AssetProjectFilter.css";
 
 const projectGlyph = (
-  <Box component="span" aria-hidden sx={{ color: PROJECT_COLOR }}>
+  <Box component="span" aria-hidden style={{ color: PROJECT_COLOR }}>
     {PROJECT_GLYPH}
   </Box>
 );
@@ -87,9 +79,9 @@ const AssetProjectFilter: React.FC = () => {
           label
         })}
         onClick={(e) => setAnchor(e.currentTarget)}
-        sx={{ maxWidth: 200 }}
+        className="nt-web-asset-project-filter-559ac3-sx-1"
       >
-        <TruncatedText component="span" sx={{ fontSize: "inherit" }}>
+        <TruncatedText component="span" className="nt-web-asset-project-filter-559ac3-sx-2">
           {label}
         </TruncatedText>
       </EditorButton>
@@ -133,7 +125,7 @@ const AssetProjectFilter: React.FC = () => {
         )}
         {error && (
           <ErrorBanner
-            sx={{ mx: SPACING.sm, my: SPACING.xs }}
+            className="nt-web-asset-project-filter-559ac3-sx-3"
             report={{
               source: "operation-failure",
               summary: t(

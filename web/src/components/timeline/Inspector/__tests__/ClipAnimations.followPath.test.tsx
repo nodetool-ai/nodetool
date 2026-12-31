@@ -4,19 +4,18 @@
  * animation's easing select now carries.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { ClipShapeStyle, TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineMotionPanel } from "../TimelineClipPanels";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { TimelineMotionPanel } from "../../../../editor_host/timeline/components/Inspector/TimelineClipPanels";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 const renderInspector = () =>
   render(
@@ -25,13 +24,13 @@ const renderInspector = () =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MemoryRouter>
           <TimelineProvider>
             <TimelineMotionPanel />
           </TimelineProvider>
         </MemoryRouter>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

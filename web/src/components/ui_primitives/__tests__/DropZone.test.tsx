@@ -1,14 +1,8 @@
+import { ThemeRoot, DropZone, DropZoneOverlay } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
-import { DropZone, DropZoneOverlay } from "../DropZone";
 
-// Paper.overlay is a nodetool palette extension, absent from the stock theme.
-const theme = createTheme({
-  cssVariables: true,
-  palette: { Paper: { overlay: "rgba(0, 0, 0, 0.2)" } } as never
-});
 const wrap = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={theme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 const fileDrag = (files: File[] = []) => ({
   dataTransfer: {

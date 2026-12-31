@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // The panel reads the script from the server only when its editor tab is
 // closed; every case here seeds the store draft instead.
@@ -18,7 +17,7 @@ const reprojectMock = jest.fn().mockResolvedValue({
   reprojectedShotIds: ["shot-1"],
   driftedShotIds: ["shot-1"]
 });
-jest.mock("../../../hooks/storyboard/useReprojectShots", () => ({
+jest.mock("../../../editor_host/storyboard/useReprojectShots", () => ({
   useReprojectShots: () => ({
     reproject: reprojectMock,
     reprojecting: false,
@@ -26,9 +25,9 @@ jest.mock("../../../hooks/storyboard/useReprojectShots", () => ({
   })
 }));
 
-import ShotScriptPanel from "../ShotScriptPanel";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import ShotScriptPanel from "../../../editor_host/ShotScriptPanel";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 
 const BOARD = "board-1";
 const SCRIPT = "script-1";
@@ -94,9 +93,9 @@ const seedScript = (text: string): void => {
 
 const renderPanel = (target: Shot = shot()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotScriptPanel boardId={BOARD} shot={target} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

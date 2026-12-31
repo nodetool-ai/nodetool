@@ -1,9 +1,15 @@
 import React, { useEffect } from "react";
 import type { Decorator, Preview } from "@storybook/react-vite";
-import { ThemeProvider, useColorScheme } from "@mui/material/styles";
-import InitColorSchemeScript from "@mui/system/InitColorSchemeScript";
-import { CssBaseline, GlobalStyles } from "@mui/material";
-import ThemeNodetool from "../src/components/themes/ThemeNodetool";
+import "../src/styles/bootstrap.css";
+import {
+  DEFAULT_TEXT_SIZE,
+  DEFAULT_THEME_CONTRAST,
+  isTextSize,
+  isThemeContrast,
+  type TextSize,
+  type ThemeContrast
+} from "@nodetool-ai/ui/themes";
+import { ThemeRoot, useColorScheme } from "../src/components/ui_primitives";
 
 /**
  * Keeps the active MUI color scheme in sync with the Storybook `theme` global.
@@ -22,31 +28,58 @@ const ModeSync = ({ mode }: { mode: "light" | "dark" }) => {
  * mid-transition, with the self-hosted fonts only. Enabled by default; toggle
  * off with the `motion` toolbar to preview real animations.
  */
-const freezeMotionStyles = {
-  "*, *::before, *::after": {
-    transitionDuration: "0ms !important",
-    transitionDelay: "0ms !important",
-    animationDuration: "0ms !important",
-    animationDelay: "0ms !important",
-    animationIterationCount: "1 !important",
-    scrollBehavior: "auto !important",
-    caretColor: "transparent !important"
-  }
-} as const;
+const FREEZE_MOTION_CSS = `
+*, *::before, *::after {
+  transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 0ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  caret-color: transparent !important;
+}
+`;
+
+const StorybookThemeDecorator = ({
+  mode,
+  contrast,
+  textSize,
+  freezeMotion,
+  children
+}: {
+  mode: "light" | "dark";
+  contrast: ThemeContrast;
+  textSize: TextSize;
+  freezeMotion: boolean;
+  children: React.ReactNode;
+}) => {
+  return (
+    <ThemeRoot contrast={contrast} textSize={textSize}>
+      {freezeMotion && <style>{FREEZE_MOTION_CSS}</style>}
+      <ModeSync mode={mode} />
+      <div style={{ padding: 16 }}>{children}</div>
+    </ThemeRoot>
+  );
+};
 
 const withTheme: Decorator = (Story, context) => {
-  const mode = (context.globals.theme as "light" | "dark") ?? "dark";
+  const mode = context.globals.theme === "light" ? "light" : "dark";
+  const contrast = isThemeContrast(context.globals.contrast)
+    ? context.globals.contrast
+    : DEFAULT_THEME_CONTRAST;
+  const textSize = isTextSize(context.globals.textSize)
+    ? context.globals.textSize
+    : DEFAULT_TEXT_SIZE;
   const freezeMotion = context.globals.motion !== "on";
   return (
-    <ThemeProvider theme={ThemeNodetool} defaultMode="dark">
-      <InitColorSchemeScript attribute="class" defaultMode="dark" />
-      <CssBaseline />
-      {freezeMotion && <GlobalStyles styles={freezeMotionStyles} />}
-      <ModeSync mode={mode} />
-      <div style={{ padding: 16 }}>
-        <Story />
-      </div>
-    </ThemeProvider>
+    <StorybookThemeDecorator
+      mode={mode}
+      contrast={contrast}
+      textSize={textSize}
+      freezeMotion={freezeMotion}
+    >
+      <Story />
+    </StorybookThemeDecorator>
   );
 };
 
@@ -91,6 +124,34 @@ const preview: Preview = {
         dynamicTitle: true
       }
     },
+    contrast: {
+      description: "Surface contrast level",
+      defaultValue: DEFAULT_THEME_CONTRAST,
+      toolbar: {
+        title: "Contrast",
+        icon: "contrast",
+        items: [
+          { value: "standard", title: "Standard contrast" },
+          { value: "soft", title: "Soft contrast" }
+        ],
+        dynamicTitle: true
+      }
+    },
+    textSize: {
+      description: "App text size scale",
+      defaultValue: DEFAULT_TEXT_SIZE,
+      toolbar: {
+        title: "Text size",
+        icon: "paragraph",
+        items: [
+          { value: "small", title: "Small text" },
+          { value: "default", title: "Default text" },
+          { value: "large", title: "Large text" },
+          { value: "larger", title: "Larger text" }
+        ],
+        dynamicTitle: true
+      }
+    },
     motion: {
       description: "Enable animations/transitions (off = deterministic snapshots)",
       defaultValue: "off",
@@ -107,6 +168,8 @@ const preview: Preview = {
   },
   initialGlobals: {
     theme: "dark",
+    contrast: DEFAULT_THEME_CONTRAST,
+    textSize: DEFAULT_TEXT_SIZE,
     motion: "off"
   }
 };

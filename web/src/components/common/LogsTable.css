@@ -1,0 +1,211 @@
+@layer nt.editors {
+  .nt-web-logs-table-03a603-sx-1 {
+    padding: var(--nt-space-micro);
+  }
+
+  .nt-web-logs-table-03a603-sx-2 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-logs-table-03a603-sx-3 {
+    margin-top: var(--nt-space-xs);
+    padding-top: var(--nt-space-xs);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-logs-table-03a603-sx-4 {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-logs-table-03a603-sx-5 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-logs-table-03a603-sx-6 {
+    min-height: 0;
+  }
+
+  .nt-logs-table-data-pre {
+    margin: 0;
+    font-size: var(--fontSizeSmall);
+    font-family: var(--fontFamily2);
+  }
+
+  .nt-logs-table-header-actions {
+    text-align: right;
+  }
+
+  .nt-logs-table-virtual-list {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-logs-table-03a603-table-styles {
+    height: 100%;
+    width: 100%;
+    position: relative;
+  }
+  .nt-web-logs-table-03a603-table-styles .table {
+    flex: 1;
+    min-height: 0;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-logs-table-03a603-table-styles .header {
+    display: grid;
+    grid-template-columns: 1fr 60px;
+    gap: var(--nt-space-md);
+    align-items: center;
+    height: 32px;
+    background-color: var(--nt-color-bg);
+    border-bottom: 1px solid var(--nt-color-divider);
+    padding: 0 var(--nt-space-lg);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-logs-table-03a603-table-styles .row {
+    display: grid;
+    grid-template-columns: 1fr 60px;
+    gap: var(--nt-space-md);
+    align-items: center;
+    height: 36px;
+    padding: 0 var(--nt-space-lg);
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: transparent;
+    transition: background-color var(--nt-motion-medium) ease;
+    cursor: pointer;
+    border-left: 3px solid transparent;
+  }
+  .nt-web-logs-table-03a603-table-styles .row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-logs-table-03a603-table-styles .row:active {
+    background-color: var(--nt-color-action-selected);
+  }
+  .nt-web-logs-table-03a603-table-styles .row.expanded {
+    align-items: flex-start;
+    padding-top: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+  }
+  .nt-web-logs-table-03a603-table-styles .row .copy-btn {
+    opacity: 0;
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+  .nt-web-logs-table-03a603-table-styles .row:hover .copy-btn, .nt-web-logs-table-03a603-table-styles .row:focus-within .copy-btn {
+    opacity: 1;
+  }
+  .nt-web-logs-table-03a603-table-styles .row-error {
+    border-left-color: var(--nt-color-error);
+    background-color: color-mix(in srgb, var(--nt-color-error) 4%, transparent);
+  }
+  .nt-web-logs-table-03a603-table-styles .row-error:hover {
+    background-color: color-mix(in srgb, var(--nt-color-error) 8%, transparent);
+  }
+  .nt-web-logs-table-03a603-table-styles .row-warning {
+    border-left-color: var(--nt-color-warning);
+    background-color: color-mix(in srgb, var(--nt-color-warning) 4%, transparent);
+  }
+  .nt-web-logs-table-03a603-table-styles .row-warning:hover {
+    background-color: color-mix(in srgb, var(--nt-color-warning) 8%, transparent);
+  }
+  .nt-web-logs-table-03a603-table-styles .row-info {
+    border-left-color: var(--nt-color-info);
+  }
+  .nt-web-logs-table-03a603-table-styles .cell {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+  }
+  .nt-web-logs-table-03a603-table-styles .cell.actions {
+    justify-content: flex-end;
+    white-space: normal;
+    gap: var(--nt-space-xs);
+  }
+  .nt-web-logs-table-03a603-table-styles .content {
+    font-family: var(--nt-font-mono);
+    color: var(--nt-color-text-secondary);
+    cursor: default;
+  }
+  .nt-web-logs-table-03a603-table-styles .execution-context {
+    color: var(--nt-color-text-secondary);
+    margin-right: var(--nt-space-md);
+    white-space: nowrap;
+  }
+  .nt-web-logs-table-03a603-table-styles .context-separator {
+    color: var(--nt-color-text-disabled);
+    margin: 0 var(--nt-space-xs);
+  }
+  .nt-web-logs-table-03a603-table-styles .node-link {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .nt-web-logs-table-03a603-table-styles .content.expanded {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.35;
+  }
+  .nt-web-logs-table-03a603-table-styles .timestamp {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    opacity: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .nt-web-logs-table-03a603-table-styles .empty {
+    height: 100%;
+    color: var(--nt-color-text-disabled);
+    font-size: var(--nt-font-size-body);
+  }
+  .nt-web-logs-table-03a603-table-styles .scroll-to-bottom {
+    position: absolute;
+    bottom: 16px;
+    right: 16px;
+    z-index: var(--nt-z-dropdown);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: var(--nt-shadow-md);
+  }
+  .nt-web-logs-table-03a603-table-styles .scroll-to-bottom:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-logs-table-03a603-table-styles .list-container {
+    flex: 1;
+    min-height: 0;
+  }
+  @media (hover: none) {
+    .nt-web-logs-table-03a603-table-styles .row .copy-btn {
+      opacity: 1;
+    }
+    .nt-web-logs-table-03a603-table-styles .timestamp {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-logs-table-03a603-table-styles .row {
+      transition: none;
+    }
+    .nt-web-logs-table-03a603-table-styles .row .copy-btn {
+      transition: none;
+    }
+  }
+}

@@ -2,16 +2,15 @@
  * Monaco 0.55 focuses a `div.native-edit-context` (EditContext API) rather
  * than a textarea. Keys typed there must not reach the timeline shortcuts.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
@@ -19,11 +18,11 @@ jest.mock("../../../../lib/rest-fetch", () => ({
 
 const setup = () => {
   const result = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   act(() => {
     useTimelineStore.getState().reset();

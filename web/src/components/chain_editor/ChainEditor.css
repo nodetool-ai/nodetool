@@ -1,0 +1,58 @@
+@layer nt.editors {
+  .nt-chain-editor-root {
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-1 {
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-2 {
+    flex: 1;
+  }
+
+  .nt-chain-editor-title-input,
+  .nt-chain-editor-title-input input {
+    font-weight: 600;
+    font-size: var(--nt-font-size-body);
+  }
+
+  .nt-chain-editor-save-btn {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-3 {
+    padding-inline: var(--nt-space-sm);
+    padding-top: var(--nt-space-sm);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-4 {
+    flex: 1;
+    overflow: auto;
+    max-width: 600px;
+    width: 100%;
+    margin-inline: auto;
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+  }
+
+  @media (min-width: 600px) {
+    .nt-web-chain-editor-bcd4eb-sx-4 {
+      padding-inline: var(--nt-space-md);
+    }
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-5 {
+    padding-top: var(--nt-space-xxxl);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-6 {
+    --nt-icon-size: calc(var(--nt-icon-size-sm) * 3);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-7 {
+    height: 120px;
+  }
+}

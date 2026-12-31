@@ -1,0 +1,85 @@
+@layer nt.editors {
+  .nt-web-generation-batch-progress-5d23a8-sx-1 {
+    font-size: inherit;
+    color: var(--nt-color-text-disabled);
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-1[data-status="completed"] {
+    color: var(--nt-color-success);
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-1[data-status="failed"] {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-2 {
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    width: 144px;
+  }
+
+  .nt-generation-batch-thumb {
+    width: 72px;
+    height: 72px;
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-3 {
+    padding-top: var(--nt-space-micro);
+    flex-shrink: 0;
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-4 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-5 {
+    min-width: 0;
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-6 {
+    flex: 1;
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-7 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-8 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-9 {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-10 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-11 {
+    cursor: pointer;
+    border-radius: var(--nt-radius-sm);
+    padding: var(--nt-space-xs);
+    margin-inline: calc(-1 * var(--nt-space-xs));
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-11:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-11:focus-visible {
+    outline: 2px solid;
+    outline-color: var(--nt-color-primary);
+  }
+
+  .nt-web-generation-batch-progress-5d23a8-sx-12 {
+    font-size: inherit;
+    color: var(--nt-color-text-disabled);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-12[data-open="true"] {
+    transform: rotate(180deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-generation-batch-progress-5d23a8-sx-12 {
+      transition: none;
+    }
+  }
+}

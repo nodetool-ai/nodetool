@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-subgraph-tab-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-subgraph-tab-canvas-host {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-subgraph-tab-nested-overlay {
+    position: absolute;
+    inset: 0;
+  }
+}

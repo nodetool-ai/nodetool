@@ -1,0 +1,137 @@
+@layer nt.editors {
+  @keyframes nt-web-editable-title-4d9236-kf-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .nt-web-editable-title-4d9236-styles {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 8px;
+    width: fit-content;
+    min-width: 120px;
+    max-width: calc(100% - 16px);
+    border-radius: var(--nt-radius-lg);
+    background: var(--nt-color-bg);
+    display: inline-flex;
+    align-items: center;
+    padding: var(--nt-space-sm) var(--nt-space-lg);
+    gap: 0;
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--nt-color-bg) 20%, transparent);
+    z-index: var(--nt-z-dropdown);
+    animation: nt-web-editable-title-4d9236-kf-fade-in var(--nt-motion-normal) ease;
+    transition: border-color var(--nt-motion-normal) ease;
+    cursor: text;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-editable-title-4d9236-styles {
+      animation: none;
+    }
+  }
+  .nt-web-editable-title-4d9236-styles:hover {
+    border-color: var(--nt-color-scroll-hover);
+  }
+  .nt-web-editable-title-4d9236-styles::before {
+    content: "";
+    position: absolute;
+    top: -4px;
+    left: 16px;
+    width: 8px;
+    height: 8px;
+    background: var(--nt-color-bg);
+    border-top: 1px solid var(--nt-color-divider);
+    border-left: 1px solid var(--nt-color-divider);
+    transform: rotate(45deg);
+  }
+  .nt-web-editable-title-4d9236-styles textarea {
+    flex: 1;
+    min-width: 160px;
+    min-height: 1.4em;
+    border: none;
+    outline: none;
+    overflow: hidden;
+    resize: none;
+    font-size: var(--nt-font-size-label);
+    line-height: 1.5;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    color: var(--nt-color-text);
+    background-color: transparent;
+    font-family: inherit;
+    padding: 0;
+  }
+  .nt-web-editable-title-4d9236-styles textarea::placeholder {
+    color: var(--nt-color-text-disabled);
+    font-style: italic;
+  }
+  .nt-web-editable-title-4d9236-styles .title {
+    pointer-events: none;
+    min-width: 0;
+    flex: 1;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-label);
+    line-height: 1.5;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    word-break: break-word;
+    white-space: pre-wrap;
+  }
+  .nt-web-editable-title-4d9236-styles .note-emoji {
+    filter: grayscale(1) brightness(0.6);
+  }
+  .nt-web-editable-title-4d9236-styles .step-badge {
+    margin-right: var(--nt-space-sm);
+    background-color: var(--nt-color-surface-overlay);
+    color: var(--nt-color-text);
+  }
+  .nt-web-editable-title-4d9236-styles .remove-title {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 18px;
+    min-width: 18px;
+    height: 18px;
+    margin-left: var(--nt-space-md);
+    color: var(--nt-color-text-disabled);
+    background-color: transparent;
+    border: none;
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+    padding: 0;
+    opacity: 0;
+    transition: opacity var(--nt-motion-medium) ease, background-color var(--nt-motion-medium) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-editable-title-4d9236-styles .remove-title {
+      transition: none;
+    }
+  }
+  .nt-web-editable-title-4d9236-styles .remove-title .icon {
+    font-size: var(--nt-font-size-label);
+    --nt-icon-size: var(--nt-font-size-label);
+  }
+  .nt-web-editable-title-4d9236-styles .remove-title:hover {
+    color: var(--nt-color-error);
+    background-color: color-mix(in srgb, var(--nt-color-error) 10%, transparent);
+  }
+  .nt-web-editable-title-4d9236-styles:hover .remove-title {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .nt-web-editable-title-4d9236-styles .remove-title {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-editable-title-4d9236-styles {
+      transition: none;
+    }
+  }
+}

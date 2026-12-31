@@ -1,0 +1,46 @@
+@layer nt.editors {
+  .nt-hue-slider {
+    position: relative;
+    border-radius: var(--nt-radius-xl);
+    cursor: pointer;
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-hue-slider--horizontal {
+    width: 100%;
+    height: 24px;
+  }
+
+  .nt-hue-slider--vertical {
+    width: 24px;
+    height: 100%;
+  }
+
+  .nt-hue-slider .hue-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .nt-hue-slider .hue-cursor {
+    position: absolute;
+    border-radius: var(--nt-radius-sm);
+    border: 2px solid var(--nt-color-primary-contrast);
+    box-shadow: 0 0 0 1px var(--nt-color-scrim-soft), var(--nt-shadow-sm);
+    pointer-events: none;
+    box-sizing: border-box;
+  }
+
+  .nt-hue-slider--horizontal .hue-cursor {
+    width: 8px;
+    height: 100%;
+    transform: translateX(-50%);
+  }
+
+  .nt-hue-slider--vertical .hue-cursor {
+    width: 100%;
+    height: 8px;
+    transform: translateY(-50%);
+  }
+}

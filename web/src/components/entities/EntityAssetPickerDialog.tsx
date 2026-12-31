@@ -14,11 +14,9 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { isSystemEntityMetadata } from "@nodetool-ai/protocol";
 import {
   AutoGrid,
-  BORDER_RADIUS,
   Caption,
   CloseButton,
   Dialog,
@@ -40,6 +38,7 @@ import {
   useProjectAssetPick,
   type AssetPickSource
 } from "../../hooks/assets/useProjectAssetPick";
+import "./EntityAssetPickerDialog.css";
 
 interface EntityAssetPickerDialogProps {
   readonly open: boolean;
@@ -95,7 +94,6 @@ const EntityAssetPickerDialogInternal: React.FC<
   emptyDescription
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const pick = useProjectAssetPick(projectId);
   const [source, setSource] = useState<AssetPickSource>("project");
   const [copying, setCopying] = useState(false);
@@ -358,13 +356,13 @@ const EntityAssetPickerDialogInternal: React.FC<
         </ErrorBanner>
       )}
       {copying || uploading ? (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.lg }}>
+        <FlexRow align="center" justify="center" padding={SPACING.lg}>
           <LoadingSpinner
             text={uploading ? t("screens4_22.entities.uploading") : t("assetPicker.copying")}
           />
         </FlexRow>
       ) : isLoading ? (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.lg }}>
+        <FlexRow align="center" justify="center" padding={SPACING.lg}>
           <LoadingSpinner text={t("screens4_22.entities.loadingImages")} />
         </FlexRow>
       ) : !assets || assets.length === 0 ? (
@@ -380,8 +378,8 @@ const EntityAssetPickerDialogInternal: React.FC<
           size="small"
         />
       ) : (
-        <ScrollArea maxHeight="60vh" sx={{ width: "100%" }}>
-          <AutoGrid minItemWidth={180} gap={SPACING.md} sx={{ width: "100%" }}>
+        <ScrollArea maxHeight="60vh" className="nt-web-entity-asset-picker-dialog-958b3a-sx-1">
+          <AutoGrid minItemWidth={180} gap={SPACING.md} className="nt-web-entity-asset-picker-dialog-958b3a-sx-1">
             {assets.map((asset) => (
               <button
                 key={asset.id}
@@ -390,14 +388,7 @@ const EntityAssetPickerDialogInternal: React.FC<
                   name: asset.name
                 })}
                 onClick={() => void handlePick(asset.id)}
-                style={{
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  borderRadius: BORDER_RADIUS.sm,
-                  padding: 0,
-                  background: "transparent",
-                  cursor: "pointer",
-                  overflow: "hidden"
-                }}
+                className="nt-entity-asset-picker-item"
               >
                 <div style={{ width: "100%", aspectRatio: "1 / 1" }}>
                   <ImageRefPreview
@@ -408,13 +399,7 @@ const EntityAssetPickerDialogInternal: React.FC<
                   />
                 </div>
                 <Caption
-                  sx={{
-                    display: "block",
-                    p: SPACING.micro,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap"
-                  }}
+                  className="nt-web-entity-asset-picker-dialog-958b3a-sx-2"
                 >
                   {asset.name}
                 </Caption>
@@ -422,7 +407,7 @@ const EntityAssetPickerDialogInternal: React.FC<
             ))}
           </AutoGrid>
           {explicitIds === null && browseQuery.hasNextPage && (
-            <FlexRow justify="center" sx={{ pt: SPACING.md }}>
+            <FlexRow justify="center" className="nt-web-entity-asset-picker-dialog-958b3a-sx-3">
               <EditorButton
                 variant="outlined"
                 onClick={() => void browseQuery.fetchNextPage()}

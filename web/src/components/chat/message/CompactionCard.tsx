@@ -1,21 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useMemo } from "react";
+import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import UnfoldLessRoundedIcon from "@mui/icons-material/UnfoldLessRounded";
-import {
-  Caption,
-  Card,
-  CollapsibleSection,
-  FlexRow,
-  SPACING,
-  Text,
-  getSpacingPx
-} from "../../ui_primitives";
+import { UnfoldLessRoundedIcon } from "@nodetool-ai/ui/icons";
+import { Caption, Card, CollapsibleSection, FlexRow, SPACING, Text } from "../../ui_primitives";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
 import type { Message, MessageContent } from "../../../stores/ApiTypes";
+import "./CompactionCard.css";
 
 /**
  * `execution_event_type` of a compaction record — the persisted summary that
@@ -65,22 +54,6 @@ export const compactionSummary = (content: Message["content"]): string => {
     : text;
 };
 
-const styles = (theme: Theme) =>
-  css({
-    ".compaction-title": {
-      color: theme.vars.palette.text.secondary
-    },
-    ".compaction-icon": {
-      fontSize: "1.1em",
-      color: theme.vars.palette.text.secondary
-    },
-    ".compaction-summary": {
-      whiteSpace: "pre-wrap",
-      color: theme.vars.palette.text.secondary,
-      paddingBottom: getSpacingPx(SPACING.xs)
-    }
-  });
-
 export interface CompactionCardProps {
   /** The compaction record's content: `"[Conversation so far]\n<summary>"`. */
   content: Message["content"];
@@ -97,16 +70,14 @@ export interface CompactionCardProps {
  */
 const CompactionCard: React.FC<CompactionCardProps> = ({ content }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const summary = compactionSummary(content);
 
   return (
     <Card
       variant="inline"
-      css={cssStyles}
-      className="compaction-card"
-      sx={{ padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}` }}
+     
+      className="compaction-card nt-web-compaction-card-dcef6f-sx-1 nt-web-compaction-card-dcef6f-styles"
+     
     >
       <CollapsibleSection
         compact

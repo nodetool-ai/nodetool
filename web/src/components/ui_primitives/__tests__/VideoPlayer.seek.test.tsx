@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { VideoPlayer } from "../VideoPlayer";
 
 const renderPlayer = (seekToSeconds?: number) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoPlayer seekToSeconds={seekToSeconds} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("VideoPlayer seekToSeconds", () => {
@@ -16,9 +15,9 @@ describe("VideoPlayer seekToSeconds", () => {
     const video = container.querySelector("video") as HTMLVideoElement;
     expect(video.currentTime).toBe(4.5);
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoPlayer seekToSeconds={9} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(video.currentTime).toBe(9);
   });

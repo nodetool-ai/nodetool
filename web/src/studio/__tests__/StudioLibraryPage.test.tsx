@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../__mocks__/themeMock";
 
 const navigate = jest.fn();
 const assetsListQuery = jest.fn();
@@ -77,9 +76,9 @@ const renderLibrary = () => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StudioLibraryPage />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };

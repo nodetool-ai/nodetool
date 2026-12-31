@@ -23,6 +23,7 @@ import {
 import type { NodeStore } from "../../stores/NodeStore";
 import type { NodeData } from "../../stores/NodeData";
 import { useComfyCatalogForCanvas } from "../../serverState/useComfyNodeMetadata";
+import "./SubgraphTabContent.css";
 
 /** How long the inner graph must be still before it is written back. */
 const WRITE_BACK_DEBOUNCE_MS = 300;
@@ -202,20 +203,13 @@ const SubgraphTabContent = ({ tab, active }: SubgraphTabContentProps) => {
                   onTabsClosed={dropClosedTabs}
                 />
               )}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  width: "100%",
-                  height: "100%"
-                }}
-              >
+              <div className="nt-subgraph-tab-root">
                 <SubgraphTabStrip
                   hostId={tab.key}
                   hostActiveKey={tab.key}
                   hostLabel={tab.label}
                 />
-                <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+                <div className="nt-subgraph-tab-canvas-host">
                   <div
                     data-testid="subgraph-tab-content"
                     style={{
@@ -227,7 +221,7 @@ const SubgraphTabContent = ({ tab, active }: SubgraphTabContentProps) => {
                     <NodeEditor workflowId={tab.key} active={active} />
                   </div>
                   {nested && (
-                    <div style={{ position: "absolute", inset: 0 }}>
+                    <div className="nt-subgraph-tab-nested-overlay">
                       <SubgraphTabContent
                         key={nested.key}
                         tab={nested}

@@ -1,19 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import React, { useEffect, useState, useRef, createRef, memo, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useRef, memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { AlertColor } from "@mui/material";
-import { useTheme, type Theme } from "@mui/material/styles";
 import {
   AlertBanner,
   CloseButton,
   CopyButton,
   EditorButton,
   FlexRow,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
-import { TransitionGroup, CSSTransition } from "react-transition-group";
 
 import {
   useNotificationStore,
@@ -22,17 +16,13 @@ import {
 } from "../../stores/NotificationStore";
 import { useRightPanelStore } from "../../stores/RightPanelStore";
 import { NOTIFICATION_TIMEOUT_DEFAULT } from "../../config/constants";
+import "./Alert.css";
 
 const TRANSITION_DURATION = 300;
-const ENTER_OFFSET_Y = 12;
+type AlertSeverity = "error" | "warning" | "info" | "success";
 
-const easing = {
-  entering: "cubic-bezier(0, 0, 0.2, 1)",
-  exiting: "cubic-bezier(0.4, 0, 1, 1)"
-};
-const MAX_WIDTH = "440px";
-const mapTypeToSeverity = (type: Notification["type"]): AlertColor => {
-  const typeMap: Record<string, AlertColor> = {
+const mapTypeToSeverity = (type: Notification["type"]): AlertSeverity => {
+  const typeMap: Record<string, AlertSeverity> = {
     error: "error",
     warning: "warning",
     info: "info",
@@ -51,115 +41,24 @@ const mapTypeToSeverity = (type: Notification["type"]): AlertColor => {
  * inspector when it is open. A bottom placement covered the run button and a
  * top-right one over the inspector covered its Model field (UX study 4, D5).
  */
-export const styles = (theme: Theme, inspectorWidth = 0) =>
-  css({
-    position: "fixed",
-    top: "68px",
-    right:
-      inspectorWidth > 0
-        ? `calc(${inspectorWidth}px + ${getSpacingPx(SPACING.lg)})`
-        : "calc(2em + 24px)",
-    margin: 0,
-    padding: 0,
-    zIndex: "var(--zIndex-popover)",
-    display: "flex",
-    flexDirection: "column",
-    gap: getSpacingPx(SPACING.micro),
-    alignItems: "flex-end",
-    ".MuiAlert-root": {
-      minHeight: "unset",
-      paddingTop: getSpacingPx(SPACING.sm),
-      paddingBottom: getSpacingPx(SPACING.sm),
-      paddingLeft: getSpacingPx(SPACING.lg),
-      paddingRight: getSpacingPx(SPACING.md),
-      alignItems: "flex-start",
-      "& .MuiAlert-icon": {
-        marginRight: getSpacingPx(SPACING.md),
-        paddingTop: getSpacingPx(SPACING.micro),
-        opacity: 0.92,
-        "& svg": {
-          fontSize: "var(--fontSizeBig)"
-        }
-      },
-      "& .MuiAlert-action": {
-        paddingTop: 0,
-        marginRight: `-${getSpacingPx(SPACING.xs)}`,
-        alignItems: "flex-start",
-        "& .MuiIconButton-root": {
-          padding: getSpacingPx(SPACING.xs)
-        }
-      }
-    },
-    ".MuiAlert-message": {
-      flex: 1,
-      minWidth: 0,
-      padding: `${getSpacingPx(SPACING.xs)} 0 ${getSpacingPx(SPACING.micro)} 0`,
-      lineHeight: 1.35,
-      fontSize: "var(--fontSizeSmall)",
-      overflowX: "hidden",
-      overflowY: "auto",
-      maxHeight: "240px",
-      wordWrap: "break-word",
-      overflowWrap: "break-word",
-      whiteSpace: "pre-wrap"
-    },
-    ".MuiIconButton-root svg": {
-      color: "var(--palette-grey-100)"
-    },
-    ".copy-button": {
-      opacity: 0.8
-    },
-    li: {
-      listStyleType: "none",
-      maxWidth: MAX_WIDTH,
-      "&.alert-enter": {
-        opacity: 0,
-        transform: `translateY(${ENTER_OFFSET_Y}px)`
-      },
-      "&.alert-enter-active": {
-        opacity: 1,
-        transform: "translateY(0)",
-        transition: `opacity ${TRANSITION_DURATION}ms ${easing.entering}, transform ${TRANSITION_DURATION}ms ${easing.entering}`
-      },
-      "&.alert-exit": {
-        opacity: 1,
-        transform: "translateY(0)"
-      },
-      "&.alert-exit-active": {
-        opacity: 0,
-        transform: `translateY(${ENTER_OFFSET_Y}px)`,
-        transition: `opacity ${TRANSITION_DURATION}ms ${easing.exiting}, transform ${TRANSITION_DURATION}ms ${easing.exiting}`
-      }
-    },
-    // Phones: span the viewport between equal gutters instead of hugging
-    // the text at a fixed offset from the right edge.
-    [theme.breakpoints.down("sm")]: {
-      top: "56px",
-      bottom: "auto",
-      left: getSpacingPx(SPACING.md),
-      right: getSpacingPx(SPACING.md),
-      alignItems: "stretch",
-      li: {
-        maxWidth: "none"
-      }
-    }
-  });
+export const getAlertListStyle = (
+  inspectorWidth = 0
+): React.CSSProperties =>
+  inspectorWidth > 0
+    ? ({
+        "--nt-alert-right": `calc(${inspectorWidth}px + var(--nt-space-lg))`
+      } as React.CSSProperties)
+    : {};
 
 
 interface NotificationItemProps {
   notification: Notification;
-  nodeRef: React.RefObject<HTMLLIElement | null>;
   onClose: (id: string) => void;
-  in?: boolean;
-  onExited?: () => void;
 }
 
 const NotificationItem = memo(function NotificationItem({
   notification,
-  nodeRef,
-  onClose,
-  in: inProp,
-  onExited
+  onClose
 }: NotificationItemProps) {
   const { t } = useTranslation();
   const handleClose = useCallback(() => {
@@ -172,47 +71,38 @@ const NotificationItem = memo(function NotificationItem({
   }, [notification.action, notification.id, onClose]);
 
   return (
-    <CSSTransition
-      key={notification.id}
-      in={inProp}
-      nodeRef={nodeRef}
-      timeout={300}
-      classNames="alert"
-      onExited={onExited}
-    >
-      <li ref={nodeRef}>
-        <AlertBanner
-          severity={mapTypeToSeverity(notification.type)}
-          action={
-            // At most one control besides dismiss: the notification's own
-            // action, or copy when it has none.
-            <FlexRow align="center" gap={SPACING.micro}>
-              {notification.action ? (
-                <EditorButton
-                  color="inherit"
-                  size="small"
-                  onClick={handleActionClick}
-                >
-                  {notification.action.label}
-                </EditorButton>
-              ) : (
-                (notification.dismissable ||
-                  notification.type === "error") && (
-                  <CopyButton
-                    value={notification.content}
-                    className="copy-button"
-                    tooltip={t("i18n-next104-node.alert.copyMessage")}
-                  />
-                )
-              )}
-              <CloseButton onClick={handleClose} />
-            </FlexRow>
-          }
-        >
-          {notification.content}
-        </AlertBanner>
-      </li>
-    </CSSTransition>
+    <li>
+      <AlertBanner
+        severity={mapTypeToSeverity(notification.type)}
+        action={
+          // At most one control besides dismiss: the notification's own
+          // action, or copy when it has none.
+          <FlexRow align="center" gap={SPACING.micro}>
+            {notification.action ? (
+              <EditorButton
+                color="inherit"
+                size="small"
+                onClick={handleActionClick}
+              >
+                {notification.action.label}
+              </EditorButton>
+            ) : (
+              (notification.dismissable ||
+                notification.type === "error") && (
+                <CopyButton
+                  value={notification.content}
+                  className="copy-button"
+                  tooltip={t("i18n-next104-node.alert.copyMessage")}
+                />
+              )
+            )}
+            <CloseButton onClick={handleClose} />
+          </FlexRow>
+        }
+      >
+        {notification.content}
+      </AlertBanner>
+    </li>
   );
 });
 
@@ -234,7 +124,6 @@ const Alert: React.FC<AlertProps> = memo(({ inspectorShown = false }) => {
     Notification[]
   >([]);
 
-  const nodeRefs = useRef<Record<string, React.RefObject<HTMLLIElement>>>({});
   const [_show, setShow] = useState<Record<string, boolean>>({});
   // Store timeout IDs in a ref so they persist across effect re-runs
   const timeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>[]>>(new Map());
@@ -354,33 +243,24 @@ const Alert: React.FC<AlertProps> = memo(({ inspectorShown = false }) => {
     }, TRANSITION_DURATION);
   }, [removeNotification]);
 
-  const theme = useTheme();
   const inspectorWidth = useRightPanelStore((state) =>
     inspectorShown && state.panel.isVisible ? state.panel.panelSize : 0
   );
-  const listStyles = useMemo(
-    () => styles(theme, inspectorWidth),
-    [theme, inspectorWidth]
+  const listStyle = useMemo(
+    () => getAlertListStyle(inspectorWidth),
+    [inspectorWidth]
   );
 
   return (
-    <TransitionGroup component="ul" css={listStyles} className="alert-list">
-      {visibleNotifications.map((notification: Notification) => {
-        if (!nodeRefs.current[notification.id]) {
-          nodeRefs.current[notification.id] = createRef<HTMLLIElement>() as React.RefObject<HTMLLIElement>;
-        }
-        const nodeRef = nodeRefs.current[notification.id];
-
-        return (
-          <NotificationItem
-            key={notification.id}
-            notification={notification}
-            nodeRef={nodeRef}
-            onClose={handleClose}
-          />
-        );
-      })}
-    </TransitionGroup>
+    <ul style={listStyle} className="alert-list">
+      {visibleNotifications.map((notification: Notification) => (
+        <NotificationItem
+          key={notification.id}
+          notification={notification}
+          onClose={handleClose}
+        />
+      ))}
+    </ul>
   );
 });
 

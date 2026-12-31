@@ -1,8 +1,8 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
 import isEqual from "../utils/isEqual";
-import { Tooltip, BORDER_RADIUS } from "../components/ui_primitives";
+import { Tooltip } from "../components/ui_primitives";
 import { datatypeByName, normalizeTypeName } from "./data_types";
+import "./IconForType.css";
 
 import any from "../icons/data_types/nodetool/any.svg?react";
 import notype from "../icons/data_types/nodetool/notype.svg?react";
@@ -127,28 +127,6 @@ const ICON_SIZE_MAP = {
   large: 40
 } satisfies Record<IconSizeOption, number>;
 
-// Theme-independent, so it lives at module scope: one instance renders per node
-// handle on the canvas, and a fresh object per render missed emotion's cache.
-const iconStyles = {
-  "&": {
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center"
-  },
-  ".icon-bg": {
-    width: "100%",
-    height: "100%",
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: BORDER_RADIUS.sm
-  },
-  "& svg": {
-    width: "100%",
-    height: "100%"
-  }
-};
-
 /** SVG React icon key — supports tjs.* → tjs.cached. */
 function svgIconComponentKey(normalizedBaseName: string): string {
   if (iconMap[normalizedBaseName]) {
@@ -194,13 +172,12 @@ export const IconForType = memo(function IconForType({
   if (!showTooltip) {
     return (
       <div
-        css={iconStyles}
         style={{
           width: resolvedSize,
           height: resolvedSize,
           ...containerStyle
         }}
-        className="icon-container"
+        className="nt-icon-for-type icon-container"
       >
         {iconInner}
       </div>
@@ -209,13 +186,12 @@ export const IconForType = memo(function IconForType({
 
   return (
     <div
-      css={iconStyles}
       style={{
         width: resolvedSize,
         height: resolvedSize,
         ...containerStyle
       }}
-      className="icon-container"
+      className="nt-icon-for-type icon-container"
     >
       <Tooltip
         title={
@@ -223,7 +199,7 @@ export const IconForType = memo(function IconForType({
             style={{
               textAlign: "left",
               backgroundColor: "transparent",
-              color: "var(--palette-action-active)",
+              color: "var(--nt-color-action-active)",
               display: "block",
               fontSize: "var(--fontSizeNormal)",
               fontFamily: "var(--fontFamily1)"

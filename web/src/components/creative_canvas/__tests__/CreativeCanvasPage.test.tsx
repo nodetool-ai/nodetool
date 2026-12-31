@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { StoreApi } from "zustand";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { CanvasDocumentHost } from "../CreativeCanvasPage";
 import {
   emptyDocument,
@@ -25,12 +24,6 @@ import { tabId } from "../../../stores/WorkspaceTabsStore";
 import { asMock } from "../../../test-utils/doubles";
 
 let capturedStore: StoreApi<CreativeCanvasState> | null = null;
-
-jest.mock("@xyflow/react", () => ({
-  ReactFlowProvider: ({ children }: { children?: React.ReactNode }) => (
-    <>{children}</>
-  )
-}));
 
 jest.mock("../CreativeCanvas", () => ({
   CreativeCanvas: () => {
@@ -66,9 +59,9 @@ const hex = (ch: string): string => ch.repeat(32);
 
 const renderHost = (canvasId = hex("a")) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CanvasDocumentHost canvasId={canvasId} projectId="proj-1" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("CanvasDocumentHost persistence (F1 & F2)", () => {
@@ -297,13 +290,13 @@ describe("CanvasDocumentHost persistence (F1 & F2)", () => {
     );
 
     const { unmount } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CanvasDocumentHost
           canvasId={canvasId}
           projectId="proj-1"
           onTitleChange={onTitleChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await waitFor(() => {

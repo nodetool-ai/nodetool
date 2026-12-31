@@ -1,9 +1,4 @@
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
-import ViewQuiltOutlinedIcon from "@mui/icons-material/ViewQuiltOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import TuneIcon from "@mui/icons-material/Tune";
+import { AutoAwesomeIcon, AccountTreeOutlinedIcon, DashboardCustomizeOutlinedIcon, ViewQuiltOutlinedIcon, EditOutlinedIcon, TuneIcon } from "@nodetool-ai/ui/icons";
 import type { TFunction } from "i18next";
 
 import type { DockPanelRegistration } from "../../dock/panelRegistry";

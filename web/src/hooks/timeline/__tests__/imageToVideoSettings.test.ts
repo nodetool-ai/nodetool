@@ -6,7 +6,7 @@ import {
   nearestResolution,
   placeImageToVideoClip,
   snapImageToVideoDuration
-} from "../imageToVideoSettings";
+} from "../../../editor_host/timeline/hooks/imageToVideoSettings";
 
 describe("imageToVideoRequestSeconds", () => {
   it("rounds up so the video covers the clip", () => {

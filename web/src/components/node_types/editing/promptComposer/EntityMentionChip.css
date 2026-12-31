@@ -1,0 +1,71 @@
+@layer nt.editors {
+  .nt-web-entity-mention-chip-54467d-chip-styles {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    vertical-align: baseline;
+    margin: 0 var(--nt-space-micro);
+    padding: 0 var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-secondary);
+    color: var(--nt-color-primary-contrast);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.6;
+    max-width: 240px;
+    white-space: nowrap;
+    user-select: none;
+  }
+  .nt-web-entity-mention-chip-54467d-chip-styles .chip-icon {
+    font-size: 1em;
+    flex: 0 0 auto;
+  }
+  .nt-web-entity-mention-chip-54467d-chip-styles .chip-thumb {
+    flex: 0 0 auto;
+    display: block;
+    height: 1.5em;
+    width: 1.5em;
+    object-fit: cover;
+    border-radius: var(--nt-radius-circle);
+  }
+  .nt-web-entity-mention-chip-54467d-chip-styles .chip-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-web-entity-mention-chip-54467d-preview-card-styles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs);
+    background: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-md);
+    max-width: 280px;
+  }
+  .nt-web-entity-mention-chip-54467d-preview-card-styles img {
+    display: block;
+    max-width: 260px;
+    max-height: 200px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: var(--nt-radius-sm);
+    background: var(--nt-color-bg);
+  }
+  .nt-web-entity-mention-chip-54467d-preview-card-styles .preview-name {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: 600;
+    color: var(--nt-color-text);
+  }
+  .nt-web-entity-mention-chip-54467d-preview-card-styles .preview-descriptor {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    white-space: normal;
+  }
+}

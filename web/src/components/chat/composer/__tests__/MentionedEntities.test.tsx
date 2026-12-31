@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import { MentionedEntities } from "../MentionedEntities";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { stub } from "../../../../test-utils/doubles";
 
 const ENTITIES = stub<Entity[]>([
@@ -33,9 +32,9 @@ jest.mock("../../../../serverState/useEntities", () => ({
 
 const renderRow = (value: string, setValue = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MentionedEntities value={value} setValue={setValue} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return setValue;
 };

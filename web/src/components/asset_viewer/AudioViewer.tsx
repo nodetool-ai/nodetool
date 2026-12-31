@@ -2,7 +2,8 @@ import React, { MouseEventHandler, memo } from "react";
 
 import { Asset } from "../../stores/ApiTypes";
 import AudioPlayer from "../audio/AudioPlayer";
-import { BORDER_RADIUS, FlexColumn, SPACING } from "../ui_primitives";
+import { FlexColumn, SPACING } from "../ui_primitives";
+import "./AudioViewer.css";
 
 interface AudioViewerProps {
   asset?: Asset;
@@ -24,25 +25,17 @@ const AudioViewer: React.FC<AudioViewerProps> = memo(function AudioViewer({
 }) {
   return (
     <FlexColumn
-      className="audio-viewer"
+      className="audio-viewer nt-web-audio-viewer-f3ac26-sx-1"
       align="center"
       justify="center"
       fullWidth
       fullHeight
       onContextMenu={handleRightClick}
-      sx={{ p: SPACING.xl, overflow: "auto" }}
+     
     >
       <FlexColumn
         gap={SPACING.lg}
-        sx={{
-          width: "100%",
-          maxWidth: 960,
-          p: SPACING.xl,
-          bgcolor: "background.paper",
-          border: 1,
-          borderColor: "divider",
-          borderRadius: BORDER_RADIUS.lg
-        }}
+        className="nt-web-audio-viewer-f3ac26-sx-2"
       >
         <AudioPlayer
           alwaysShowControls={true}

@@ -1,16 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import React, { useState, useEffect, useCallback, useMemo, memo, useRef } from "react";
+import React, { useState, useEffect, useCallback, memo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useCombo } from "../../stores/KeyPressedStore";
 import PropertyLabel from "../node/PropertyLabel";
-import { useTheme } from "@mui/material/styles";
 import RangeIndicator from "./RangeIndicator";
 import EditableInput from "./EditableInput";
 import { useDragHandling } from "../../hooks/useNumberInput";
 import DisplayValue from "./DisplayValue";
 import SpeedDisplay from "./SpeedDisplay";
-import { numberInputStyles } from "./numberInputStyles";
 import { formatFloat } from "./NumberInput.utils";
+import "./NumberInput.css";
 
 // Drag-tuning constants
 export const DRAG_THRESHOLD = 10; // px before drag counts (to prevent accidental dragging when clicking to set value)
@@ -74,7 +72,6 @@ export interface NumberInputState {
 
 const NumberInput: React.FC<InputProps> = (props) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const hasBounds =
     props.min != null && props.max != null;
   const sliderVisible = (props.showSlider ?? hasBounds) && hasBounds;
@@ -355,12 +352,9 @@ const NumberInput: React.FC<InputProps> = (props) => {
     };
   }, [state.isDragging, handleMouseMove, handleMouseUp]);
 
-  const styles = useMemo(() => numberInputStyles(theme), [theme]);
-
   return (
     <div
       ref={containerRef}
-      css={styles}
       className={`number-input ${props.inputType} ${
         inputIsFocused ? "focused" : ""
       } ${props.changed ? "changed" : ""}`}

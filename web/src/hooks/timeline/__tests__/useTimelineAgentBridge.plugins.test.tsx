@@ -1,56 +1,65 @@
 /**
  * @jest-environment jsdom
  */
+import React from "react";
 import { renderHook } from "@testing-library/react";
 import { DEFAULT_TEMPO, makeTrack } from "@nodetool-ai/timeline";
+import { createTimelineInstance, TimelineProvider } from "@nodetool-ai/timeline-editor/instance";
 import { runFrontendTool as runTool } from "../../../test-utils/frontendToolState";
 import "../../../lib/tools/builtin/timeline";
 import {
   createTimelineStore,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   createTimelineUIStore,
   type TimelineUIStoreApi
-} from "../../../stores/timeline/TimelineUIStore";
+} from "../../../editor_host/timeline/TimelineUIStore";
 import {
   createTimelinePlaybackStore,
   type TimelinePlaybackStoreApi
-} from "../../../stores/timeline/TimelinePlaybackStore";
-import { useTimelineAgentBridge } from "../useTimelineAgentBridge";
-import type { VstBridge } from "../../../components/timeline/daw/devices/vstBridge";
+} from "../../../editor_host/timeline/TimelinePlaybackStore";
+import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
+import type { VstBridge } from "../../../editor_host/timeline/components/daw/devices/vstBridge";
 
 let mockDoc: TimelineStoreApi;
 let mockUi: TimelineUIStoreApi;
 let mockPlayback: TimelinePlaybackStoreApi;
 
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineStore"),
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineStore"),
   useTimelineStoreApi: () => mockDoc
 }));
-jest.mock("../../../stores/timeline/TimelineUIStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineUIStore"),
+jest.mock("../../../editor_host/timeline/TimelineUIStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineUIStore"),
   useTimelineUIStoreApi: () => mockUi
 }));
-jest.mock("../../../stores/timeline/TimelinePlaybackStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelinePlaybackStore"),
+jest.mock("../../../editor_host/timeline/TimelinePlaybackStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelinePlaybackStore"),
   useTimelinePlaybackStoreApi: () => mockPlayback
 }));
-jest.mock("../useTimelineDirectGenJob", () => ({
-  ...jest.requireActual("../useTimelineDirectGenJob"),
+jest.mock("../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/useTimelineDirectGenJob"),
   useTimelineDirectGenJob: () => ({
     start: jest.fn(),
     startEdit: jest.fn()
   })
 }));
-jest.mock("../useModel3DBake", () => ({
-  ...jest.requireActual("../useModel3DBake"),
+jest.mock("../../../editor_host/timeline/hooks/useModel3DBake", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/hooks/useModel3DBake"),
   useModel3DBake: () => ({ bakeClip: jest.fn() })
 }));
 
 const SEQ_ID = "seq-vst-bridge";
 describe("useTimelineAgentBridge VST/AU plugin tools", () => {
-  const originalApi = window.api;
+  let vst: VstBridge;
+
+  function renderBridge() {
+    const instance = createTimelineInstance({ vst });
+    return renderHook(() => useTimelineAgentBridge(SEQ_ID), {
+      wrapper: ({ children }) => <TimelineProvider instance={instance}>{children}</TimelineProvider>
+    });
+  }
 
   beforeEach(() => {
     mockDoc = createTimelineStore();
@@ -67,7 +76,7 @@ describe("useTimelineAgentBridge VST/AU plugin tools", () => {
     mockUi = createTimelineUIStore();
     mockPlayback = createTimelinePlaybackStore();
 
-    const vstMock: VstBridge = {
+    vst = {
       status: jest.fn(async () => ({ available: true, path: "/bin/NodeToolVstHost" })),
       scan: jest.fn(async () => [
         {
@@ -131,18 +140,14 @@ describe("useTimelineAgentBridge VST/AU plugin tools", () => {
       }))
     };
 
-    window.api = { ...(originalApi ?? {}), vst: vstMock } as Window["api"];
   });
 
-  afterEach(() => {
-    window.api = originalApi;
-  });
-
-  it("exposes all 6 plugin tools through FrontendToolRegistry and persists plugin state in TimelineStore", async () => {
-    const { unmount } = renderHook(() => useTimelineAgentBridge(SEQ_ID));
+  it("routes all 6 plugin tools through the injected bridge and persists plugin state in TimelineStore", async () => {
+    const { unmount } = renderBridge();
     try {
       const listRes = await runTool("ui_timeline_list_plugins", { timeline_id: SEQ_ID });
       expect((listRes.plugins as unknown[]).length).toBe(2);
+      expect(vst.scan).toHaveBeenCalledTimes(1);
 
       const loadRes = await runTool("ui_timeline_load_plugin", {
         timeline_id: SEQ_ID,
@@ -208,7 +213,6 @@ describe("useTimelineAgentBridge VST/AU plugin tools", () => {
 
   it("F3: does not replay side-effecting selectPreset/setParameters on concurrent store updates and bounds retries", async () => {
     let selectCalls = 0;
-    const vst = window.api!.vst!;
     vst.selectPreset = jest.fn(async () => {
       selectCalls++;
       // Simulate concurrent store updates landing while awaiting the out-of-process host.
@@ -221,7 +225,7 @@ describe("useTimelineAgentBridge VST/AU plugin tools", () => {
       };
     });
 
-    const { unmount } = renderHook(() => useTimelineAgentBridge(SEQ_ID));
+    const { unmount } = renderBridge();
     try {
       await runTool("ui_timeline_load_plugin", {
         timeline_id: SEQ_ID,
@@ -243,7 +247,6 @@ describe("useTimelineAgentBridge VST/AU plugin tools", () => {
   });
 
   it("F3: stops retrying after the retry bound when the store keeps changing concurrently", async () => {
-    const vst = window.api!.vst!;
     let setCalls = 0;
     vst.setParameters = jest.fn(async () => {
       setCalls++;
@@ -278,7 +281,7 @@ describe("useTimelineAgentBridge VST/AU plugin tools", () => {
       };
     });
 
-    const { unmount } = renderHook(() => useTimelineAgentBridge(SEQ_ID));
+    const { unmount } = renderBridge();
     try {
       await runTool("ui_timeline_load_plugin", {
         timeline_id: SEQ_ID,

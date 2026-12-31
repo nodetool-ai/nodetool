@@ -3,7 +3,7 @@
  * the grain does not click, plays a streamed clip through one reused media
  * element, and schedules nothing once a newer scrub supersedes it.
  */
-import { AudioGraph, STREAM_MIN_BYTES } from "../AudioGraph";
+import { AudioGraph, STREAM_MIN_BYTES } from "@nodetool-ai/timeline-editor/preview";
 
 function mockParam() {
   return {

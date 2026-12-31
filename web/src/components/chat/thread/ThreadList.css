@@ -1,0 +1,207 @@
+@layer nt.editors {
+  .thread-list-container {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    background-color: transparent;
+  }
+
+  .thread-list-container .thread-list {
+    flex: 1;
+    padding: var(--nt-space-xs) 0 var(--nt-space-sm);
+    margin: 0;
+    list-style: none;
+  }
+
+  .thread-list-container .thread-date-group {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs) 0;
+    margin-top: var(--nt-space-lg);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .thread-list-container .thread-date-group:first-of-type {
+    margin-top: 0;
+  }
+
+  .thread-list-container .thread-date-group .group-date {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .thread-list-container .thread-item {
+    position: relative;
+    margin: var(--nt-space-micro) 0;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--nt-radius-md);
+    background-color: transparent;
+    transition: background-color var(--nt-motion-fast) ease, opacity var(--nt-motion-normal) ease, transform var(--nt-motion-normal) ease, max-height var(--nt-motion-normal) ease;
+  }
+
+  .thread-list-container .thread-item:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .thread-list-container .thread-item:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .thread-list-container .thread-item:hover .delete-button,
+  .thread-list-container .thread-item:hover .rename-button {
+    opacity: 1;
+  }
+
+  .thread-list-container .thread-item:hover .thread-time {
+    opacity: 0;
+  }
+
+  .thread-list-container .thread-item:focus-within .delete-button,
+  .thread-list-container .thread-item:focus-within .rename-button {
+    opacity: 1;
+  }
+
+  .thread-list-container .thread-item.selected {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .thread-list-container .thread-item.selected:hover {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .thread-list-container .thread-item.deleting {
+    opacity: 0;
+    transform: translateX(-100%);
+    max-height: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .thread-list-container .thread-item.deleting .thread-item-select {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .thread-list-container .thread-item-select {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-xs);
+    width: 100%;
+    padding: var(--nt-space-sm) var(--nt-space-xs);
+    border: none;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: inherit;
+  }
+
+  .thread-list-container .thread-item-select:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .thread-list-container .thread-kind {
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .thread-list-container .thread-title {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.4;
+    color: var(--nt-color-text);
+    margin: 0;
+  }
+
+  .thread-list-container .thread-time {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .thread-list-container .thread-item-actions {
+    position: absolute;
+    right: var(--nt-space-xs);
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: var(--nt-z-raised);
+    display: flex;
+    align-items: center;
+  }
+
+  .thread-list-container .thread-title-input {
+    width: 100%;
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.4;
+  }
+
+  .thread-list-container .rename-button {
+    opacity: 0;
+    padding: var(--nt-space-xs);
+    min-width: unset;
+    color: var(--nt-color-text-secondary);
+    transition: opacity var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease;
+  }
+
+  .thread-list-container .rename-button svg {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  .thread-list-container .delete-button {
+    opacity: 0;
+    padding: var(--nt-space-xs);
+    min-width: unset;
+    color: var(--nt-color-text-secondary);
+    transition: opacity var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease;
+  }
+
+  .thread-list-container .delete-button:hover {
+    color: var(--nt-color-error);
+    background-color: color-mix(in srgb, var(--nt-color-error) 12%, transparent);
+  }
+
+  .thread-list-container .delete-button svg {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  @media (hover: none) {
+    .thread-list-container .delete-button,
+    .thread-list-container .rename-button {
+      opacity: 1;
+    }
+
+    .thread-list-container .thread-time {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .thread-list-container .thread-item,
+    .thread-list-container .thread-time,
+    .thread-list-container .rename-button,
+    .thread-list-container .delete-button {
+      transition: none;
+    }
+  }
+}

@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-embed-card-5b5d12-sx-1 {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    padding: var(--nt-space-sm);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+}

@@ -7,18 +7,16 @@ import React from "react";
 import { act, renderHook } from "@testing-library/react";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
+import { createMemoryStepPatternLibrary } from "@nodetool-ai/timeline/ops";
 import type { StepRow, TimelineClip } from "@nodetool-ai/timeline";
 
-import { TimelineProvider, createTimelineInstance } from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { useStepPatternOps } from "../useStepPatternOps";
+import { TimelineProvider, createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { useStepPatternOps } from "@nodetool-ai/timeline-editor/midi";
 
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: () => (globalThis as { __slowList?: Promise<never[]> }).__slowList ?? Promise.resolve([]), save: async () => ({ id: "u1" }) })
-}));
 
 function setup() {
-  const instance = createTimelineInstance();
+  const instance = createTimelineInstance({ stepPatternLibrary: createMemoryStepPatternLibrary() });
   const track = makeTrack({ type: "midi", name: "Keys", instrument: DEFAULT_MIDI_INSTRUMENT });
   const rows = [60, 64, 67].map((pitch) => ({ id: `n${pitch}`, assignment: { type: "note", pitch } })) as StepRow[];
   const clip = { id: "c", trackId: track.id, name: "P", startMs: 0, durationMs: 2000, inPointMs: 0, mediaType: "midi", sourceType: "imported", status: "generated", locked: false, versions: [], pattern: normalizePattern({ lengthSteps: 16, rows }) } as TimelineClip;
@@ -34,13 +32,14 @@ it("keeps separate gestures as separate undo entries even when queued (F48)", as
   const before = timelineTemporalOf(instance.doc).pastStates.length;
   await act(async () => {
     let release: (v: never[]) => void = () => {};
-    (globalThis as { __slowList?: Promise<never[]> }).__slowList = new Promise((r) => { release = r; });
+    const blocked = new Promise<never[]>((resolve) => { release = resolve; });
+    const list = jest.spyOn(instance.services.stepPatternLibrary!, "list").mockReturnValueOnce(blocked);
     const slow = result.current.run([{ op: "list_step_patterns" }]);
     await new Promise((r) => setTimeout(r, 0));
+    expect(list).toHaveBeenCalled();
     const a = result.current.run([{ op: "set_steps", clipId: "c", row: "n60", steps: [1], values: { on: true } }]);
     await new Promise((r) => setTimeout(r, 0));
     release([]);
-    delete (globalThis as { __slowList?: Promise<never[]> }).__slowList;
     const b = result.current.run([{ op: "set_steps", clipId: "c", row: "n64", steps: [2], values: { on: true } }]);
     await Promise.all([slow, a, b]);
   });

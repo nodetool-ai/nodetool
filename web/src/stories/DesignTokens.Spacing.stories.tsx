@@ -16,14 +16,14 @@ const CANONICAL = [
 ] as const;
 
 const SpacingScale = () => (
-  <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, maxWidth: 640 }}>
+  <Box style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 640 }}>
     {CANONICAL.map((token) => {
       const units = SPACING[token];
       const px = units * 4;
       return (
-        <Box key={token} sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+        <Box key={token} style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Box
-            sx={{
+            style={{
               width: 120,
               fontFamily: "var(--fontFamily2)",
               fontSize: "var(--fontSizeSmall)"
@@ -32,7 +32,7 @@ const SpacingScale = () => (
             {token}
           </Box>
           <Box
-            sx={{
+            style={{
               width: 64,
               fontFamily: "var(--fontFamily2)",
               fontSize: "var(--fontSizeSmaller)",
@@ -42,11 +42,11 @@ const SpacingScale = () => (
             {px}px
           </Box>
           <Box
-            sx={{
+            style={{
               height: 16,
               width: `${px}px`,
               minWidth: 2,
-              backgroundColor: "var(--palette-primary-main)",
+              backgroundColor: "var(--nt-color-primary)",
               borderRadius: "var(--rounded-xs)"
             }}
           />

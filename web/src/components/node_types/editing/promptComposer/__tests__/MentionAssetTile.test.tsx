@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../../__mocks__/themeMock";
 import { MentionAssetTile } from "../MentionAssetTile";
 import type { Asset } from "../../../../../stores/ApiTypes";
 
@@ -23,7 +22,7 @@ const audioAsset: Asset = {
 
 const renderTile = (props: Partial<React.ComponentProps<typeof MentionAssetTile>> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MentionAssetTile
         asset={imageAsset}
         selected={false}
@@ -31,7 +30,7 @@ const renderTile = (props: Partial<React.ComponentProps<typeof MentionAssetTile>
         onRename={jest.fn().mockResolvedValue(undefined)}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MentionAssetTile", () => {

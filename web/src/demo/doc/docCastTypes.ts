@@ -23,13 +23,13 @@ import type { ApplicationDocument } from "@nodetool-ai/app-runtime";
 import type { CastAsset } from "../castTypes";
 
 import type { LanguageModel, Workflow } from "../../stores/ApiTypes";
-import type { SketchDocument, SketchTool } from "../../components/sketch/types";
+import type { SketchDocument, SketchTool } from "@nodetool-ai/sketch-editor/model";
 import type {
   JsScriptDocument,
   JsScriptTestReport
-} from "../../stores/jsScript/JsScriptStore";
-import type { ScriptDraft } from "../../stores/script/ScriptStore";
-import type { StoryboardBoard } from "../../stores/storyboard/StoryboardStore";
+} from "@nodetool-ai/jsscript-editor/store";
+import type { ScriptDraft } from "../../editor_host/script/ScriptStore";
+import type { StoryboardBoard } from "../../editor_host/storyboard/StoryboardStore";
 import type { ChatCastEvent } from "../chat/chatCastTypes";
 
 /** Schema version. Bump on breaking changes to the cast shape. */

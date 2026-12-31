@@ -15,7 +15,7 @@ import type {
   TimelineTrack
 } from "@nodetool-ai/timeline";
 
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 import {
   mockTimelineGet,
   trpcClient

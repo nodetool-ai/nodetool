@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * PromptComposerBody — bespoke body for `nodetool.text.Prompt`.
  *
@@ -22,9 +21,6 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { $insertNodes, type EditorState } from "lexical";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import type { InitialConfigType } from "@lexical/react/LexicalComposer";
@@ -35,13 +31,7 @@ import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 
-import { SPACING,
-  DynamicInputButton,
-  BORDER_RADIUS,
-  MOTION,
-  reducedMotion,
-  Tooltip
-} from "../../ui_primitives";
+import { SPACING, DynamicInputButton, EditorButton } from "../../ui_primitives";
 import { NodeInputs } from "../../node/NodeInputs";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
@@ -69,94 +59,7 @@ import { useVariablePassthroughOutputs } from "./promptComposer/useVariablePasst
 import { useGraphVariableNames } from "./useGraphVariables";
 import { PROMPT_NODE_TYPE } from "../../../constants/nodeTypes";
 import { isString } from "../../../utils/typePredicates";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.prompt-composer-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    ".composer-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 90,
-      borderRadius: BORDER_RADIUS.sm,
-      border: "1px solid transparent",
-      background: theme.vars.palette.action.hover,
-      padding: theme.spacing(SPACING.xs),
-      overflow: "auto",
-      // The node body carries `.node-drag-handle` (cursor: grabbing !important);
-      // the composer is a text field, so override it back to a text caret.
-      cursor: "text !important",
-      transition: `${MOTION.background}, ${MOTION.border}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      "&:hover": { borderColor: theme.vars.palette.divider },
-      "&:focus-within": {
-        background: theme.vars.palette.background.default,
-        borderColor: theme.vars.palette.primary.main
-      }
-    },
-    ".composer-input": {
-      outline: "none",
-      cursor: "text !important",
-      minHeight: 72,
-      width: "100%",
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word",
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      lineHeight: 1.5,
-      color: theme.vars.palette.text.primary,
-      "& p": { margin: 0 }
-    },
-    ".composer-placeholder": {
-      position: "absolute",
-      top: theme.spacing(SPACING.xs),
-      left: theme.spacing(SPACING.xs),
-      color: theme.vars.palette.text.disabled,
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      pointerEvents: "none"
-    },
-    ".variable-bar": {
-      flex: "0 0 auto",
-      display: "flex",
-      flexWrap: "wrap",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".variable-bar-label": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "normal"
-    },
-    ".variable-insert-chip": {
-      cursor: "pointer",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      background: "transparent",
-      color: theme.vars.palette.text.primary,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      lineHeight: 1.4,
-      "&:hover": { borderColor: theme.vars.palette.primary.main }
-    },
-    // Variables defined by a Set Variable node: accent the border so they read
-    // as "comes from elsewhere in the graph" rather than a local input.
-    ".variable-insert-chip--graph": {
-      borderColor: theme.vars.palette.info.main,
-      color: theme.vars.palette.info.main
-    },
-    ".dynamic-inputs": { flex: "0 0 auto" },
-    ".outputs-row": { flex: "0 0 auto" }
-  });
+import "./PromptComposerBody.css";
 
 const composerTheme = {
   paragraph: "composer-paragraph"
@@ -197,32 +100,29 @@ const VariableInsertBar: React.FC<{
         </span>
       )}
       {variables.map(({ name, source }) => (
-        <Tooltip
+        <EditorButton
           key={name}
-          title={
+          variant="text"
+          density="compact"
+          className={`variable-insert-chip nodrag${
+            source === "graph" ? " variable-insert-chip--graph" : ""
+          }`}
+          tooltip={
             source === "graph"
               ? t("i18n-next34.promptComposer.setByVariableNode")
-              : ""
+              : undefined
           }
-          describeChild
+          onClick={() => insertVariable(name)}
+          aria-label={
+            source === "graph"
+              ? t("i18n-next34.promptComposer.insertVariableFromNode", {
+                  name
+                })
+              : t("i18n-next34.promptComposer.insertVariable", { name })
+          }
         >
-          <button
-            type="button"
-            className={`variable-insert-chip nodrag${
-              source === "graph" ? " variable-insert-chip--graph" : ""
-            }`}
-            onClick={() => insertVariable(name)}
-            aria-label={
-              source === "graph"
-                ? t("i18n-next34.promptComposer.insertVariableFromNode", {
-                    name
-                  })
-                : t("i18n-next34.promptComposer.insertVariable", { name })
-            }
-          >
-            {`{{ ${name} }}`}
-          </button>
-        </Tooltip>
+          {`{{ ${name} }}`}
+        </EditorButton>
       ))}
       <DynamicInputButton
         itemLabel={t("i18n-next34.promptComposer.variable")}
@@ -252,9 +152,6 @@ const PromptComposerBodyInner: React.FC<PromptComposerBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const { setProperties } = useBespokePropertyWriter({
     nodeId: id,
     nodeType
@@ -428,8 +325,8 @@ const PromptComposerBodyInner: React.FC<PromptComposerBodyProps> = ({
   return (
     <PromptComposerContext.Provider value={promptComposerContextValue}>
       <div
-        css={cssStyles}
-        className="prompt-composer-body node-drag-handle"
+       
+        className="prompt-composer-body node-drag-handle nt-web-prompt-composer-body-88ce77-styles"
         data-bespoke-body="Prompt"
       >
         <LexicalComposer initialConfig={initialConfig}>

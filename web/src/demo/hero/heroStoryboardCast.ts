@@ -13,7 +13,7 @@
  */
 import type { Screenplay, Shot, VideoRef } from "@nodetool-ai/protocol";
 
-import { blankStoryboardFields } from "../../stores/storyboard/StoryboardStore";
+import { blankStoryboardFields } from "../../editor_host/storyboard/StoryboardStore";
 import { STORYBOARD_STILLS } from "../assets/storyboardStills";
 import {
   assistantStart,

@@ -1,12 +1,13 @@
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GAME_MAX_PHYSICS_MATERIALS_3D, gamePhysicsMaterial3D, type GameDocument3D, type GameEntity3D, type GamePhysicsMaterial3D } from "@nodetool-ai/protocol";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, FieldError, FlexColumn, InspectorFieldRow, InspectorValueInput, SPACING } from "../../../ui_primitives";
 import { AddButton, FieldGroup, RowAction } from "../InspectorParts";
 import SchemaFields from "../SchemaFields";
 import { gameSchemaFields } from "../schemaForm";
+import "./PhysicsMaterialsEditor.css";
 
 const MATERIAL_FIELDS = gameSchemaFields(gamePhysicsMaterial3D);
 
@@ -62,7 +63,7 @@ function PhysicsMaterialsEditor({ document, onDocument }: PhysicsMaterialsEditor
     const parsed = gamePhysicsMaterial3D.safeParse(value);
     if (parsed.success) { onDocument({ ...document, physicsMaterials: { ...materials, [name]: parsed.data } }, t("game.physics.actions.changeMaterial")); }
   };
-  return <FlexColumn gap={SPACING.xs} sx={{ width: "100%", minWidth: 0 }}>
+  return <FlexColumn gap={SPACING.xs} className="nt-web-physics-materials-editor-b1587b-sx-1">
     <Caption>{t("game.physics.description")}</Caption>
     {Object.entries(materials).map(([name, material]: [string, GamePhysicsMaterial3D], index) => <FieldGroup key={`${index}:${name}`} title={name}
       actions={<RowAction icon={<DeleteOutlineIcon />} label={t("game.physics.actions.removeMaterial", { name })}

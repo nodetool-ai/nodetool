@@ -2,11 +2,11 @@
  * @jest-environment node
  */
 import type { Shot } from "@nodetool-ai/protocol";
-import type { StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
+import type { StoryboardBoard } from "../../../editor_host/storyboard/StoryboardStore";
 import {
   buildTimelineDocument,
   isAssemblableShot
-} from "../assembleTimeline";
+} from "../../../editor_host/storyboard/assembleTimeline";
 
 const shot = (overrides: Partial<Shot>): Shot => ({
   type: "shot",

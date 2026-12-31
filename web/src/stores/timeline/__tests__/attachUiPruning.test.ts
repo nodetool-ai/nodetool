@@ -1,10 +1,10 @@
 import { describe, expect, it, beforeEach } from "@jest/globals";
 import { act } from "@testing-library/react";
-import { createTimelineUIStore } from "../TimelineUIStore";
-import type { TimelineUIStoreApi } from "../TimelineUIStore";
-import { attachUiPruning } from "../TimelineInstance";
-import { createTimelineStore } from "../TimelineStore";
-import type { TimelineStoreApi } from "../TimelineStore";
+import { createTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
+import type { TimelineUIStoreApi } from "../../../editor_host/timeline/TimelineUIStore";
+import { attachUiPruning } from "../../../editor_host/timeline/TimelineInstance";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import type { TimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
 
 let doc: TimelineStoreApi;
 let ui: TimelineUIStoreApi;

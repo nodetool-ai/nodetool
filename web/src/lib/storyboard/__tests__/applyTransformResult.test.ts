@@ -1,4 +1,4 @@
-import { useStoryboardStore, type StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore, type StoryboardBoard } from "../../../editor_host/storyboard/StoryboardStore";
 import { applyTransformResultToShot } from "../applyTransformResult";
 
 const seed = (): string => {

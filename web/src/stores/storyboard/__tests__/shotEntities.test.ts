@@ -1,5 +1,5 @@
 import type { Entity, Shot } from "@nodetool-ai/protocol";
-import { entitiesForShot } from "../shotEntities";
+import { entitiesForShot } from "../../../editor_host/storyboard/shotEntities";
 
 const entity = (over: Partial<Entity> & Pick<Entity, "id" | "kind" | "name">): Entity => ({
   type: "entity",

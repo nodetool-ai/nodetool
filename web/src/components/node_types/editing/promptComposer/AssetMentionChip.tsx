@@ -1,93 +1,21 @@
-/** @jsxImportSource @emotion/react */
 import React from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import ImageIcon from "@mui/icons-material/Image";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import MovieIcon from "@mui/icons-material/Movie";
-import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
+import { ImageIcon, AudiotrackIcon, MovieIcon, InsertDriveFileIcon } from "@nodetool-ai/ui/icons";
 
-import { BORDER_RADIUS, SPACING, Tooltip, getSpacingPx } from "../../../ui_primitives";
+import { SPACING, Tooltip } from "../../../ui_primitives";
 import { useAssetById } from "../../../../serverState/useAssetById";
 import { assetMediaKind, parseAssetUri } from "./promptTokens";
+import "./AssetMentionChip.css";
 
 // One pill for every asset mention: a leading thumbnail (image / video) or a
 // type icon (audio / file), then the asset name. The name is always visible so
 // near-identical generations are distinguishable inline, not just on hover.
-const chipStyles = (theme: Theme) =>
-  css({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.xs),
-    verticalAlign: "baseline",
-    margin: `0 ${theme.spacing(0.5)}`,
-    padding: `0 ${getSpacingPx(SPACING.md)}`,
-    borderRadius: BORDER_RADIUS.sm,
-    backgroundColor: theme.vars.palette.primary.main,
-    color: theme.vars.palette.primary.contrastText,
-    fontFamily: theme.fontFamily2,
-    fontSize: theme.fontSizeSmaller,
-    lineHeight: 1.6,
-    maxWidth: 240,
-    whiteSpace: "nowrap",
-    userSelect: "none",
-    "& .chip-icon": { fontSize: "1em", flex: "0 0 auto" },
-    "& .chip-thumb": {
-      flex: "0 0 auto",
-      display: "block",
-      height: "1.5em",
-      maxWidth: "2.6em",
-      objectFit: "cover",
-      borderRadius: BORDER_RADIUS.xs
-    },
-    "& .chip-label": {
-      minWidth: 0,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    }
-  });
-
 // Hover preview: the inline thumbnail is too small to read, so show the full
 // frame in a card on hover.
-const previewCardStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(SPACING.xs),
-    padding: theme.spacing(SPACING.xs),
-    background: theme.vars.palette.background.paper,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.lg,
-    boxShadow: theme.shadows[6],
-    "& img": {
-      display: "block",
-      maxWidth: 260,
-      maxHeight: 260,
-      width: "auto",
-      height: "auto",
-      objectFit: "contain",
-      borderRadius: BORDER_RADIUS.sm,
-      background: theme.vars.palette.background.default
-    },
-    "& .preview-name": {
-      maxWidth: 260,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary
-    }
-  });
-
 export const AssetMentionChip: React.FC<{
   uri: string;
   label: string;
   thumb?: string;
 }> = ({ uri, label, thumb }) => {
-  const theme = useTheme();
   const { assetId, ext } = parseAssetUri(uri);
   const kind = assetMediaKind(ext);
   const wantsPreview = kind === "image" || kind === "video";
@@ -121,10 +49,10 @@ export const AssetMentionChip: React.FC<{
 
   const chip = (
     <span
-      css={chipStyles(theme)}
+     
       className={`asset-mention-chip nodrag${
         hasInlineThumb ? " asset-mention-preview" : ""
-      }`}
+      } nt-web-asset-mention-chip-5907e6-chip-styles`}
       contentEditable={false}
       title={showHoverPreview ? undefined : displayLabel}
     >
@@ -145,7 +73,7 @@ export const AssetMentionChip: React.FC<{
     <Tooltip
       placement="top"
       title={
-        <div css={previewCardStyles(theme)}>
+        <div className="nt-web-asset-mention-chip-5907e6-preview-card-styles">
           <img src={hoverPreviewUrl} alt={displayLabel} />
           <span className="preview-name">{displayLabel}</span>
         </div>

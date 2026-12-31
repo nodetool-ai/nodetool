@@ -1,0 +1,90 @@
+@layer nt.editors {
+  .nt-dashboard-section-wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 0 calc(var(--nt-space-xxxl) + var(--nt-space-md));
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-dashboard-section-wrap {
+      padding: 0 var(--nt-space-xl);
+    }
+  }
+
+  .nt-dashboard-section-header-actions {
+    width: 100%;
+  }
+
+  .nt-web-dashboard-chrome-42a777-sx-1 {
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--nt-space-xs);
+    padding-top: 0;
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-dashboard-chrome-42a777-sx-1 .section-header-action {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  @media (min-width: 600px) {
+    .nt-dashboard-section-header-actions {
+      width: auto;
+    }
+
+    .nt-web-dashboard-chrome-42a777-sx-1 .section-header-action {
+      flex-basis: auto;
+      margin-left: var(--nt-space-xs);
+    }
+  }
+
+  .nt-web-dashboard-chrome-42a777-search-styles {
+    min-width: 240px;
+  }
+  .nt-web-dashboard-chrome-42a777-search-styles .kbd {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    padding: 0 var(--nt-space-xs);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-xs);
+  }
+  @media (max-width: 599.95px) {
+    .nt-web-dashboard-chrome-42a777-search-styles {
+      min-width: 0;
+      flex: 1;
+    }
+  }
+
+  .nt-web-dashboard-chrome-42a777-link-styles {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-primary);
+    background: none;
+    border: none;
+    border-radius: var(--nt-radius-xs);
+    padding: 0;
+    cursor: pointer;
+    transition: color var(--nt-motion-fast) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-dashboard-chrome-42a777-link-styles {
+      transition: none;
+    }
+  }
+  .nt-web-dashboard-chrome-42a777-link-styles:hover {
+    color: var(--nt-color-primary);
+  }
+  .nt-web-dashboard-chrome-42a777-link-styles:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+}

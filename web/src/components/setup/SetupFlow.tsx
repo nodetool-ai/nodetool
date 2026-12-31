@@ -20,29 +20,10 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import CheckIcon from "@mui/icons-material/Check";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { CheckIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Dialog,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  FONT_SIZE_SANS,
-  GAP,
-  ICON_SIZE,
-  PADDING,
-  ScrollArea,
-  SPACING,
-  SPACING_PX,
-  Text,
-  ThinkingIndicator
-} from "../ui_primitives";
+import { AlertBanner, Box, Caption, Dialog, EditorButton, FlexColumn, FlexRow, GAP, PADDING, ScrollArea, Text, ThinkingIndicator } from "../ui_primitives";
 import ReportBugButton from "../support/ReportBugButton";
 import { MediaGalleryProvider } from "./MediaGallery";
 import type {
@@ -51,7 +32,7 @@ import type {
   SetupStep
 } from "./types";
 import { refusalText } from "./refusalText";
-import { SETUP_FLOW_MAX_WIDTH } from "./layout";
+import "./SetupFlow.css";
 
 const GenerationEstimateLine = lazy(() =>
   import("./GenerationSummary").then((module) => ({
@@ -154,8 +135,7 @@ export function SetupFlow<Stage extends string>({
   const blockedReasonId = useId();
   // A phone cannot fit the controls, the estimate and the buttons on one
   // row, so the footer stacks there.
-  const theme = useTheme();
-  const narrow = useMediaQuery(theme.breakpoints.down("sm"));
+  const narrow = useMediaQuery((t) => t.breakpoints.down("sm"));
 
   const currentIndex = steps.findIndex((step) => step.stage === stage);
   const entries = useMemo(() => stepperEntries(steps), [steps]);
@@ -604,7 +584,7 @@ export function SetupFlow<Stage extends string>({
       padding={narrow ? PADDING.spacious : PADDING.section}
       // A wide window does not stretch a brief field or a row of cards edge
       // to edge: the flow keeps a reading width and centers in the rest.
-      sx={{ minHeight: 0, maxWidth: SETUP_FLOW_MAX_WIDTH, marginX: "auto" }}
+      className="nt-web-setup-flow-16a89c-sx-1"
     >
       {/* The flow's name is an eyebrow on the stepper's row, not a heading:
           every host already names the document above this panel, and the
@@ -622,12 +602,7 @@ export function SetupFlow<Stage extends string>({
             gap={GAP.normal}
             align="center"
             wrap
-            sx={{
-              listStyle: "none",
-              margin: 0,
-              padding: 0,
-              "& li": { listStyle: "none" }
-            }}
+            className="nt-web-setup-flow-16a89c-sx-2"
           >
             {entries.map((entry, index) => {
               // The marker moves inside a merged entry: once the plan arrives,
@@ -652,11 +627,8 @@ export function SetupFlow<Stage extends string>({
                   {index > 0 ? (
                     <Box
                       aria-hidden
-                      sx={{
-                        width: SPACING_PX.xl,
-                        height: "1px",
-                        backgroundColor: done || current ? "primary.main" : "divider"
-                      }}
+                      data-active={done || current ? "true" : undefined}
+                      className="nt-web-setup-flow-16a89c-sx-3"
                     />
                   ) : null}
                   {done ? (
@@ -668,14 +640,10 @@ export function SetupFlow<Stage extends string>({
                       disabled={locked || readOnly || step.holdNavigation}
                       startIcon={
                         <CheckIcon
-                          sx={{ fontSize: ICON_SIZE.sm, color: "primary.main" }}
+                          className="nt-web-setup-flow-16a89c-sx-5"
                         />
                       }
-                      sx={{
-                        fontSize: FONT_SIZE_SANS.body,
-                        color: "text.secondary",
-                        "&:hover": { color: "text.primary" }
-                      }}
+                      className="nt-web-setup-flow-16a89c-sx-4"
                     >
                       {text}
                     </EditorButton>
@@ -683,20 +651,10 @@ export function SetupFlow<Stage extends string>({
                     <Text
                       size="normal"
                       component="span"
-                      color={current ? theme.vars.palette.text.primary : "secondary"}
+                      color={current ? undefined : "secondary"}
                       aria-current={current ? "step" : undefined}
-                      sx={{
-                        fontWeight: current ? 500 : 400,
-                        whiteSpace: "nowrap",
-                        // Every label keeps the pill's padding, so the row does
-                        // not shift when the current step moves on.
-                        paddingX: SPACING.md,
-                        paddingY: SPACING.xs,
-                        borderRadius: BORDER_RADIUS.pill,
-                        backgroundColor: current
-                          ? "action.selected"
-                          : "transparent"
-                      }}
+                      data-current={current ? "true" : undefined}
+                      className="nt-web-setup-flow-16a89c-sx-6"
                     >
                       {text}
                     </Text>
@@ -723,7 +681,7 @@ export function SetupFlow<Stage extends string>({
       <ScrollArea
         ref={bodyRef}
         fullHeight
-        sx={{ flex: 1, minHeight: 0, paddingBottom: SPACING.xxl }}
+        className="nt-web-setup-flow-16a89c-sx-7"
       >
         {/* A failure is reported above the step, not in place of it: the
             creator can pick something else right here, or try again. */}
@@ -732,7 +690,7 @@ export function SetupFlow<Stage extends string>({
             ref={changeFlowErrorRef}
             severity="error"
             title={t("pass3_4.setupFlow.errors.discardTitle")}
-            sx={{ marginBottom: SPACING.xl }}
+            className="nt-web-setup-flow-16a89c-sx-8"
             action={
               <ReportBugButton
                 label={t("pass3_4.setupFlow.errors.reportFailure")}
@@ -758,7 +716,7 @@ export function SetupFlow<Stage extends string>({
             ref={errorRef}
             severity="error"
             title={t("pass3_4.setupFlow.errors.stepTitle")}
-            sx={{ marginBottom: SPACING.xl }}
+            className="nt-web-setup-flow-16a89c-sx-8"
             action={
               <ReportBugButton
                 label={t("pass3_4.setupFlow.errors.reportFailure")}
@@ -787,7 +745,7 @@ export function SetupFlow<Stage extends string>({
           disabled={locked}
           aria-readonly={bodyLocked || undefined}
           aria-busy={locked || undefined}
-          sx={{ border: 0, margin: 0, padding: 0, minWidth: 0, width: "100%" }}
+          className="nt-web-setup-flow-16a89c-sx-9"
         >
           {canceled ? (
             <FlexColumn gap={GAP.spacious} fullWidth>
@@ -821,11 +779,7 @@ export function SetupFlow<Stage extends string>({
       {readOnly && footerControls ? (
         <FlexRow
           fullWidth
-          sx={{
-            paddingTop: SPACING.md,
-            borderTop: "1px solid",
-            borderColor: "divider"
-          }}
+          className="nt-web-setup-flow-16a89c-sx-10"
         >
           {footerControls}
         </FlexRow>
@@ -835,18 +789,14 @@ export function SetupFlow<Stage extends string>({
         <FlexColumn
           gap={GAP.tight}
           fullWidth
-          sx={{
-            paddingTop: SPACING.md,
-            borderTop: "1px solid",
-            borderColor: "divider"
-          }}
+          className="nt-web-setup-flow-16a89c-sx-10"
         >
           {/* A phone cannot fit the controls and the status beside the
               buttons, so they take their own lines above them rather than
               crushing them. */}
           {narrow && footerControls ? footerControls : null}
           {narrow && status ? (
-            <FlexRow justify="flex-end" sx={{ textAlign: "right" }}>
+            <FlexRow justify="flex-end" className="nt-web-setup-flow-16a89c-sx-11">
               {status}
             </FlexRow>
           ) : null}
@@ -903,7 +853,7 @@ export function SetupFlow<Stage extends string>({
               align="center"
               justify="flex-end"
               wrap
-              sx={{ flex: 1, minWidth: 0 }}
+              className="nt-web-setup-flow-16a89c-sx-12"
             >
               {narrow ? null : footerControls}
               {narrow ? null : status}
@@ -935,10 +885,8 @@ export function SetupFlow<Stage extends string>({
                       action: primaryText
                     }
                   )}
-                  sx={{
-                    paddingX: narrow ? SPACING.xl : SPACING.xxl,
-                    whiteSpace: "nowrap"
-                  }}
+                  data-narrow={narrow ? "true" : undefined}
+                  className="nt-web-setup-flow-16a89c-sx-13"
                 >
                   {primaryText}
                 </EditorButton>

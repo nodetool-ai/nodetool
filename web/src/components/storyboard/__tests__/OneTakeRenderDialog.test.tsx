@@ -3,12 +3,11 @@
  * image count against its limit, and refuses to start while anything blocks
  * the render.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { OneTakeDirection, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {},
@@ -20,7 +19,7 @@ jest.mock("../../../serverState/useEntities", () => ({
 }));
 
 const mockStartOneTakeClip = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({ startOneTakeClip: mockStartOneTakeClip })
 }));
 
@@ -38,8 +37,8 @@ jest.mock("../../../hooks/useModelsByProvider", () => ({
   useVideoModelsByProvider: () => ({ models: mockVideoModels })
 }));
 
-import OneTakeRenderDialog from "../OneTakeRenderDialog";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import OneTakeRenderDialog from "../../../editor_host/storyboard/OneTakeRenderDialog";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 
 const BOARD = "board-one-take-dialog";
@@ -79,9 +78,9 @@ const seed = (
 
 const renderDialog = (onClose = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OneTakeRenderDialog boardId={BOARD} open onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const confirmButton = (): HTMLElement =>

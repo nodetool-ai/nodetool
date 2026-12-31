@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ChromeExtensionStep from "../ChromeExtensionStep";
 import {
@@ -34,9 +33,9 @@ const installState = (
 });
 
 const step = (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <ChromeExtensionStep />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 beforeEach(() => {

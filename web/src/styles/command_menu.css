@@ -1,17 +1,18 @@
+@layer app {
 .command-menu {
   width: 100%;
   min-height: 400px;
 }
 
 [cmdk-dialog] {
-  z-index: 9999;
+  z-index: var(--nt-z-modal);
 }
 
 [cmdk-root] {
   width: 100%;
-  border-radius: var(--rounded-xl);
+  border-radius: var(--nt-radius-xl);
   overflow: hidden;
-  padding: var(--spacing-md);
+  padding: var(--nt-space-md);
   color: var(--palette-grey-800);
   box-shadow: 0 20px 68px var(--palette-grey-1000);
   background: var(--palette-grey-900);
@@ -20,15 +21,15 @@
 
 [cmdk-input] {
   width: calc(100% - 32px);
-  margin: var(--spacing-xl);
-  padding: var(--spacing-lg) var(--spacing-xl);
-  font-size: var(--fontSizeBig);
+  margin: var(--nt-space-xl);
+  padding: var(--nt-space-lg) var(--nt-space-xl);
+  font-size: var(--nt-font-size-title);
   border: none;
   outline: none;
   background: var(--palette-grey-800);
   color: var(--palette-grey-0);
-  border-radius: var(--rounded-lg);
-  transition: all var(--motion-normal) ease;
+  border-radius: var(--nt-radius-lg);
+  transition: all var(--nt-motion-normal) ease;
 }
 
 [cmdk-input]:hover {
@@ -39,7 +40,7 @@
    tints the field, so the ring always means focus. */
 [cmdk-input]:focus-visible {
   background: var(--palette-grey-700);
-  outline: 2px solid var(--palette-primary-main);
+  outline: 2px solid var(--nt-color-primary);
   outline-offset: 2px;
 }
 
@@ -52,17 +53,17 @@
   content-visibility: auto;
   cursor: pointer;
   height: 40px;
-  font-size: var(--fontSizeNormal);
+  font-size: var(--nt-font-size-body);
   display: flex;
   align-items: center;
-  gap: var(--spacing-lg);
-  padding: 0 var(--spacing-xl);
+  gap: var(--nt-space-lg);
+  padding: 0 var(--nt-space-xl);
   color: var(--palette-grey-100);
   user-select: none;
   will-change: background, color;
-  transition: all var(--motion-fast) ease;
-  border-radius: var(--rounded-lg);
-  margin: 0 var(--spacing-md);
+  transition: all var(--nt-motion-fast) ease;
+  border-radius: var(--nt-radius-lg);
+  margin: 0 var(--nt-space-md);
 }
 
 [cmdk-item][data-selected="true"] {
@@ -76,9 +77,9 @@
   left: 0;
   width: 3px;
   height: 20px;
-  background: var(--palette-primary-main);
-  border-radius: 0 var(--rounded-sm) var(--rounded-sm) 0;
-  transition: all var(--motion-fast) ease;
+  background: var(--nt-color-primary);
+  border-radius: 0 var(--nt-radius-sm) var(--nt-radius-sm) 0;
+  transition: all var(--nt-motion-fast) ease;
 }
 
 [cmdk-item]:active {
@@ -88,7 +89,7 @@
 [cmdk-item] svg {
   width: 18px;
   height: 18px;
-  color: var(--palette-grey-200);
+  color: var(--nt-color-gray-7);
 }
 
 [cmdk-list] {
@@ -96,7 +97,7 @@
   max-height: 400px;
   overflow: auto;
   overscroll-behavior: contain;
-  transition: var(--motion-fast) ease;
+  transition: var(--nt-motion-fast) ease;
   transition-property: height;
   scrollbar-width: thin;
   scrollbar-color: var(--palette-grey-100) transparent;
@@ -108,21 +109,21 @@
 
 [cmdk-list]::-webkit-scrollbar-thumb {
   background-color: var(--palette-grey-100);
-  border-radius: var(--rounded-sm);
+  border-radius: var(--nt-radius-sm);
 }
 
 [cmdk-group-heading] {
   user-select: none;
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   font-weight: 600;
-  margin: var(--spacing-xl) var(--spacing-xl) var(--spacing-md);
+  margin: var(--nt-space-xl) var(--nt-space-xl) var(--nt-space-md);
   color: var(--palette-grey-500);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 
 [cmdk-empty] {
-  font-size: var(--fontSizeNormal);
+  font-size: var(--nt-font-size-body);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -133,6 +134,7 @@
 
 .command-menu-shortcut {
   margin-left: auto;
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   color: var(--palette-grey-400);
+}
 }

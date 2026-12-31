@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mcpConnection = jest.fn();
 const listTokens = jest.fn();
@@ -42,9 +41,9 @@ function renderSection() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AgentAccessSection />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

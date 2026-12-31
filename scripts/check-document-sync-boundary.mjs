@@ -5,17 +5,23 @@ import { dirname, extname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { workspaces } from "./lib/editor-packages.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const defaultRepoRoot = resolve(scriptDir, "..");
 
+const DRAFT_WRITER_FILES = new Set([
+  "packages/script-editor/src/sync.ts",
+  "packages/storyboard-editor/src/sync.ts"
+]);
+
 const CONTROLLER_FILES = new Set([
-  "web/src/hooks/document/useMarkdownDocumentSync.ts",
-  "web/src/hooks/jsScript/useJsScriptServerSync.ts",
-  "web/src/hooks/script/useScriptServerSync.ts",
-  "web/src/hooks/storyboard/useStoryboardServerSync.ts",
-  "web/src/hooks/timeline/useTimelineAutosave.ts",
-  "web/src/stores/sketch/SketchSessionStore.ts"
+  ...DRAFT_WRITER_FILES,
+  "packages/document-editor/src/useMarkdownDocumentSync.ts",
+  "packages/jsscript-editor/src/sync.ts",
+  "packages/sketch-editor/src/attachSketch.ts",
+  "packages/timeline-editor/src/hooks/useTimelineAutosave.ts",
+  "web/src/editor_host/sketch/stores/SketchSessionStore.ts"
 ]);
 
 const SUBSCRIBER_FILES = new Set([
@@ -23,17 +29,16 @@ const SUBSCRIBER_FILES = new Set([
   "web/src/components/game/GameEditor.tsx",
   "web/src/components/game/GameEditor3D.tsx",
   "web/src/components/workspace/Model3DSurface.tsx",
-  "web/src/hooks/document/useMarkdownDocumentSync.ts",
-  "web/src/hooks/jsScript/useJsScriptServerSync.ts",
-  "web/src/hooks/script/useScriptServerSync.ts",
-  "web/src/hooks/storyboard/useStoryboardServerSync.ts",
-  "web/src/hooks/timeline/useTimelineExternalSync.ts",
-  "web/src/stores/sketch/SketchSessionStore.ts"
+  "web/src/editor_host/jsScript/useJsScriptBindings.ts",
+  "web/src/editor_host/script/useScriptServerSync.ts",
+  "web/src/editor_host/storyboard/useStoryboardServerSync.ts",
+  "web/src/editor_host/timeline/webTimelineServices.ts",
+  "web/src/editor_host/sketch/stores/SketchSessionStore.ts"
 ]);
 
 const SAVE_REGISTRY_FILES = new Set([
-  "web/src/hooks/jsScript/jsScriptSaveRegistry.ts",
-  "web/src/hooks/storyboard/storyboardSaveRegistry.ts"
+  "web/src/editor_host/script/useScriptServerSync.ts",
+  "packages/storyboard-editor/src/storyboardSaveRegistry.ts"
 ]);
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx"]);
@@ -56,7 +61,8 @@ function parseSource(path, source) {
 }
 
 function isDocumentSyncModule(moduleName) {
-  return /(?:^|\/)documentSync$/.test(moduleName);
+  return /(?:^|\/)documentSync(?:\.js)?$/.test(moduleName) ||
+    moduleName === "@nodetool-ai/editor-kit";
 }
 
 function documentSyncBindings(sourceFile) {
@@ -77,6 +83,13 @@ function documentSyncBindings(sourceFile) {
     }
 
     if (ts.isExportDeclaration(statement)) {
+      if (moduleName === "@nodetool-ai/editor-kit" &&
+          statement.exportClause && ts.isNamedExports(statement.exportClause) &&
+          statement.exportClause.elements.every((specifier) =>
+            !["createDocumentSyncController", "registerDocumentSync", "connectDraftWriter"].includes(
+              specifier.propertyName?.text ?? specifier.name.text
+            )
+          )) { continue; }
       const typeOnlyExport =
         statement.isTypeOnly ||
         (statement.exportClause &&
@@ -350,6 +363,19 @@ function asyncCallbackTypesByFile(sourceFiles) {
   return knownByPath;
 }
 
+function containsMapCall(node, name, method) {
+  if (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    ts.isIdentifier(node.expression.expression) &&
+    node.expression.expression.text === name &&
+    node.expression.name.text === method
+  ) {
+    return true;
+  }
+  return ts.forEachChild(node, (child) => containsMapCall(child, name, method));
+}
+
 function declaresSaveRegistry(sourceFile, knownCallbackTypes = new Set()) {
   const typeAliases = localTypeAliases(sourceFile);
 
@@ -363,8 +389,14 @@ function declaresSaveRegistry(sourceFile, knownCallbackTypes = new Set()) {
       ts.isIdentifier(node.initializer.expression) &&
       node.initializer.expression.text === "Map"
     ) {
+      const value = node.initializer.typeArguments?.[1];
       mapNames.push({
         name: node.name.text,
+        hasAsyncCallbackSet:
+          value && ts.isTypeReferenceNode(value) &&
+          ts.isIdentifier(value.typeName) && value.typeName.text === "Set" &&
+          value.typeArguments?.length === 1 &&
+          isAsyncCallbackType(value.typeArguments[0], typeAliases, new Set(), knownCallbackTypes),
         hasAsyncCallbackValue:
           node.initializer.typeArguments?.length === 2 &&
           isAsyncCallbackType(
@@ -382,6 +414,17 @@ function declaresSaveRegistry(sourceFile, knownCallbackTypes = new Set()) {
   const functions = exportedFunctions(sourceFile);
   for (const mapEntry of mapNames) {
     const mapName = mapEntry.name;
+    // A workspace can have multiple mounted writers of one document. The
+    // registration callback then stores a set and the flush reads the group.
+    if (
+      mapEntry.hasAsyncCallbackSet &&
+      functions.some(({ name, node }) =>
+        /save|flush/i.test(name) && isAsyncFunction(node) && containsMapCall(node, mapName, "get")
+      ) &&
+      containsMapCall(sourceFile, mapName, "set")
+    ) {
+      return true;
+    }
     const mutates = functions.some(({ node }) => {
       const parameters = new Map(
         node.parameters
@@ -477,7 +520,7 @@ function declaresSaveRegistry(sourceFile, knownCallbackTypes = new Set()) {
 
 export function auditDocumentSyncSources(files) {
   const violations = [];
-  const counts = { controllers: 0, subscribers: 0, saveRegistries: 0 };
+  const counts = { controllers: 0, draftWriters: 0, subscribers: 0, saveRegistries: 0 };
   const parsedSources = new Map(
     files.map((file) => [file.path, parseSource(file.path, file.source)])
   );
@@ -490,7 +533,10 @@ export function auditDocumentSyncSources(files) {
         `${file.path}: imports the Document sync module through a default or namespace binding`
       );
     }
-    if (sync.prohibitedReExport) {
+    // The F2 public entry and single web compatibility export are themselves audited import targets.
+    if (sync.prohibitedReExport &&
+        file.path !== "packages/editor-kit/src/index.ts" &&
+        file.path !== "web/src/stores/documentSync.ts") {
       violations.push(
         `${file.path}: re-exports the Document sync module through a barrel`
       );
@@ -508,9 +554,15 @@ export function auditDocumentSyncSources(files) {
         );
       }
     }
-    if (
-      callsBinding(sync.sourceFile, sync.bindings.get("registerDocumentSync"))
-    ) {
+    if (callsBinding(sync.sourceFile, sync.bindings.get("connectDraftWriter"))) {
+      counts.draftWriters += 1;
+      if (!DRAFT_WRITER_FILES.has(file.path)) {
+        violations.push(
+          `${file.path}: connects a Document draft writer outside the canonical inventory`
+        );
+      }
+    }
+    if (callsBinding(sync.sourceFile, sync.bindings.get("registerDocumentSync"))) {
       counts.subscribers += 1;
       if (!SUBSCRIBER_FILES.has(file.path)) {
         violations.push(
@@ -554,6 +606,11 @@ export async function auditDocumentSyncRepository(repoRoot = defaultRepoRoot) {
     join(repoRoot, "web", "src"),
     repoRoot
   );
+  for (const { dir, layer } of workspaces(repoRoot).values()) {
+    if (["F2", "F3", "F4"].includes(layer)) {
+      files.push(...await collectSourceFiles(join(repoRoot, dir, "src"), repoRoot));
+    }
+  }
   return { ...auditDocumentSyncSources(files), inspectedFiles: files.length };
 }
 
@@ -571,14 +628,15 @@ if (
       console.error(`  ${violation}`);
     }
     console.error(
-      "\nUse the shared controller and subscription seam in web/src/stores/documentSync.ts. " +
+      "\nUse @nodetool-ai/editor-kit/documentSync and register web subscribers in the host. " +
         "Update docs/document-sync.md when intentionally adding a new editor integration."
     );
     process.exitCode = 1;
   } else {
     console.log(
       `Document sync boundary check passed (${result.inspectedFiles} files, ` +
-        `${result.counts.controllers} controllers, ${result.counts.subscribers} subscribers, ` +
+        `${result.counts.controllers} controllers, ${result.counts.draftWriters} draft writers, ` +
+        `${result.counts.subscribers} subscribers, ` +
         `${result.counts.saveRegistries} save registries).`
     );
   }

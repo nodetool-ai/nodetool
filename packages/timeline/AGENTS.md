@@ -2,7 +2,10 @@
 
 **Navigation**: [packages/AGENTS.md](../AGENTS.md) → **timeline**
 
-> Read [packages/AGENTS.md](../AGENTS.md) first (the bounds/float-math rules apply here). This package is pure functions over clips; the web store `web/src/stores/timeline/TimelineStore.ts` calls them, so forward and inverse ops must stay consistent.
+> Read [packages/AGENTS.md](../AGENTS.md) first. Its bounds and floating-point
+> rules apply here. The [editor store](../timeline-editor/src/stores/TimelineStore.ts)
+> calls this package's pure clip functions. Keep forward and inverse operations
+> consistent.
 
 ## Timeline-space vs. source-space
 
@@ -154,11 +157,12 @@ leftClip.fadeOutMs`, `delete rightClip.fadeInMs`/`transitionIn`. A full spread
 
 - **One offline renderer for MIDI instruments.** `renderInstrumentEvents`
   switches on `instrument.type`, and the audition and the `RenderTimeline`
-  node go through it. The browser preview and browser export play `wavetable`,
-  `bass` and `drum` through the real FableSynth AudioWorklets instead
-  (`web/src/components/timeline/daw/devices/`), fed timed note events from
-  `midiClipNoteEvents`. `subtractive` is the built-in voice;
-  `wavetable`, `bass` and `drum` are ports of FableSynth's WT-1, BL-1 and DR-1
+  node go through it. Browser preview and export play `wavetable`, `bass`
+  and `drum` through the
+  [FableSynth AudioWorklets](../timeline-editor/src/components/daw/devices/),
+  with timed events from `midiClipNoteEvents`. The built-in voice is
+  `subtractive`. The `wavetable`, `bass` and `drum` voices are ports of
+  FableSynth's WT-1, BL-1 and DR-1
   ([github.com/georgi/fablesynth](https://github.com/georgi/fablesynth)),
   living in `src/midi/engines/`. The `sampler` voice plays decoded recordings
   supplied by the host through `SamplerSamples`. Store asset ids and key
@@ -199,12 +203,12 @@ leftClip.fadeOutMs`, `delete rightClip.fadeInMs`/`transitionIn`. A full spread
   fields.** The FableSynth voices carry nested oscillators, envelopes and
   sixteen pads; a hand-written field list would go stale on the first one
   added, and the cache would serve audio from before the change.
-- **The FableSynth factory presets are generated, not handwritten.**
+- **Regenerate the FableSynth factory presets after editing a preset.**
   `src/midi/fablesynthPresets.gen.ts` holds every WT-1 preset, BL-1 patch and
-  DR-1 kit, converted by the web device mappings
-  (`web/src/components/timeline/daw/devices/fablesynthFactoryPresets.ts`).
-  After a FableSynth preset changes, run `npm run fablesynth-presets` in
-  `web/`. A handwritten preset with the same id wins.
+  DR-1 kit, converted by the
+  [web device mappings](../../web/src/editor_host/timeline/components/daw/devices/fablesynthFactoryPresets.ts).
+  Run `npm run fablesynth-presets --workspace=web` from the repository root.
+  A handwritten preset with the same id wins.
 - **A new instrument type is two edits, not one.** `types.ts` and
   `@nodetool-ai/protocol`'s `midiInstrument` schema both describe the union, and
   `tests/midi.protocolCompat.test.ts` parses every shipped preset through the
@@ -472,14 +476,13 @@ leftClip.fadeOutMs`, `delete rightClip.fadeInMs`/`transitionIn`. A full spread
   from the canvas half so the API server's fonts route
   (`packages/websocket/src/routes/timeline-fonts.ts`) can resolve a family for
   the browser to load with `@font-face` CSS, with no `@napi-rs/canvas`
-  dependency of its own. The browser side is `web/src/components/timeline/
-  preview/fontLoading.ts`'s `ensureGoogleFontsLoaded`/`ensureGoogleFontLoaded`,
-  which fetch that route, inject the CSS, and await `document.fonts.load` the
-  same way `ensureBundledFontsLoaded` does — `googleFontFamilyReady` is the
-  per-family gate `TextRasterizer` checks before caching a bitmap. Only `ofl`
-  and `apache` are resolved (both OFL/Apache-equivalent terms, matching the
-  bundled corpus); `ufl` (Ubuntu Font License) is not, so a family shipped only
-  there reports unavailable. A family downloads only the faces its requests
+  dependency of its own. The [web host](../../web/src/editor_host/timeline/webTimelineServices.ts)
+  fetches that route through `loadFontStyles`. The
+  [editor's font loader](../timeline-editor/src/components/preview/fontLoading.ts)
+  injects the CSS and awaits `document.fonts.load`. Before caching a bitmap,
+  `TextRasterizer` checks `googleFontFamilyReady` for the family.
+  Only `ofl` and `apache` are eligible. A family shipped only under `ufl`
+  (Ubuntu Font License) reports unavailable. A family downloads only the faces its requests
   need. A later request for a weight or style the cache does not cover adds
   that face to the cached family, and the manifest records every request it
   already answered, so a cached request never fetches again.
@@ -490,7 +493,7 @@ leftClip.fadeOutMs`, `delete rightClip.fadeInMs`/`transitionIn`. A full spread
   `ensureBundledFontsLoaded()` on mount, the export and the clip-frame stills
   await it before their first frame, and the rasterizer refuses to cache until
   `bundledFontsReady()`. Adding a face means regenerating
-  `web/src/components/timeline/fonts.css` (`npm run timeline-fonts` in `web/`).
+  `packages/timeline-editor/src/fonts.css` (`npm run timeline-fonts` in `web/`).
 - **A rasterized layer's pixels can depend on its animation sample.** A shape's
   `trimStart`/`trimEnd` change the outline, so every host rasterizes
   `AnimatedLayerProps.shapeStyle`, not the clip's own; a host that reaches for

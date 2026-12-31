@@ -4,7 +4,7 @@ import { useAssetStore } from "../stores/AssetStore";
 import { useQuery } from "@tanstack/react-query";
 import { fileUriToHttpUrl } from "../utils/localFile";
 import { assetIdFromLocator } from "../utils/mediaRef";
-import { resolveStaticMediaUri } from "../utils/resolveMediaUri";
+import { asResolvedMediaUrl, resolveStaticMediaUri } from "../utils/resolveMediaUri";
 
 type UseAssetProps = {
   audio?: Audio;
@@ -76,13 +76,16 @@ export function useAsset(props: UseAssetProps) {
   // While the lookup is in flight there is no URL yet. Rendering the stored one
   // meanwhile fetched a URL known to fail and logged a broken image.
   const lookupPending = assetId !== undefined && isPending;
+  // A storage scheme such as s3:// needs the asset's playback URL. Keep a
+  // playable URL supplied by the caller ahead of that fallback.
+  const assetUrl = assetId ? asResolvedMediaUrl(asset?.get_url) : null;
   const uri =
     fileHttpUrl ??
     (derivedFromAsset
-      ? asset?.get_url ||
+      ? assetUrl ||
         (lookupPending ? undefined : resolveStaticMediaUri(resourceUri)) ||
         undefined
-      : resolveStaticMediaUri(resourceUri) || undefined);
+      : resolveStaticMediaUri(resourceUri) || assetUrl || undefined);
 
   return { asset, uri };
 }

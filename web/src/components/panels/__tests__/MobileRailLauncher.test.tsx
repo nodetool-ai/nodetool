@@ -5,19 +5,18 @@
  * rides at the leading edge of the workspace top bar and remains keyboard-focusable.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import MobileRailLauncher from "../MobileRailLauncher";
-import mockTheme from "../../../__mocks__/themeMock";
 import { usePanelStore } from "../../../stores/PanelStore";
 
 const renderLauncher = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MobileRailLauncher />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

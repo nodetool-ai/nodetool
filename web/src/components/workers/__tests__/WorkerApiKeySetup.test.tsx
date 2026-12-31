@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import WorkerApiKeySetup from "../WorkerApiKeySetup";
 
 const mockUpdateSecret = jest.fn(async () => undefined);
@@ -24,9 +23,9 @@ jest.mock("../../../stores/NotificationStore", () => ({
 
 const renderSetup = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkerApiKeySetup target="runpod" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("WorkerApiKeySetup", () => {

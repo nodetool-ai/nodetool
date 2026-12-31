@@ -1,6 +1,6 @@
 import { catalogRowsSchema, createCatalog } from "@nodetool-ai/presets";
 import presetData from "@nodetool-ai/presets/preset-catalog.json";
-import { MOVEMENT_OPTIONS } from "../cameraOptions";
+import { MOVEMENT_OPTIONS } from "../../../editor_host/storyboard/cameraOptions";
 
 it("offers catalogue movement names and preserves every camera alias", () => {
   const cameras = createCatalog(catalogRowsSchema.parse(presetData)).filter({ kind: "camera" });

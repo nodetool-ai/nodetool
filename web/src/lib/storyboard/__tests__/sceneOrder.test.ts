@@ -6,7 +6,7 @@
  */
 
 import type { Scene, Shot } from "@nodetool-ai/protocol";
-import { displayNumber, sceneOrder, scenesAreContiguous } from "../sceneOrder";
+import { displayNumber, sceneOrder, scenesAreContiguous } from "@nodetool-ai/storyboard-editor/sceneOrder";
 
 const shot = (id: string, index: number, sceneId?: string): Shot => {
   const shot: Shot = {

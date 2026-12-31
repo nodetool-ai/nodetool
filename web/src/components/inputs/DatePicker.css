@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-date-picker-61348f-input-styles {
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    outline: none;
+  }
+  .nt-web-date-picker-61348f-input-styles:focus {
+    border-color: var(--nt-color-primary);
+  }
+  .nt-web-date-picker-61348f-input-styles::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+  }
+}

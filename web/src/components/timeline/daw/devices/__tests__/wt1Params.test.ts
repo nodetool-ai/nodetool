@@ -4,14 +4,15 @@ import {
   type WavetableMidiInstrument
 } from "@nodetool-ai/timeline";
 
-import { defaultParams } from "../../fablesynth/params";
-import { FACTORY_PRESETS, resolvePresetMods } from "../../fablesynth/presets";
 import {
+  FACTORY_PRESETS,
+  defaultParams,
+  resolvePresetMods,
   wt1CoreFromParams,
   wt1InstrumentWithParams,
   wt1ParamDiff,
   wt1ParamsFromInstrument
-} from "../wt1Params";
+} from "@nodetool-ai/timeline-editor/daw";
 
 function preset(id: string): WavetableMidiInstrument {
   const instrument = findInstrumentPreset(id)?.instrument;

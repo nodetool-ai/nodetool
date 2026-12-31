@@ -10,23 +10,7 @@
  */
 
 import { useCallback, useState, type ReactNode } from "react";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
-import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
-import RecordVoiceOverOutlinedIcon from "@mui/icons-material/RecordVoiceOverOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
-import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
-import CloudDownloadOutlinedIcon from "@mui/icons-material/CloudDownloadOutlined";
+import { AddOutlinedIcon, ArticleOutlinedIcon, DescriptionOutlinedIcon, ImageOutlinedIcon, CategoryOutlinedIcon, MovieOutlinedIcon, SpaceDashboardOutlinedIcon, DashboardOutlinedIcon, DashboardCustomizeOutlinedIcon, ViewInArOutlinedIcon, ForumOutlinedIcon, DataObjectOutlinedIcon, RecordVoiceOverOutlinedIcon, AutoAwesomeOutlinedIcon, HubOutlinedIcon, FileUploadOutlinedIcon, CloudDownloadOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { COMFY_RUN_MODE } from "@nodetool-ai/protocol";
 import { comfyStarterGraph } from "../../lib/comfy/comfyStarterGraph";
 import { starterCheckpointForTarget } from "../../hooks/useStartComfyWorkflow";
@@ -36,10 +20,10 @@ import { useCreateTimeline } from "../../hooks/useTimelineSequence";
 import {
   useCreateStoryboard,
   useInstallExampleStoryboard
-} from "../../hooks/storyboard/useStoryboards";
+} from "../../editor_host/storyboard/useStoryboards";
 import { useCreateApplication } from "../../hooks/useApplications";
-import { useCreateScript } from "../../hooks/script/useScripts";
-import { useCreateJsScript } from "../../hooks/jsScript/useJsScripts";
+import { useCreateScript } from "../../editor_host/script/useScripts";
+import { useCreateJsScript } from "../../editor_host/jsScript/useJsScripts";
 import { useCreateSkill } from "../../hooks/skills/useSkills";
 import { useTextDocumentImport } from "../../serverState/useTextDocumentTransfer";
 import { useGoogleDocImportStore } from "../../stores/GoogleDocImportStore";
@@ -93,8 +77,8 @@ const BLANK_SVG =
 const createBlankModelFile = async (): Promise<File> => {
   const [THREE, { createPrimitive }, { exportSceneToGlb }] = await Promise.all([
     import("three"),
-    import("../model_editor/objectFactory"),
-    import("../model_editor/exportGltf")
+    import("@nodetool-ai/model3d-editor/objectFactory"),
+    import("@nodetool-ai/model3d-editor/exportGltf")
   ]);
   const scene = new THREE.Scene();
   const box = createPrimitive("box");

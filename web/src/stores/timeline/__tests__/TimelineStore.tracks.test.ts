@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from "@jest/globals";
 import { makeClip, makeTrackEffect } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 function indices(store: ReturnType<typeof createTimelineStore>): number[] {
   return store.getState().tracks.map((t) => t.index);

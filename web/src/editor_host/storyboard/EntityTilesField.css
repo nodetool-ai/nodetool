@@ -1,0 +1,55 @@
+@layer nt.editors {
+  .nt-entity-tile {
+    position: relative;
+    width: 6.5rem;
+    flex: 0 0 auto;
+    overflow: hidden;
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    transition: border-color var(--nt-motion-medium) ease;
+  }
+
+  .nt-entity-tile:hover,
+  .nt-entity-tile:focus-within {
+    border-color: var(--nt-color-primary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-entity-tile {
+      transition: none;
+    }
+  }
+
+  .nt-entity-tile-remove {
+    position: absolute;
+    top: var(--nt-space-xs);
+    left: var(--nt-space-xs);
+    background-color: var(--nt-color-overlay-strong);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-entity-tile-name {
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-entity-tiles-field-66237d-sx-1 {
+    aspect-ratio: 3 / 4;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-entity-tiles-field-66237d-sx-2 {
+    justify-content: space-between;
+  }
+
+  .nt-web-entity-tiles-field-66237d-sx-3 {
+    padding: var(--nt-space-md);
+    width: 28rem;
+    max-width: 100%;
+  }
+}

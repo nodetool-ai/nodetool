@@ -3,12 +3,11 @@
  * the previous shot's selected clip, decodes its last frame, uploads it, and
  * makes it this shot's current still. Earlier stills stay as takes.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 jest.mock("../../../hooks/assets/useAssetsForLocators");
@@ -36,7 +35,7 @@ jest.mock("../../../serverState/useAssetUpload", () => ({
   useAssetUpload: (selector: (state: unknown) => unknown) =>
     selector({ uploadAsset: mockUploadAsset })
 }));
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(async () => undefined),
     generateClip: jest.fn(async () => undefined),
@@ -48,13 +47,13 @@ const mockCaptureLastFrame = jest.fn(
   async (_url: string, name: string) =>
     new File([new Uint8Array([1])], name, { type: "image/png" })
 );
-jest.mock("../lastFrame", () => ({
+jest.mock("../../../editor_host/storyboard/lastFrame", () => ({
   captureLastFrame: (url: string, name: string) =>
     mockCaptureLastFrame(url, name)
 }));
 
-import ShotCard from "../ShotCard";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotCard from "../../../editor_host/storyboard/ShotCard";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-last-frame";
 
@@ -83,9 +82,9 @@ const storedShot = (id: string): Shot | undefined =>
 
 const renderCard = (shot: Shot) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotCard boardId={BOARD} shot={shot} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const openMenu = async (): Promise<void> => {

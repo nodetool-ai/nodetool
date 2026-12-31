@@ -1,0 +1,227 @@
+@layer nt.editors {
+  /* AutomationHeaderRow & AutomationLaneHeader */
+  .nt-timeline-automation-row {
+    flex-shrink: 0;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    padding: 0 var(--nt-space-sm) 0 var(--nt-space-xs);
+    border-bottom: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-surface);
+    color: var(--nt-color-text-secondary);
+    min-width: 0;
+  }
+
+  /* AutomationMenuButton */
+  .nt-timeline-automation-menu-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    min-width: 0;
+    flex: 0 0 auto;
+    height: var(--nt-control-height-xs);
+    padding: 0 var(--nt-space-xs) 0 var(--nt-space-sm);
+    border: none;
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-medium);
+    background: transparent;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-timeline-automation-menu-btn[data-grow="true"] {
+    flex: 1;
+  }
+
+  .nt-timeline-automation-menu-btn[data-tone="icon"] {
+    width: var(--nt-control-height-xs);
+    justify-content: center;
+    padding: 0;
+    background: transparent;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-timeline-automation-menu-btn[data-tone="neutral"] {
+    background: var(--nt-color-action-disabled-bg);
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-timeline-automation-menu-btn[data-tone="text"] {
+    background: var(--nt-color-action-hover);
+    color: var(--nt-timeline-auto-color, var(--nt-color-text));
+  }
+
+  .nt-timeline-automation-menu-btn[data-tone="indicator"] {
+    background: var(--nt-color-action-hover);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-timeline-automation-menu-btn[data-tone="fill"] {
+    background: var(--nt-timeline-auto-bg, var(--nt-color-primary));
+    color: var(--nt-timeline-auto-fg, var(--nt-color-primary-contrast));
+  }
+
+  .nt-timeline-automation-menu-btn:hover:not(:disabled) {
+    background: var(--nt-color-action-selected);
+  }
+
+  .nt-timeline-automation-menu-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .nt-timeline-automation-menu-btn .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+
+  .nt-timeline-automation-menu-btn svg {
+    flex-shrink: 0;
+    font-size: 1em;
+  }
+
+  .nt-timeline-automation-menu-btn[data-tone="icon"] svg {
+    font-size: 1.4em;
+  }
+
+  .nt-timeline-automation-dot {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--nt-radius-circle);
+    background: transparent;
+  }
+
+  .nt-timeline-automation-dot[data-visible="true"] {
+    background: var(--nt-timeline-dot-color, var(--nt-color-text-secondary));
+  }
+
+  /* AutomationValueReadout */
+  .nt-timeline-automation-readout {
+    flex: 0 0 auto;
+    min-width: 0;
+    height: var(--nt-control-height-xs);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    background: var(--nt-color-action-hover);
+    color: var(--nt-timeline-auto-color, var(--nt-color-text));
+    font-size: var(--nt-font-size-caption);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* AutomationLaneView */
+  .nt-timeline-automation-lane {
+    position: relative;
+    width: 100%;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-bg);
+    overflow: hidden;
+    touch-action: none;
+    outline: none;
+  }
+
+  .nt-timeline-automation-lane:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .nt-timeline-automation-lane svg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .nt-timeline-automation-overlay {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    outline: none;
+    z-index: calc(var(--nt-z-base) + 5);
+  }
+
+  .nt-timeline-automation-overlay svg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .nt-timeline-automation-overlay .hit {
+    position: absolute;
+    touch-action: none;
+    pointer-events: auto;
+  }
+
+  .nt-timeline-automation-point {
+    position: absolute;
+    pointer-events: none;
+    width: 6px;
+    height: 6px;
+    transform: translate(-50%, -50%);
+    border-radius: var(--nt-radius-circle);
+    border: 1px solid var(--nt-color-bg);
+    background: var(--nt-timeline-auto-color, var(--nt-color-primary));
+    z-index: calc(var(--nt-z-base) + 1);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-timeline-automation-point.is-hover {
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+
+  .nt-timeline-automation-point.is-selected {
+    background: var(--nt-color-text);
+    box-shadow: 0 0 0 1px var(--nt-timeline-auto-color, var(--nt-color-primary));
+  }
+
+  .nt-timeline-automation-point.is-off {
+    background: var(--nt-color-text-disabled);
+  }
+
+  .nt-timeline-automation-selected-bar {
+    position: absolute;
+    bottom: 0;
+    width: 12px;
+    height: 2px;
+    transform: translateX(-50%);
+    background: var(--nt-timeline-auto-color, var(--nt-color-primary));
+    pointer-events: none;
+  }
+
+  .nt-timeline-automation-box {
+    position: absolute;
+    border: 1px dashed var(--nt-color-text-secondary);
+    pointer-events: none;
+    z-index: calc(var(--nt-z-base) + 2);
+  }
+
+  .nt-timeline-automation-floating-readout {
+    position: absolute;
+    padding: 0 var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    background: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-caption);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: calc(var(--nt-z-base) + 2);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-timeline-automation-point {
+      transition: none;
+    }
+  }
+}

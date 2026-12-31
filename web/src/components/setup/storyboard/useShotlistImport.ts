@@ -18,14 +18,14 @@ import { useTranslation } from "react-i18next";
 import { refusalText } from "../refusalText";
 import type { Screenplay } from "@nodetool-ai/protocol";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { clearImport } from "../../../lib/storyboard/importSource";
-import { storyboardCreativeContextOf } from "../../../hooks/storyboard/directionFingerprint";
+import { storyboardCreativeContextOf } from "../../../editor_host/storyboard/directionFingerprint";
 import { productionReviewFingerprint } from "../video/productionAuthoring";
 import {
   parseShotlistCsv,
   type ShotlistReportEntry
-} from "../../../lib/storyboard/parseShotlistCsv";
+} from "@nodetool-ai/storyboard-editor/parsers";
 
 /** What the file picker offers. */
 export const SHOTLIST_ACCEPT = ".csv,text/csv";

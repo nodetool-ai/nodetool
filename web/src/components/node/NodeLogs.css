@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-node-logs-01126e-sx-1 {
+    margin-left: var(--nt-space-xs);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-node-logs-01126e-styles {
+    width: 100%;
+    z-index: var(--nt-z-overlay);
+  }
+  .nt-web-node-logs-01126e-styles .logs-button {
+    width: 100%;
+    justify-content: space-between;
+    border-radius: var(--nt-radius-lg);
+    background-color: transparent;
+    color: var(--nt-color-text);
+    text-transform: none;
+    height: 3em;
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    margin-bottom: var(--nt-space-xl);
+    border: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-node-logs-01126e-styles .logs-button:hover {
+    background-color: var(--nt-color-scroll-hover);
+  }
+}

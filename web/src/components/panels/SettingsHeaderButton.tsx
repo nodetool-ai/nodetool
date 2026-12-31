@@ -1,5 +1,5 @@
 import React, { useCallback } from "react";
-import SettingsIcon from "@mui/icons-material/Settings";
+import { SettingsIcon } from "@nodetool-ai/ui/icons";
 
 import { openSettingsTab } from "../workspace/openPageTab";
 import { ToolbarIconButton } from "../ui_primitives";

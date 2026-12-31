@@ -2,13 +2,12 @@
  * The panel that makes operations, variables, and resources editable by hand
  * rather than only through the agent's `ui_app_*` tools.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { EMPTY_DOC_META, type AppDocMeta } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import AppDataPanel from "../AppDataPanel";
 
 jest.mock("../../../trpc/client", () => ({
@@ -70,14 +69,14 @@ const renderPanel = (meta: AppDocMeta = EMPTY_DOC_META) => {
   });
   render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AppDataPanel
           meta={meta}
           onChange={onChange}
           workflowId="wf1"
           workflowName="Summarize"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { onChange };

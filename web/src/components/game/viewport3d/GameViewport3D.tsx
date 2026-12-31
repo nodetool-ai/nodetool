@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { useTheme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import { BoxHelper, Box3, GridHelper, Matrix4, Object3D, OrthographicCamera, PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { FlyControls } from "three/addons/controls/FlyControls.js";
@@ -10,24 +10,9 @@ import { resolveGameInputBindings, type GameDocument3D, type GameRenderFrame3D }
 import { attachGameMouseInput } from "@nodetool-ai/game-renderer";
 import type { GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 import type { GameRenderer3D } from "@nodetool-ai/game-renderer/browser3d";
-import CenterFocusStrongOutlinedIcon from "@mui/icons-material/CenterFocusStrongOutlined";
-import FlightOutlinedIcon from "@mui/icons-material/FlightOutlined";
-import GridOnIcon from "@mui/icons-material/GridOn";
-import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
-import MyLocationOutlinedIcon from "@mui/icons-material/MyLocationOutlined";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import OpenWithIcon from "@mui/icons-material/OpenWith";
-import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
-import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import ThreeSixtyIcon from "@mui/icons-material/ThreeSixty";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import VerticalAlignBottomOutlinedIcon from "@mui/icons-material/VerticalAlignBottomOutlined";
+import { CenterFocusStrongOutlinedIcon, FlightOutlinedIcon, GridOnIcon, GridViewOutlinedIcon, LayersOutlinedIcon, MyLocationOutlinedIcon, OpenInFullIcon, OpenWithIcon, PublicOutlinedIcon, SportsEsportsOutlinedIcon, ThreeSixtyIcon, TuneOutlinedIcon, VerticalAlignBottomOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useGameViewportSettings3DStore, GAME_SNAP_LIMITS_3D } from "../../../stores/game/GameViewportSettings3DStore";
-import {
-  BORDER_RADIUS, Box, Caption, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, LabeledSwitch, Label, NumericField, Popover, SPACING,
-  ToggleGroup, ToggleOption, ToolbarIconButton
-} from "../../ui_primitives";
+import { Box, Caption, ToolbarDivider, FlexColumn, FlexRow, LabeledSwitch, Label, NumericField, Popover, SPACING, ToggleGroup, ToggleOption, ToolbarIconButton } from "../../ui_primitives";
 import DockPanelHeader from "../../dock/DockPanelHeader";
 import { useGameCommandHandlers, useGameCommandShortcut } from "../shell/useGameCommands";
 import {
@@ -38,6 +23,7 @@ import {
 import { createGameViewportOverlays3D, disposeGameViewportOverlays3D } from "./gameViewportOverlays3D";
 import GameOrientationGizmo3D, { createGameCameraOrientation3D } from "./GameOrientationGizmo3D";
 import type { GamePlaySession3D } from "../useGamePlaySession3D";
+import "./GameViewport3D.css";
 
 /** What a viewport edit did, for the undo label. `Ground` is Align to ground. */
 export type GameViewportAction3D = "Move" | "Rotate" | "Scale" | "Ground";
@@ -53,7 +39,6 @@ const AXIS_VIEWS: readonly { readonly view: GameAxisView3D; readonly command: st
   { view: "front", command: "view.front" }, { view: "back", command: "view.back" }, { view: "right", command: "view.right" },
   { view: "left", command: "view.left" }, { view: "top", command: "view.top" }, { view: "bottom", command: "view.bottom" }
 ];
-const HEADER_ICON_SX = { fontSize: FONT_SIZE_SANS.body, color: "text.secondary" } as const;
 const FIELD_OF_VIEW = 60;
 const NO_IDS: readonly string[] = [];
 
@@ -128,7 +113,7 @@ function staticObjects(renderer: GameRenderer3D, frame: GameRenderFrame3D, movin
 export default function GameViewport3D({ document, host, selectedIds = NO_IDS, highlightedIds = NO_IDS, sceneId, onSelect, onSelectMany, onOps,
   onGestureStart, onGestureEnd, playerOnly = false }: GameViewport3DProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const settingsStore = useGameViewportSettings3DStore();
   const space = useStore(settingsStore, (state) => state.space);
   const pivot = useStore(settingsStore, (state) => state.pivot);
@@ -420,8 +405,8 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
     const renderer = host.rendererRef.current;
     if (!renderer || host.playDocument || playerOnly) { return; }
     // A multi-selection outlines every selected entity, because the one gizmo does not show which entities it moves.
-    const outlined = [...highlightedIds.map((id) => ({ id, color: theme.palette.primary.main })),
-      ...(sceneSelection.length > 1 ? sceneSelection.map((id) => ({ id, color: theme.palette.primary.light })) : [])];
+    const outlined = [...highlightedIds.map((id) => ({ id, color: palette.primary })),
+      ...(sceneSelection.length > 1 ? sceneSelection.map((id) => ({ id, color: palette.primaryLight })) : [])];
     const helpers = outlined.flatMap(({ id, color }) => {
       const object = renderer.getEntityObject(id);
       return object ? [new BoxHelper(object, color)] : [];
@@ -429,8 +414,8 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
     if (helpers.length > 0) { renderer.getScene().add(...helpers); }
     if (host.frame) { void renderer.render(host.frame, 1).catch(() => undefined); }
     return () => { for (const helper of helpers) { helper.removeFromParent(); helper.dispose(); } };
-  }, [highlightedIds, sceneSelection, host.backend, host.frame, host.playDocument, host.rendererRef, playerOnly, theme.palette.primary.main,
-    theme.palette.primary.light]);
+  }, [highlightedIds, sceneSelection, host.backend, host.frame, host.playDocument, host.rendererRef, playerOnly, palette.primary,
+    palette.primaryLight]);
 
   useEffect(() => {
     const canvas = host.canvasRef.current;
@@ -536,9 +521,9 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
     : t("screen_game.viewport.mouseButtonsHelp")
     : flyMode ? t("screen_game.viewport.flyHelp")
       : t("screen_game.viewport.orbitHelp");
-  return <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+  return <FlexColumn className="nt-web-game-viewport3-d-22168b-sx-1">
     {!playerOnly && <DockPanelHeader title={t("screen_game.viewport.viewport")} label={host.playDocument ? t("screen_game.viewport.game") : t("screen_game.viewport.scene")}
-      icon={host.playDocument ? <SportsEsportsOutlinedIcon sx={HEADER_ICON_SX} /> : <GridViewOutlinedIcon sx={HEADER_ICON_SX} />}>
+      icon={host.playDocument ? <SportsEsportsOutlinedIcon className="nt-game-viewport3d-header-icon" /> : <GridViewOutlinedIcon className="nt-game-viewport3d-header-icon" />}>
       {editing && <>
         <FlexRow gap={SPACING.micro} align="center" role="group" aria-label={t("screen_game.viewport.transformMode")}>
           {TOOLS.map((tool) => <ToolbarIconButton key={tool.mode} icon={tool.icon} tooltip={t(`screen_game.viewport.tools.${tool.label}`)} shortcut={toolShortcuts[tool.command]}
@@ -560,7 +545,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         <ToolbarIconButton icon={<CenterFocusStrongOutlinedIcon fontSize="small" />} tooltip={t("screen_game.viewport.frameSelection")} shortcut={frameShortcut} onClick={frameSelection} disabled={!hasSelection} />
         <Popover open={Boolean(settingsAnchor)} anchorEl={settingsAnchor} onClose={() => setSettingsAnchor(null)} placement="bottom-right"
           slotProps={{ paper: { role: "dialog", "aria-label": t("screen_game.viewport.gizmoSettings") } }}>
-          <FlexColumn gap={SPACING.md} sx={{ p: SPACING.md }}>
+          <FlexColumn gap={SPACING.md} padding={SPACING.md}>
             <FlexColumn gap={SPACING.xs}>
               <Label>{t("screen_game.viewport.pivot")}</Label>
               <ToggleGroup exclusive size="small" aria-label={t("screen_game.viewport.pivot")} value={pivot}
@@ -587,7 +572,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         </Popover>
       </>}
     </DockPanelHeader>}
-    <Box sx={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0, bgcolor: "common.black" }}>
+    <Box className="nt-web-game-viewport3-d-22168b-sx-2">
       <Box component="canvas" ref={host.canvasRef} data-game-undo-scope tabIndex={0} aria-label={t("screen_game.viewport.gameViewport3d")}
         onKeyDown={(event) => {
           if (host.playDocument && host.playing) {
@@ -599,12 +584,10 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         onBlur={() => host.inputRef.current.release()}
         onPointerDown={() => host.canvasRef.current?.focus()}
         onContextMenu={(event) => event.preventDefault()}
-        sx={{ display: "block", width: "100%", height: "100%", touchAction: "none", outline: "none",
-          "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: "-2px" } }} />
+        className="nt-web-game-viewport3-d-22168b-sx-3" />
       {editing && <GameOrientationGizmo3D orientation={orientation} orthographic={orthographic} onView={viewAlong}
         onToggleProjection={() => settings.toggle("orthographic")} projectionShortcut={projectionShortcut} />}
-      {!playerOnly && <Caption sx={{ position: "absolute", left: SPACING.md, bottom: SPACING.md, px: SPACING.sm, py: SPACING.micro,
-        borderRadius: BORDER_RADIUS.sm, bgcolor: "background.paper", opacity: 0.85, pointerEvents: "none" }}>{hint}</Caption>}
+      {!playerOnly && <Caption className="nt-web-game-viewport3-d-22168b-sx-4">{hint}</Caption>}
     </Box>
     {playerOnly && host.playDocument && <Caption>{hint}</Caption>}
   </FlexColumn>;

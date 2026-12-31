@@ -1,41 +1,16 @@
-/** @jsxImportSource @emotion/react */
-
 import ReactDOM from "react-dom";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { css } from "@emotion/react";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import CodeIcon from "@mui/icons-material/Code";
-import TextFieldsIcon from "@mui/icons-material/TextFields";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
-import CloseFullscreenIcon from "@mui/icons-material/CloseFullscreen";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import DownloadIcon from "@mui/icons-material/Download";
-import HistoryIcon from "@mui/icons-material/History";
-import SearchIcon from "@mui/icons-material/Search";
-import WrapTextIcon from "@mui/icons-material/WrapText";
-import FormatAlignLeftIcon from "@mui/icons-material/FormatAlignLeft";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import TextDecreaseIcon from "@mui/icons-material/TextDecrease";
-import TextIncreaseIcon from "@mui/icons-material/TextIncrease";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
-import ChatBubbleIcon from "@mui/icons-material/ChatBubble";
+import { CloseOutlinedIcon as CloseIcon, CodeIcon, TextFieldsIcon, FullscreenIcon, FullscreenExitIcon, CloseFullscreenIcon, OpenInFullIcon, DownloadIcon, HistoryIcon, SearchIcon, WrapTextIcon, FormatAlignLeftIcon, DataObjectIcon, AddOutlinedIcon as AddIcon, ChevronRightIcon, AutoAwesomeIcon, TextDecreaseIcon, TextIncreaseIcon, ChatBubbleOutlineIcon, ChatBubbleIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip,
   InspectorSelect,
   LoadingSpinner,
-  MOTION,
-  BORDER_RADIUS,
   SPACING,
-  Z_INDEX,
-  getSpacingPx,
-  reducedMotion,
-  SHADOW,
-  ResizeHandle
+  ResizeHandle,
+  CopyButton,
+  EditorButton,
+  ToolbarIconButton
 } from "../ui_primitives";
 import { CodeHighlightNode, CodeNode } from "@lexical/code";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
@@ -50,11 +25,8 @@ import isEqual from "../../utils/isEqual";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 
-import { CopyButton } from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
+import useMediaQuery from "../../hooks/useMediaQuery";
 import LexicalPlugins from "../textEditor/LexicalEditor";
 import EditorController from "../textEditor/EditorController";
 import EditorStatusBar from "../textEditor/EditorStatusBar";
@@ -83,8 +55,8 @@ import {
   type VariableSyntax
 } from "../textEditor/templateVariables";
 
-import { codeHighlightTheme } from "../textEditor/codeHighlightTheme";
-import { codeHighlightTokenStyles } from "../textEditor/codeHighlightStyles";
+import { codeHighlightTheme } from "@nodetool-ai/document-editor/text";
+import "./TextEditorModal.css";
 
 const initialConfigTemplate = {
   namespace: "TextEditorModal",
@@ -204,498 +176,6 @@ interface TextEditorModalProps {
   showFindReplace?: boolean;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "@keyframes modalSlideIn": {
-      "0%": {
-        opacity: 0,
-        transform: "scale(0.97) translateY(8px)"
-      },
-      "100%": {
-        opacity: 1,
-        transform: "scale(1) translateY(0)"
-      }
-    },
-    "@keyframes pulseGlow": {
-      "0%, 100%": { opacity: 0.6 },
-      "50%": { opacity: 1 }
-    },
-    ".modal-overlay": {
-      position: "fixed",
-      top: "72px",
-      left: "51px",
-      width: "calc(100vw - 51px)",
-      height: "fit-content",
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.md)} 0 ${getSpacingPx(SPACING.md)}`,
-      backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.6)`,
-      backdropFilter: "blur(12px) saturate(150%)",
-      WebkitBackdropFilter: "blur(12px) saturate(150%)",
-      zIndex: theme.zIndex.popover,
-      display: "flex",
-      justifyContent: "center",
-      alignItems: "flex-start",
-      transition: MOTION.all
-    },
-    ".modal-overlay.fullscreen": {
-      top: 0,
-      left: 0,
-      width: "100vw",
-      height: "100dvh",
-      padding: 0,
-      backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.85)`
-    },
-    ".modal-content": {
-      background: `linear-gradient(160deg,
-        rgba(${theme.vars.palette.background.paperChannel} / 0.96),
-        rgba(${theme.vars.palette.background.defaultChannel} / 0.99))`,
-      backdropFilter: "blur(24px) saturate(180%)",
-      WebkitBackdropFilter: "blur(24px) saturate(180%)",
-      color: theme.vars.palette.text.primary,
-      fontSize: "var(--fontSizeBig)",
-      width: "100%",
-      maxWidth: "2400px",
-      height: "100%",
-      margin: "auto",
-      display: "flex",
-      flexDirection: "column",
-      position: "relative",
-      border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.1)`,
-      borderRadius: theme.vars.rounded.dialog,
-      boxShadow: `${SHADOW(theme).xl},
-        0 0 0 1px ${theme.vars.palette.c_overlay} inset,
-        0 1px 0 0 ${theme.vars.palette.c_overlay} inset`,
-      overflow: "hidden",
-      transition: MOTION.all,
-      animation: `modalSlideIn ${MOTION.slow} forwards`
-    },
-    ".modal-content.fullscreen": {
-      width: "100%",
-      maxWidth: "100%",
-      height: "100%",
-      borderRadius: 0,
-      border: "none",
-      background: theme.vars.palette.background.default,
-      animation: "none"
-    },
-    ".modal-header": {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xl),
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-      minHeight: "3.4em",
-      position: "relative",
-      background: `linear-gradient(90deg,
-        rgba(${theme.vars.palette.background.defaultChannel} / 0.5) 0%,
-        rgba(${theme.vars.palette.background.defaultChannel} / 0.15) 100%)`,
-      zIndex: Z_INDEX.raised,
-      "&::after": {
-        content: "''",
-        position: "absolute",
-        bottom: 0,
-        left: 0,
-        right: 0,
-        height: "1px",
-        background: `linear-gradient(90deg,
-          rgba(${theme.vars.palette.common.whiteChannel} / 0.08),
-          rgba(${theme.vars.palette.common.whiteChannel} / 0.02) 60%,
-          transparent 100%)`
-      }
-    },
-    ".header-left": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.lg),
-      minWidth: 0,
-      flex: 1
-    },
-    ".editor-icon-badge": {
-      flexShrink: 0,
-      width: "2.4em",
-      height: "2.4em",
-      borderRadius: BORDER_RADIUS.lg,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: theme.vars.palette.primary.main,
-      background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-      border: `1px solid rgba(${theme.vars.palette.primary.mainChannel} / 0.25)`,
-      svg: { fontSize: "var(--fontSizeBig)" }
-    },
-    ".title-and-description": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.micro),
-      minWidth: 0,
-      overflow: "hidden"
-    },
-    ".breadcrumb": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.disabled,
-      whiteSpace: "nowrap",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      ".crumb-sep": {
-        margin: `0 ${getSpacingPx(SPACING.xs)}`,
-        opacity: 0.5
-      },
-      ".crumb-current": {
-        color: theme.vars.palette.text.secondary
-      }
-    },
-    ".title-row": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      minWidth: 0,
-      h4: {
-        cursor: "default",
-        fontWeight: 600,
-        margin: 0,
-        fontSize: "var(--fontSizeBig)",
-        letterSpacing: "-0.01em",
-        color: theme.vars.palette.text.primary,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap"
-      }
-    },
-    ".type-badge": {
-      flexShrink: 0,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.pill,
-      fontSize: "var(--fontSizeSmaller)",
-      fontFamily: theme.fontFamily2,
-      letterSpacing: "0.03em",
-      color: theme.vars.palette.text.secondary,
-      backgroundColor: `rgba(${theme.vars.palette.common.whiteChannel} / 0.07)`,
-      border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.08)`
-    },
-    ".actions": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.xs),
-      alignItems: "center",
-      flexWrap: "nowrap"
-    },
-    ".modal-toolbar": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.xl)}`,
-      backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.3)`,
-      borderBottom: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.04)`,
-      flexWrap: "wrap",
-      ".toolbar-side": {
-        display: "flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.sm)
-      },
-      ".toolbar-divider": {
-        width: "1px",
-        height: "1.4em",
-        margin: `0 ${getSpacingPx(SPACING.xs)}`,
-        background: `rgba(${theme.vars.palette.common.whiteChannel} / 0.1)`
-      }
-    },
-    ".tool-btn": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-      cursor: "pointer",
-      color: theme.vars.palette.text.secondary,
-      borderRadius: BORDER_RADIUS.md,
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 500,
-      background: "transparent",
-      border: "1px solid transparent",
-      transition: MOTION.all,
-      whiteSpace: "nowrap",
-      svg: { fontSize: "var(--fontSizeNormal)" },
-      "&:hover": {
-        color: theme.vars.palette.text.primary,
-        background: `rgba(${theme.vars.palette.common.whiteChannel} / 0.06)`
-      },
-      "&.active": {
-        color: theme.vars.palette.primary.main,
-        background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.14)`,
-        borderColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.35)`
-      },
-      "&.icon-only": {
-        padding: getSpacingPx(SPACING.sm)
-      }
-    },
-    ".font-controls": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.micro),
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.md,
-      border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.07)`,
-      background: `rgba(${theme.vars.palette.background.paperChannel} / 0.35)`,
-      ".font-size-value": {
-        minWidth: "2.6em",
-        textAlign: "center",
-        fontSize: "var(--fontSizeSmaller)",
-        fontFamily: theme.fontFamily2,
-        color: theme.vars.palette.text.secondary
-      }
-    },
-    ".modal-body": {
-      position: "relative",
-      flex: 1,
-      display: "flex",
-      flexDirection: "row",
-      padding: 0,
-      background: "transparent",
-      height: "100%",
-      overflow: "hidden",
-      ".editor": {
-        flex: 1,
-        width: "100%",
-        fontSize: "var(--editor-font-size, var(--fontSizeNormal))",
-        lineHeight: "1.7",
-        color: theme.vars.palette.text.secondary,
-        outline: "none",
-        overflow: "auto !important",
-        height: "100%",
-        padding: "1.5em 2em 1.5em 3em",
-        pre: {
-          height: "100%",
-          overflowWrap: "break-word",
-          fontFamily: "var(--fontFamily2)",
-          fontVariantLigatures: "common-ligatures"
-        },
-        textarea: {
-          overflowWrap: "break-word",
-          height: "100% !important",
-          width: "100% !important",
-          fontFamily: "inherit"
-        },
-        "&.word-wrap": {
-          whiteSpace: "pre-wrap",
-          pre: { whiteSpace: "pre-wrap !important" },
-          textarea: { whiteSpace: "pre-wrap !important" }
-        },
-        "&.no-wrap": {
-          whiteSpace: "pre",
-          pre: { whiteSpace: "pre !important" },
-          textarea: { whiteSpace: "pre !important" }
-        },
-        ...codeHighlightTokenStyles(theme)
-      },
-      /* highlighted {{ variable }} tokens inside Monaco */
-      ".editor-variable-token": {
-        color: `${theme.vars.palette.primary.light} !important`,
-        backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-        borderRadius: BORDER_RADIUS.sm,
-        fontWeight: 600
-      },
-      ".editor-pane": {
-        flex: 1,
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
-        height: "100%",
-        overflow: "hidden",
-        position: "relative",
-        backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.3)`,
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.04)`
-      },
-      ".assistant-pane": {
-        width: "100%",
-        minWidth: 0,
-        maxWidth: "none",
-        background: `linear-gradient(180deg,
-          rgba(${theme.vars.palette.background.paperChannel} / 0.6) 0%,
-          rgba(${theme.vars.palette.background.paperChannel} / 0.4) 100%)`,
-        display: "flex",
-        flexDirection: "column",
-        height: "100%",
-        overflow: "hidden",
-        boxShadow: `-1px 0 0 rgba(${theme.vars.palette.common.whiteChannel} / 0.06),
-          ${SHADOW(theme).panelRight}`,
-        position: "relative",
-        ".assistant-header": {
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: getSpacingPx(SPACING.md),
-          padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.lg)}`,
-          flexShrink: 0,
-          borderBottom: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.05)`,
-          ".assistant-id": {
-            display: "flex",
-            alignItems: "center",
-            gap: getSpacingPx(SPACING.md),
-            minWidth: 0
-          },
-          ".assistant-avatar": {
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: "1.9em",
-            height: "1.9em",
-            borderRadius: BORDER_RADIUS.md,
-            color: theme.vars.palette.primary.main,
-            background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.14)`,
-            svg: { fontSize: "var(--fontSizeNormal)" }
-          },
-          ".assistant-meta": {
-            display: "flex",
-            flexDirection: "column",
-            lineHeight: 1.2,
-            minWidth: 0
-          },
-          ".assistant-name": {
-            fontSize: "var(--fontSizeSmall)",
-            fontWeight: 600,
-            color: theme.vars.palette.text.primary
-          },
-          ".assistant-sub": {
-            fontSize: "var(--fontSizeSmaller)",
-            color: theme.vars.palette.text.disabled,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap"
-          },
-          ".assistant-head-actions": {
-            display: "flex",
-            gap: getSpacingPx(SPACING.micro),
-            flexShrink: 0
-          }
-        },
-        ".chat-view": {
-          padding: `0 ${theme.spacing(SPACING.lg)} ${theme.spacing(
-            SPACING.lg
-          )} ${theme.spacing(SPACING.lg)} !important`,
-          minHeight: 0,
-          flex: 1
-        },
-        ".chat-thread-container": {
-          paddingBottom: getSpacingPx(SPACING.md)
-        },
-        ".chat-input-section": {
-          width: "100% !important",
-          maxWidth: "100% !important",
-          margin: "0 !important",
-          padding: "0 !important"
-        },
-        ".chat-composer-wrapper": {
-          width: "100% !important"
-        }
-      }
-    },
-    ".button": {
-      padding: theme.spacing(SPACING.sm),
-      minWidth: "32px",
-      minHeight: "32px",
-      cursor: "pointer",
-      color: theme.vars.palette.text.secondary,
-      borderRadius: BORDER_RADIUS.lg,
-      fontSize: "var(--fontSizeNormal)",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      background: "transparent",
-      border: "1px solid transparent",
-      transition: MOTION.all,
-      "&:hover": {
-        color: theme.vars.palette.primary.main,
-        background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-        boxShadow: `0 0 12px rgba(${theme.vars.palette.primary.mainChannel} / 0.15)`,
-        transform: "scale(1.05)"
-      },
-      "&.active": {
-        color: theme.vars.palette.primary.main,
-        background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.16)`
-      },
-      "&:active": {
-        transform: "scale(0.97)"
-      }
-    },
-    ".button-close": {
-      marginLeft: getSpacingPx(SPACING.xs),
-      border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.08)`,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.error.main,
-        borderColor: theme.vars.palette.error.main,
-        color: theme.vars.palette.common.white,
-        boxShadow: `0 4px 16px rgba(${theme.vars.palette.error.mainChannel} / 0.4)`,
-        transform: "scale(1.05)"
-      }
-    },
-    ".button-ghost": {
-      padding: getSpacingPx(SPACING.xs),
-      cursor: "pointer",
-      color: theme.vars.palette.grey[400],
-      fontSize: "var(--fontSizeNormal)",
-      borderRadius: BORDER_RADIUS.md,
-      background: "transparent",
-      border: "1px solid transparent",
-      minWidth: "28px",
-      minHeight: "28px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      transition: MOTION.all,
-      svg: { fontSize: "var(--fontSizeNormal)" },
-      "&:hover": {
-        color: theme.vars.palette.primary.light,
-        background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.1)`
-      }
-    },
-    ".loading-container": {
-      display: "flex",
-      justifyContent: "center",
-      alignItems: "center",
-      height: "100%",
-      animation: `pulseGlow ${MOTION.pulse} infinite`,
-      ...reducedMotion({ animation: "none" })
-    },
-    "@media (max-width: 1200px)": {
-      ".modal-content": { width: "96%" }
-    },
-    "@media (max-width: 900px)": {
-      ".modal-body": { flexDirection: "column" },
-      ".assistant-pane": {
-        width: "100% !important",
-        minWidth: "unset !important",
-        maxWidth: "unset !important",
-        borderLeft: "none",
-        borderTop: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.06)`,
-        height: "40%"
-      }
-    },
-    "@media (max-width: 599.95px)": {
-      ".modal-overlay": {
-        top: 0,
-        left: 0,
-        width: "100vw",
-        height: "100dvh",
-        maxHeight: "100dvh",
-        padding: 0,
-        alignItems: "stretch"
-      },
-      ".modal-content, .modal-content.fullscreen": {
-        width: "100vw",
-        maxWidth: "100vw",
-        height: "100dvh !important",
-        maxHeight: "100dvh",
-        margin: 0,
-        borderRadius: 0,
-        border: "none",
-        animation: "none"
-      },
-      ".modal-resize-handle": { display: "none" },
-      ".breadcrumb": { display: "none" }
-    }
-  });
-
 const TextEditorModal = ({
   value,
   onChange,
@@ -712,8 +192,6 @@ const TextEditorModal = ({
   showFindReplace = true
 }: TextEditorModalProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const modalStyles = useMemo(() => styles(theme), [theme]);
   const modalOverlayRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -1183,10 +661,7 @@ const TextEditorModal = ({
   const showAssistant = assistantVisible && !focusMode;
 
   const content = (
-    <div
-      className={`text-editor-modal ${readOnly ? "read-only" : ""}`}
-      css={modalStyles}
-    >
+    <div className={`text-editor-modal ${readOnly ? "read-only" : ""}`}>
       <div
         className={`modal-overlay ${isFullscreen ? "fullscreen" : ""}`}
         role="presentation"
@@ -1240,104 +715,84 @@ const TextEditorModal = ({
             </div>
             <div className="actions">
               {!readOnly && (
-                <Tooltip title={t("i18n-next1.textEditor.revert")}>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={handleRevert}
-                    aria-label={t("i18n-next1.textEditor.revert")}
-                  >
-                    <HistoryIcon />
-                  </button>
-                </Tooltip>
-              )}
-              <Tooltip title={t("i18n-next1.textEditor.download")}>
-                <button
-                  type="button"
+                <ToolbarIconButton
                   className="button"
-                  onClick={handleDownload}
-                  aria-label={t("i18n-next1.textEditor.download")}
-                >
-                  <DownloadIcon />
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={
+                  tooltip={t("i18n-next1.textEditor.revert")}
+                  ariaLabel={t("i18n-next1.textEditor.revert")}
+                  icon={<HistoryIcon />}
+                  onClick={handleRevert}
+                />
+              )}
+              <ToolbarIconButton
+                className="button"
+                tooltip={t("i18n-next1.textEditor.download")}
+                ariaLabel={t("i18n-next1.textEditor.download")}
+                icon={<DownloadIcon />}
+                onClick={handleDownload}
+              />
+              <ToolbarIconButton
+                className="button"
+                active={assistantVisible}
+                tooltip={
                   assistantVisible
                     ? t("i18n-next1.textEditor.hideAssistant")
                     : t("i18n-next1.textEditor.showAssistant")
                 }
-              >
-                <button
-                  type="button"
-                  className={`button ${assistantVisible ? "active" : ""}`}
-                  onClick={toggleAssistantVisible}
-                  aria-label={
-                    assistantVisible
-                      ? t("i18n-next1.textEditor.hideAssistant")
-                      : t("i18n-next1.textEditor.showAssistant")
-                  }
-                >
-                  {assistantVisible ? (
+                ariaLabel={
+                  assistantVisible
+                    ? t("i18n-next1.textEditor.hideAssistant")
+                    : t("i18n-next1.textEditor.showAssistant")
+                }
+                icon={
+                  assistantVisible ? (
                     <ChatBubbleIcon />
                   ) : (
                     <ChatBubbleOutlineIcon />
-                  )}
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={
+                  )
+                }
+                onClick={toggleAssistantVisible}
+              />
+              <ToolbarIconButton
+                className="button"
+                active={focusMode}
+                tooltip={
                   focusMode
                     ? t("i18n-next1.textEditor.exitFocusMode")
                     : t("i18n-next1.textEditor.focusModeTooltip")
                 }
-              >
-                <button
-                  type="button"
-                  className={`button ${focusMode ? "active" : ""}`}
-                  onClick={() => setFocusMode((v) => !v)}
-                  aria-label={
-                    focusMode
-                      ? t("i18n-next1.textEditor.exitFocusMode")
-                      : t("i18n-next1.textEditor.focusMode")
-                  }
-                >
-                  {focusMode ? <OpenInFullIcon /> : <CloseFullscreenIcon />}
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={
+                ariaLabel={
+                  focusMode
+                    ? t("i18n-next1.textEditor.exitFocusMode")
+                    : t("i18n-next1.textEditor.focusMode")
+                }
+                icon={focusMode ? <OpenInFullIcon /> : <CloseFullscreenIcon />}
+                onClick={() => setFocusMode((v) => !v)}
+              />
+              <ToolbarIconButton
+                className="button"
+                tooltip={
                   isFullscreen
                     ? t("i18n-next1.textEditor.exitFullscreen")
                     : t("i18n-next1.textEditor.fullscreen")
                 }
-              >
-                <button
-                  type="button"
-                  className="button"
-                  onClick={toggleFullscreen}
-                  aria-label={
-                    isFullscreen
-                      ? t("i18n-next1.textEditor.exitFullscreen")
-                      : t("i18n-next1.textEditor.fullscreen")
-                  }
-                >
-                  {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={t("i18n-next1.textEditor.closeEditor")}
+                ariaLabel={
+                  isFullscreen
+                    ? t("i18n-next1.textEditor.exitFullscreen")
+                    : t("i18n-next1.textEditor.fullscreen")
+                }
+                icon={
+                  isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />
+                }
+                onClick={toggleFullscreen}
+              />
+              <ToolbarIconButton
+                className="button button-close"
+                tooltip={t("i18n-next1.textEditor.closeEditor")}
                 shortcut={["Esc"]}
-              >
-                <button
-                  type="button"
-                  className="button button-close"
-                  onClick={onClose}
-                  aria-label={t("i18n-next1.textEditor.closeEditor")}
-                >
-                  <CloseIcon />
-                </button>
-              </Tooltip>
+                ariaLabel={t("i18n-next1.textEditor.closeEditor")}
+                icon={<CloseIcon />}
+                onClick={onClose}
+              />
             </div>
           </div>
 
@@ -1345,26 +800,21 @@ const TextEditorModal = ({
             <div className="modal-toolbar">
               <div className="toolbar-side">
                 {!readOnly && (
-                  <Tooltip
-                    title={
+                  <ToolbarIconButton
+                    className="tool-btn icon-only"
+                    tooltip={
                       isCodeEditor
                         ? t("i18n-next1.textEditor.switchRichText")
                         : t("i18n-next1.textEditor.switchCodeEditor")
                     }
-                  >
-                    <button
-                      type="button"
-                      className="tool-btn icon-only"
-                      onClick={handleToggleEditorMode}
-                      aria-label={
-                        isCodeEditor
-                          ? t("i18n-next1.textEditor.switchRichText")
-                          : t("i18n-next1.textEditor.switchCodeEditor")
-                      }
-                    >
-                      {isCodeEditor ? <TextFieldsIcon /> : <CodeIcon />}
-                    </button>
-                  </Tooltip>
+                    ariaLabel={
+                      isCodeEditor
+                        ? t("i18n-next1.textEditor.switchRichText")
+                        : t("i18n-next1.textEditor.switchCodeEditor")
+                    }
+                    icon={isCodeEditor ? <TextFieldsIcon /> : <CodeIcon />}
+                    onClick={handleToggleEditorMode}
+                  />
                 )}
                 <InspectorSelect
                   label={t("i18n-next1.textEditor.language")}
@@ -1373,75 +823,64 @@ const TextEditorModal = ({
                   onChange={setLanguage}
                 />
                 <span className="toolbar-divider" />
-                <button
-                  type="button"
+                <EditorButton
                   className="tool-btn"
+                  startIcon={<SearchIcon />}
                   onClick={handleFindClick}
                 >
-                  <SearchIcon />
                   {t("i18n-next1.textEditor.find")}
-                </button>
+                </EditorButton>
                 {!readOnly && (
-                  <button
-                    type="button"
+                  <EditorButton
                     className="tool-btn"
+                    startIcon={<FormatAlignLeftIcon />}
                     onClick={handleFormatClick}
                   >
-                    <FormatAlignLeftIcon />
                     {t("i18n-next1.textEditor.format")}
-                  </button>
+                  </EditorButton>
                 )}
-                <button
-                  type="button"
+                <EditorButton
                   className={`tool-btn ${wordWrapEnabled ? "active" : ""}`}
+                  startIcon={<WrapTextIcon />}
                   onClick={handleToggleWordWrap}
                 >
-                  <WrapTextIcon />
                   {t("i18n-next1.textEditor.wrap")}
-                </button>
+                </EditorButton>
                 <span className="toolbar-divider" />
-                <button
-                  type="button"
+                <EditorButton
                   className={`tool-btn ${showVariablesPanel ? "active" : ""}`}
+                  startIcon={<DataObjectIcon />}
                   onClick={toggleVariables}
                 >
-                  <DataObjectIcon />
                   {t("i18n-next1.textEditor.variables")}
-                </button>
+                </EditorButton>
                 {!readOnly && (
-                  <button
-                    type="button"
+                  <EditorButton
                     className="tool-btn"
+                    startIcon={<AddIcon />}
                     onClick={handleInsertVarClick}
                   >
-                    <AddIcon />
                     {t("i18n-next1.textEditor.insertVariable")}
-                  </button>
+                  </EditorButton>
                 )}
               </div>
               <div className="toolbar-side">
                 <div className="font-controls">
-                  <Tooltip title={t("i18n-next1.textEditor.decreaseFontSize")}>
-                    <button
-                      type="button"
-                      className="button-ghost"
-                      onClick={() => changeFontSize(-1)}
-                      aria-label={t("i18n-next1.textEditor.decreaseFontSize")}
-                    >
-                      <TextDecreaseIcon />
-                    </button>
-                  </Tooltip>
+                  <ToolbarIconButton
+                    className="button-ghost"
+                    tooltip={t("i18n-next1.textEditor.decreaseFontSize")}
+                    ariaLabel={t("i18n-next1.textEditor.decreaseFontSize")}
+                    icon={<TextDecreaseIcon />}
+                    onClick={() => changeFontSize(-1)}
+                  />
                   <span className="font-size-value">{fontSize}</span>
-                  <Tooltip title={t("i18n-next1.textEditor.increaseFontSize")}>
-                    <button
-                      type="button"
-                      className="button-ghost"
-                      onClick={() => changeFontSize(1)}
-                      aria-label={t("i18n-next1.textEditor.increaseFontSize")}
-                    >
-                      <TextIncreaseIcon />
-                    </button>
-                  </Tooltip>
+                  <ToolbarIconButton
+                    className="button-ghost"
+                    tooltip={t("i18n-next1.textEditor.increaseFontSize")}
+                    ariaLabel={t("i18n-next1.textEditor.increaseFontSize")}
+                    icon={<TextIncreaseIcon />}
+                    onClick={() => changeFontSize(1)}
+                  />
                 </div>
                 <CopyButton value={currentText} buttonSize="small" />
               </div>
@@ -1470,7 +909,7 @@ const TextEditorModal = ({
               <EditorInsertionProvider value={insertIntoEditor}>
                 <div className="editor-pane">
                   {isCodeEditor ? (
-                    <div style={{ height: "100%" }}>
+                    <div className="editor-monaco-wrapper">
                       {MonacoEditor ? (
                         <MonacoEditor
                           value={currentText}
@@ -1495,39 +934,18 @@ const TextEditorModal = ({
                           }}
                         />
                       ) : monacoLoadError ? (
-                        <div
-                          style={{
-                            height: "100%",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            color: theme.vars.palette.warning.main
-                          }}
-                        >
+                        <div className="editor-monaco-error">
                           {monacoLoadError}
                         </div>
                       ) : (
-                        <div
-                          style={{
-                            height: "100%",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center"
-                          }}
-                        >
+                        <div className="editor-monaco-loading">
                           <LoadingSpinner />
                         </div>
                       )}
                     </div>
                   ) : (
                     <LexicalComposer initialConfig={editorConfig}>
-                      <div
-                        style={{
-                          height: "100%",
-                          display: "flex",
-                          flexDirection: "column"
-                        }}
-                      >
+                      <div className="editor-lexical-wrapper">
                         <EditorController
                           onCanUndoChange={setCanUndo}
                           onCanRedoChange={setCanRedo}
@@ -1597,30 +1015,20 @@ const TextEditorModal = ({
                           </div>
                         </div>
                         <div className="assistant-head-actions">
-                          <Tooltip title={t("i18n-next1.textEditor.newChat")}>
-                            <button
-                              type="button"
-                              className="button-ghost"
-                              onClick={() => void createNewThread()}
-                              aria-label={t("i18n-next1.textEditor.newChat")}
-                            >
-                              <AddIcon />
-                            </button>
-                          </Tooltip>
-                          <Tooltip
-                            title={t("i18n-next1.textEditor.hideAssistant")}
-                          >
-                            <button
-                              type="button"
-                              className="button-ghost"
-                              onClick={toggleAssistantVisible}
-                              aria-label={t(
-                                "i18n-next1.textEditor.hideAssistant"
-                              )}
-                            >
-                              <ChevronRightIcon />
-                            </button>
-                          </Tooltip>
+                          <ToolbarIconButton
+                            className="button-ghost"
+                            tooltip={t("i18n-next1.textEditor.newChat")}
+                            ariaLabel={t("i18n-next1.textEditor.newChat")}
+                            icon={<AddIcon />}
+                            onClick={() => void createNewThread()}
+                          />
+                          <ToolbarIconButton
+                            className="button-ghost"
+                            tooltip={t("i18n-next1.textEditor.hideAssistant")}
+                            ariaLabel={t("i18n-next1.textEditor.hideAssistant")}
+                            icon={<ChevronRightIcon />}
+                            onClick={toggleAssistantVisible}
+                          />
                         </div>
                       </div>
                       <ChatView

@@ -2,11 +2,9 @@ import React, { memo } from "react";
 import { Text, FlexRow, Card, Chip } from "../ui_primitives";
 import { CalendarEvent, Datetime } from "../../stores/ApiTypes";
 import { formatDateTime } from "../../utils/formatUtils";
-import EventIcon from "@mui/icons-material/Event";
-import LocationOnIcon from "@mui/icons-material/LocationOn";
-import NotesIcon from "@mui/icons-material/Notes";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
+import { EventIcon, LocationOnIcon, NotesIcon, AccessTimeIcon } from "@nodetool-ai/ui/icons";
 import { isString } from "../../utils/typePredicates";
+import "./CalendarEventView.css";
 
 interface CalendarEventViewProps {
   event: CalendarEvent;
@@ -29,24 +27,24 @@ const formatDatetime = (dt: Datetime | string | null | undefined): string => {
 
 const CalendarEventView: React.FC<CalendarEventViewProps> = ({ event }) => {
   return (
-    <Card sx={{ minWidth: 275, maxWidth: 600, m: 1, boxShadow: 3 }} padding="normal">
-      <FlexRow align="center" sx={{ mb: 2 }}>
-        <EventIcon color="primary" sx={{ mr: 1 }} />
+    <Card className="nt-web-calendar-event-view-f70935-sx-1" padding="normal">
+      <FlexRow align="center" className="nt-web-calendar-event-view-f70935-sx-2">
+        <EventIcon color="primary" className="nt-web-calendar-event-view-f70935-sx-3" />
         <Text size="normal" weight={600} component="div">
           {event.title}
         </Text>
       </FlexRow>
 
-      <FlexRow align="center" sx={{ mb: 1 }}>
-        <AccessTimeIcon fontSize="small" color="action" sx={{ mr: 1 }} />
+      <FlexRow align="center" className="nt-web-calendar-event-view-f70935-sx-4">
+        <AccessTimeIcon fontSize="small" color="action" className="nt-web-calendar-event-view-f70935-sx-3" />
         <Text size="small" color="secondary">
           {formatDatetime(event.start_date)} - {formatDatetime(event.end_date)}
         </Text>
       </FlexRow>
 
       {event.location && (
-        <FlexRow align="center" sx={{ mb: 1 }}>
-          <LocationOnIcon fontSize="small" color="action" sx={{ mr: 1 }} />
+        <FlexRow align="center" className="nt-web-calendar-event-view-f70935-sx-4">
+          <LocationOnIcon fontSize="small" color="action" className="nt-web-calendar-event-view-f70935-sx-3" />
           <Text size="small" color="secondary">
             {event.location}
           </Text>
@@ -54,15 +52,15 @@ const CalendarEventView: React.FC<CalendarEventViewProps> = ({ event }) => {
       )}
 
       {event.calendar && (
-        <div style={{ marginBottom: 8, marginTop: 8 }}>
+        <div className="nt-calendar-event-chip-wrap">
           <Chip label={event.calendar} size="small" variant="outlined" />
         </div>
       )}
 
       {event.notes && (
-        <FlexRow align="flex-start" sx={{ mt: 2 }}>
-          <NotesIcon fontSize="small" color="action" sx={{ mr: 1, mt: 0.5 }} />
-          <Text size="small" sx={{ whiteSpace: "pre-wrap" }}>
+        <FlexRow align="flex-start" className="nt-web-calendar-event-view-f70935-sx-5">
+          <NotesIcon fontSize="small" color="action" className="nt-web-calendar-event-view-f70935-sx-6" />
+          <Text size="small" className="nt-web-calendar-event-view-f70935-sx-7">
             {event.notes}
           </Text>
         </FlexRow>

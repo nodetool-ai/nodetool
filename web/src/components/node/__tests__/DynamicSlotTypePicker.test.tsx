@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import DynamicSlotTypePicker from "../DynamicSlotTypePicker";
 import type { NodeMetadata, TypeMetadata } from "../../../stores/ApiTypes";
 
@@ -20,14 +19,14 @@ const renderPicker = (
 ) => {
   const onChange = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DynamicSlotTypePicker
         propertyName="picture"
         value={type("any")}
         onChange={onChange}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onChange };
 };

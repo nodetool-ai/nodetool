@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { AlertBanner } from "../components/ui_primitives/AlertBanner";
+import { AlertBanner } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Feedback/AlertBanner",

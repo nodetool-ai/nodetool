@@ -9,45 +9,23 @@
  */
 
 import React, { memo, useMemo, useState } from "react";
-import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 
 import { useCreativeCanvas } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import { SHOT_STILL_HEIGHT } from "./layout";
 import { placeInShot } from "./placeInShot";
 import type { StoryboardShotItem } from "./types";
 import { deserializeDragData } from "../../lib/dragdrop/serialization";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { useSceneClipPlaybackStore } from "../../stores/storyboard/SceneClipPlaybackStore";
+import {
+  useCanvasSceneClipPlaybackStore,
+  useCanvasStoryboardStore
+} from "./creativeCanvasHost";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  MOTION,
-  ResponsiveImage,
-  SPACING,
-  Text,
-  reducedMotion
-} from "../ui_primitives";
-
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
+import { Box, Caption, FlexColumn, FlexRow, ResponsiveImage, Text } from "../ui_primitives";
+import "./StoryboardShotNode.css";
 
 const shotKeyframeLocator = (shot: Shot | undefined): string | null => {
   if (shot?.keyframe?.asset_id) {
@@ -65,16 +43,15 @@ const StoryboardShotNodeInner = ({
   id,
   data,
   selected
-}: NodeProps<CanvasNode>): React.ReactElement => {
+}: CanvasNodeProps): React.ReactElement => {
   const item = data.item as StoryboardShotItem;
-  const theme = useTheme();
   const [dragOver, setDragOver] = useState(false);
 
   const canvasDropTarget = useCreativeCanvas((state) => state.dropTargetShotId === id);
   const projectId = useCreativeCanvas((state) => state.projectId);
   const isDropTarget = dragOver || canvasDropTarget;
 
-  const board = useStoryboardStore((state) => state.boards[item.storyboardId]);
+  const board = useCanvasStoryboardStore((state) => state.boards[item.storyboardId]);
   const shot = useMemo(
     () => board?.shots.find((candidate) => candidate.id === item.shotId),
     [board?.shots, item.shotId]
@@ -94,12 +71,12 @@ const StoryboardShotNodeInner = ({
 
   // While the shot's window of a scene clip plays, the strip's player shows
   // through this node in place of the still.
-  const playing = useSceneClipPlaybackStore(
+  const playing = useCanvasSceneClipPlaybackStore(
     (state) =>
       state.playback?.surfaceId === item.stripId &&
       state.playback.currentShotId === item.shotId
   );
-  const togglePlayingClip = useSceneClipPlaybackStore((state) =>
+  const togglePlayingClip = useCanvasSceneClipPlaybackStore((state) =>
     playing ? state.playback?.toggle : undefined
   );
 
@@ -163,15 +140,15 @@ const StoryboardShotNodeInner = ({
     }
   };
 
-  const outlineColor = isDropTarget
-    ? theme.vars.palette.primary.main
+  const outlineState = isDropTarget
+    ? "drop"
     : picked || approved
-      ? theme.vars.palette.success.main
+      ? "picked"
       : selected
-        ? theme.vars.palette.primary.main
+        ? "selected"
         : focused
-          ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.65)`
-          : "transparent";
+          ? "focused"
+          : undefined;
 
   return (
     <Box
@@ -182,69 +159,22 @@ const StoryboardShotNodeInner = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      sx={{
-        position: "relative",
-        width: "100%",
-        height: "100%"
-      }}
+      className="nt-web-storyboard-shot-node-8ee86f-sx-1"
     >
-      <Handle
-        type="source"
-        position={Position.Top}
-        style={hiddenHandleSx}
-        isConnectable={false}
-      />
-      <Handle
-        type="target"
-        position={Position.Top}
-        style={hiddenHandleSx}
-        isConnectable={false}
-      />
-
       <FlexColumn
-        sx={{
-          width: "100%",
-          height: "100%",
-          borderRadius: BORDER_RADIUS.sm,
-          bgcolor: playing
-            ? "transparent"
-            : theme.vars.palette.background.default,
-          border: `1px solid ${
-            isDropTarget || selected
-              ? theme.vars.palette.primary.main
-              : theme.vars.palette.divider
-          }`,
-          outline:
-            outlineColor !== "transparent"
-              ? `${isDropTarget || picked || approved ? 3 : 2}px solid ${outlineColor}`
-              : "none",
-          outlineOffset: isDropTarget ? 2 : picked || approved ? 3 : 1,
-          boxShadow: isDropTarget
-            ? `0 0 0 4px rgb(${theme.vars.palette.primary.mainChannel} / 0.28)`
-            : "none",
-          overflow: "hidden",
-          boxSizing: "border-box",
-          opacity: setAside && !isDropTarget ? 0.32 : 1,
-          filter: setAside && !isDropTarget ? "grayscale(0.9)" : "none",
-          transition: MOTION.all,
-          ...reducedMotion({ transition: MOTION.none })
-        }}
+        data-playing={playing ? "true" : undefined}
+        data-outline={outlineState}
+        data-selected={selected ? "true" : undefined}
+        data-set-aside={setAside && !isDropTarget ? "true" : undefined}
+        className="nt-web-storyboard-shot-node-8ee86f-sx-2"
       >
         <FlexRow
           align="center"
           justify="center"
           onClick={togglePlayingClip}
-          sx={{
-            position: "relative",
-            width: "100%",
-            height: SHOT_STILL_HEIGHT,
-            flexShrink: 0,
-            bgcolor: playing
-              ? "transparent"
-              : theme.vars.palette.background.paper,
-            overflow: "hidden",
-            cursor: playing ? "pointer" : undefined
-          }}
+          data-playing={playing ? "true" : undefined}
+          style={{ height: SHOT_STILL_HEIGHT }}
+          className="nt-web-storyboard-shot-node-8ee86f-sx-3"
         >
           {playing ? null : locator ? (
             <ResponsiveImage
@@ -252,7 +182,7 @@ const StoryboardShotNodeInner = ({
               preferThumbnail
               alt={caption}
               fit="cover"
-              sx={{ width: "100%", height: "100%", pointerEvents: "none" }}
+              className="nt-web-storyboard-shot-node-8ee86f-sx-4"
             />
           ) : (
             <Caption color="secondary">{`Shot ${badge}`}</Caption>
@@ -262,22 +192,9 @@ const StoryboardShotNodeInner = ({
             <FlexRow
               align="center"
               justify="center"
-              sx={{
-                position: "absolute",
-                inset: 0,
-                bgcolor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.24)`,
-                pointerEvents: "none"
-              }}
+              className="nt-web-storyboard-shot-node-8ee86f-sx-5"
             >
-              <Box
-                sx={{
-                  px: SPACING.md,
-                  py: SPACING.xs,
-                  borderRadius: BORDER_RADIUS.pill,
-                  bgcolor: theme.vars.palette.primary.main,
-                  color: theme.vars.palette.primary.contrastText
-                }}
-              >
+              <Box className="nt-web-storyboard-shot-node-8ee86f-sx-6">
                 <Text size="smaller" weight={600} color="inherit">
                   {locator ? "Replace still" : "Place still"}
                 </Text>
@@ -286,17 +203,7 @@ const StoryboardShotNodeInner = ({
           )}
 
           {/* Shot index badge */}
-          <Box
-            sx={{
-              position: "absolute",
-              top: SPACING.xs,
-              left: SPACING.xs,
-              px: SPACING.xs,
-              py: SPACING.micro,
-              borderRadius: BORDER_RADIUS.xs,
-              bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.84)`
-            }}
-          >
+          <Box className="nt-web-storyboard-shot-node-8ee86f-sx-7">
             <Text size="smaller" weight={600}>
               {badge}
             </Text>
@@ -305,40 +212,15 @@ const StoryboardShotNodeInner = ({
           {/* Decision or focus badge */}
           {(picked || approved || setAside) ? (
             <Box
-              sx={{
-                position: "absolute",
-                top: SPACING.xs,
-                right: SPACING.xs,
-                px: SPACING.sm,
-                py: SPACING.micro,
-                borderRadius: BORDER_RADIUS.pill,
-                bgcolor:
-                  picked || approved
-                    ? theme.vars.palette.success.main
-                    : theme.vars.palette.background.paper,
-                color:
-                  picked || approved
-                    ? theme.vars.palette.success.contrastText
-                    : theme.vars.palette.text.primary
-              }}
+              data-highlighted={picked || approved ? "true" : undefined}
+              className="nt-web-storyboard-shot-node-8ee86f-sx-8"
             >
               <Text size="smaller" weight={600} color="inherit">
                 {approved ? "Approved" : picked ? "Picked" : "Set aside"}
               </Text>
             </Box>
           ) : focused ? (
-            <Box
-              sx={{
-                position: "absolute",
-                top: SPACING.xs,
-                right: SPACING.xs,
-                px: SPACING.xs,
-                py: SPACING.micro,
-                borderRadius: BORDER_RADIUS.pill,
-                bgcolor: theme.vars.palette.primary.main,
-                color: theme.vars.palette.primary.contrastText
-              }}
-            >
+            <Box className="nt-web-storyboard-shot-node-8ee86f-sx-9">
               <Text size="smaller" weight={600} color="inherit">
                 Focus
               </Text>
@@ -346,7 +228,7 @@ const StoryboardShotNodeInner = ({
           ) : null}
         </FlexRow>
 
-        <FlexColumn sx={{ px: SPACING.sm, py: SPACING.xs, flex: 1, justifyContent: "center" }}>
+        <FlexColumn className="nt-web-storyboard-shot-node-8ee86f-sx-10">
           <Text size="smaller" weight={500} lineClamp={2} title={caption}>
             {caption}
           </Text>
@@ -355,17 +237,10 @@ const StoryboardShotNodeInner = ({
 
       {item.reason && (
         <Box
-          sx={{
-            position: "absolute",
-            top: "100%",
-            left: 0,
-            right: 0,
-            pt: SPACING.xs,
-            opacity: setAside ? 0.5 : 1,
-            pointerEvents: "none"
-          }}
+          data-set-aside={setAside ? "true" : undefined}
+          className="nt-web-storyboard-shot-node-8ee86f-sx-11"
         >
-          <Text size="smaller" color={theme.vars.palette.success.main} lineClamp={2}>
+          <Text size="smaller" color="inherit" lineClamp={2}>
             {`Why: ${item.reason}`}
           </Text>
         </Box>

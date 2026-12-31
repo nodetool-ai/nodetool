@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-project-folder-migration-dialog-e0bbbe-sx-1 {
+    margin: 0;
+  }
+
+  .nt-web-project-folder-migration-dialog-e0bbbe-sx-2 {
+    margin: 0;
+    padding-left: var(--nt-space-lg);
+  }
+
+  .nt-web-project-folder-migration-dialog-e0bbbe-sx-3 {
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-project-folder-migration-dialog-e0bbbe-sx-4 {
+    overflow-wrap: anywhere;
+    flex: 1;
+    min-width: 0;
+  }
+}

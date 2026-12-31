@@ -23,18 +23,7 @@ installGlobal(
   })
 );
 
-jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => ({
-  useTimelinePlaybackStore: {
-    getState: () => ({
-      isPlaying: mockIsPlaying,
-      setTimeMs: mockSetTimeMs,
-      setCurrentTimeMs: mockSetCurrentTimeMs,
-      pause: mockPause
-    })
-  }
-}));
-
-import { PlaybackClock } from "../PlaybackClock";
+import { PlaybackClock } from "@nodetool-ai/timeline-editor/preview";
 
 function flushRAF() {
   if (rafCallback) {
@@ -49,7 +38,12 @@ describe("PlaybackClock", () => {
   let nowSpy: jest.SpyInstance;
 
   beforeEach(() => {
-    clock = new PlaybackClock();
+    clock = new PlaybackClock(() => ({
+      isPlaying: mockIsPlaying,
+      setTimeMs: mockSetTimeMs,
+      setCurrentTimeMs: mockSetCurrentTimeMs,
+      pause: mockPause
+    }));
     rafCallback = null;
     mockIsPlaying = true;
     jest.clearAllMocks();

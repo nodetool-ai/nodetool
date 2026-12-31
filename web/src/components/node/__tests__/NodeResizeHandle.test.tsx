@@ -25,14 +25,6 @@ jest.mock("../MediaAutoFit", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-jest.mock("@mui/material/styles", () => {
-  const original = jest.requireActual("@mui/material/styles");
-  return {
-    ...original,
-    useTheme: () => ({ vars: { palette: { grey: { 100: "#eee" } } } })
-  };
-});
-
 describe("NodeResizeHandle", () => {
   beforeEach(() => {
     resizeControlProps.length = 0;

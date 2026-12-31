@@ -4,13 +4,12 @@
  * duration **only** where one was measured.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useDirectGenPendingStore } from "../../../../hooks/timeline/directGenPending";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useDirectGenPendingStore } from "../../../../editor_host/timeline/hooks/directGenPending";
 import {
   LANDING_DISMISSED,
   VideoLandingStrip,
@@ -18,7 +17,7 @@ import {
 } from "../VideoLandingStrip";
 
 const start = jest.fn(async (clipId: string) => clipId);
-jest.mock("../../../../hooks/timeline/useTimelineDirectGenJob", () => ({
+jest.mock("../../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
   useTimelineDirectGenJob: () => ({ start, cancel: jest.fn() })
 }));
 
@@ -40,9 +39,9 @@ const clip = (over: Record<string, unknown>) => ({
 
 const renderStrip = (onExport = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoLandingStrip onExport={onExport} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

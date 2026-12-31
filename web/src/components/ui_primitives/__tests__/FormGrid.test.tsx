@@ -1,14 +1,25 @@
+import { ThemeRoot, FormGrid } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { FormGrid } from "../FormGrid";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
+
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("FormGrid", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 
@@ -44,10 +55,13 @@ describe("FormGrid", () => {
     );
 
     const grid = firstElement(container);
-    expect(grid).toHaveStyle({
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) 260px"
-    });
+    expect(grid).toHaveClass("nt-form-grid", "nt-form-grid--stack-860");
+    expect(grid.style.getPropertyValue("--nt-form-grid-cols")).toBe("");
+    const rules = cssRuleBody(compositeSurfacesCss, ".nt-form-grid");
+    expect(rules).toContain("display: grid");
+    expect(rules).toContain(
+      "grid-template-columns: var(--nt-form-grid-cols, minmax(0, 1fr) 260px)"
+    );
   });
 
   it("applies custom columns", () => {
@@ -60,7 +74,10 @@ describe("FormGrid", () => {
     );
 
     const grid = firstElement(container);
-    expect(grid).toHaveStyle({ gridTemplateColumns: "1fr 1fr 1fr" });
+    expect(grid).toHaveClass("nt-form-grid");
+    expect(grid.style.getPropertyValue("--nt-form-grid-cols")).toBe(
+      "1fr 1fr 1fr"
+    );
   });
 
   it("aligns items to the start", () => {
@@ -70,7 +87,10 @@ describe("FormGrid", () => {
       </FormGrid>
     );
 
-    expect(container.firstChild).toHaveStyle({ alignItems: "start" });
+    expect(firstElement(container)).toHaveClass("nt-form-grid");
+    expect(cssRuleBody(compositeSurfacesCss, ".nt-form-grid")).toContain(
+      "align-items: start"
+    );
   });
 
   it("renders without stacking styles when stackBelow is 0", () => {
@@ -81,10 +101,8 @@ describe("FormGrid", () => {
     );
 
     const grid = firstElement(container);
-    expect(grid).toHaveStyle({
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) 260px"
-    });
+    expect(grid).toHaveClass("nt-form-grid");
+    expect(grid.className).not.toMatch(/nt-form-grid--stack-/);
   });
 
   it("applies custom className to the root element", () => {

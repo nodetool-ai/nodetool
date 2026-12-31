@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpc } from "../../lib/trpc";
 import ErrorBanner from "../support/ErrorBanner";
@@ -13,11 +12,11 @@ import {
   SPACING,
   Text
 } from "../ui_primitives";
+import "./AntigravityCard.css";
 
 const INSTALLATION_KEY = ["antigravity", "installation"] as const;
 
 export default function AntigravityCard() {
-  const theme = useTheme();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const status = useQuery({
@@ -60,11 +59,7 @@ export default function AntigravityCard() {
       component="article"
       aria-label="Antigravity"
       gap={SPACING.lg}
-      sx={{
-        padding: SPACING.xl,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        "&:last-child": { borderBottom: 0 }
-      }}
+      className="nt-web-antigravity-card-255ec8-sx-1"
     >
       <FlexRow align="center" gap={SPACING.md}>
         <Text>Antigravity</Text>
@@ -83,7 +78,7 @@ export default function AntigravityCard() {
           )}
         />
       </FlexRow>
-      <Caption size="small" sx={{ lineHeight: 1.5 }}>
+      <Caption size="small" className="nt-web-antigravity-card-255ec8-sx-2">
         {t("antigravity.description")}
       </Caption>
       {error && (
@@ -120,7 +115,7 @@ export default function AntigravityCard() {
             onClick={() => {
               void refresh();
             }}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-antigravity-card-255ec8-sx-3"
           >
             {t("antigravity.refreshModels")}
           </EditorButton>
@@ -134,7 +129,7 @@ export default function AntigravityCard() {
             disabled={!status.data?.available || status.isLoading}
             loading={busy}
             onClick={() => install.mutate()}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-antigravity-card-255ec8-sx-3"
           >
             {t(
               status.isLoading

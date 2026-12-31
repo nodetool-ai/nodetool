@@ -2,21 +2,11 @@
  * Dropping a Library asset on a lane that already holds a clip.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installPointerEvent } from "../../../test-utils/pointerEvent";
-import { createEvent, render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-
-// ── Heavy media hooks → no-op mocks ─────────────────────────────────────────
-
-jest.mock("../Tracks/useClipThumbnails", () =>
-  jest
-    .requireActual("../../../test-utils/timelineClipMocks")
-    .clipThumbnailsMock()
-);
-jest.mock("../Tracks/useAudioPeaks", () =>
-  jest.requireActual("../../../test-utils/timelineClipMocks").audioPeaksMock()
-);
+import { createEvent, screen, fireEvent } from "@testing-library/react";
+import { render } from "../../../test-utils/renderTimeline";
+import { WebTimelineTestBindings } from "../../../test-utils/WebTimelineTestProvider";
 
 // ── Stores that pull in network/api dependencies → light mocks ─────────────
 
@@ -31,16 +21,16 @@ jest.mock("../../../stores/WorkflowRunsStore", () =>
 jest.mock("../../../stores/ErrorStore", () =>
   jest.requireActual("../../../test-utils/timelineClipMocks").errorStoreMock()
 );
-jest.mock("../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
 );
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { TrackLane } from "../Tracks/TrackLane";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
+import { TrackLane } from "@nodetool-ai/timeline-editor/tracks";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 import type { Asset } from "../../../stores/ApiTypes";
 
 
@@ -116,9 +106,11 @@ beforeEach(() => {
     dropMode: "overwrite"
   });
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TrackLane track={track} />
-    </ThemeProvider>
+    <ThemeRoot>
+      <WebTimelineTestBindings>
+        <TrackLane track={track} />
+      </WebTimelineTestBindings>
+    </ThemeRoot>
   );
 });
 

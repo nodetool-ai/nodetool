@@ -17,24 +17,9 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import RedoIcon from "@mui/icons-material/Redo";
-import UndoIcon from "@mui/icons-material/Undo";
+import { DeleteOutlineIcon, RedoIcon, UndoIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  Box,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  Slider,
-  ToggleButton,
-  ToggleButtonGroup,
-  Tooltip,
-  BORDER_RADIUS,
-  SPACING,
-  ColorSwatch,
-  ToolbarIconButton
-} from "../../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, Slider, ToggleGroup, ToggleOption, Tooltip, SPACING, ColorSwatch, ToolbarIconButton } from "../../ui_primitives";
 import {
   SketchCanvasPane,
   SKETCH_PRESET_SWATCHES,
@@ -45,8 +30,8 @@ import {
   useSketchStore,
   useToolChromeActions,
   type SketchTool
-} from "../../sketch";
-import { SketchProvider } from "../../../stores/sketch/SketchInstance";
+} from "../../../editor_host/sketch/components";
+import { SketchProvider } from "../../../editor_host/sketch/stores/SketchInstance";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 import type { SketchPadWidgetProps } from "./SketchPadWidget";
 import {
@@ -61,6 +46,7 @@ import {
   DEFAULT_PAD_WIDTH,
   type SketchPadBackground
 } from "./sketchPadOptions";
+import "./SketchPadSurface.css";
 
 /** The pad's tools: paint, erase, flood-fill. Nothing that needs a layer stack. */
 const PAD_TOOLS: readonly SketchTool[] = ["brush", "pencil", "eraser", "fill"];
@@ -79,7 +65,6 @@ const MAX_STROKE_SIZE = 96;
 const FLATTEN_DELAY_MS = 200;
 
 const SWATCH_SIZE = 16;
-const SIZE_SLIDER_WIDTH = 96;
 
 interface PadToolbarProps {
   onUndo: () => void;
@@ -125,15 +110,9 @@ const PadToolbar: React.FC<PadToolbarProps> = ({ onUndo, onRedo, onClear }) => {
     <FlexRow
       align="center"
       gap={SPACING.sm}
-      sx={{
-        flexWrap: "wrap",
-        px: SPACING.sm,
-        py: SPACING.xs,
-        borderBottom: "1px solid",
-        borderColor: "divider"
-      }}
+      className="nt-web-sketch-pad-surface-b14e29-sx-1"
     >
-      <ToggleButtonGroup
+      <ToggleGroup
         exclusive
         size="small"
         value={activeTool}
@@ -144,16 +123,16 @@ const PadToolbar: React.FC<PadToolbarProps> = ({ onUndo, onRedo, onClear }) => {
         {PAD_TOOLS.map((tool) => {
           const { label, Icon } = getToolDefinition(tool);
           return (
-            <ToggleButton key={tool} value={tool} aria-label={label}>
+            <ToggleOption key={tool} value={tool} aria-label={label}>
               <Tooltip title={label}>
                 <Icon fontSize="small" />
               </Tooltip>
-            </ToggleButton>
+            </ToggleOption>
           );
         })}
-      </ToggleButtonGroup>
+      </ToggleGroup>
 
-      <FlexRow align="center" gap={SPACING.xs} sx={{ flexWrap: "wrap" }}>
+      <FlexRow align="center" gap={SPACING.xs} wrap>
         {SKETCH_PRESET_SWATCHES.map((color) => (
           <ColorSwatch
             key={color}
@@ -178,11 +157,11 @@ const PadToolbar: React.FC<PadToolbarProps> = ({ onUndo, onRedo, onClear }) => {
           onChange={(_, next) =>
             setSize(Array.isArray(next) ? next[0] : next)
           }
-          sx={{ width: SIZE_SLIDER_WIDTH, mx: SPACING.sm }}
+          className="nt-web-sketch-pad-surface-b14e29-sx-2"
         />
       ) : null}
 
-      <FlexRow align="center" gap={SPACING.xs} sx={{ marginLeft: "auto" }}>
+      <FlexRow align="center" gap={SPACING.xs} className="nt-web-sketch-pad-surface-b14e29-sx-3">
         <ToolbarIconButton
           icon={<UndoIcon />}
           tooltip={t("i18n-next53.appBuilder.actions.undo")}
@@ -328,13 +307,8 @@ const PadSurface: React.FC<SketchPadWidgetProps> = (props) => {
       {props.label ? <Caption color="secondary">{props.label}</Caption> : null}
       <FlexColumn
         fullWidth
-        sx={{
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: BORDER_RADIUS.md,
-          overflow: "hidden",
-          opacity: props.disabled ? 0.6 : 1
-        }}
+        data-disabled={props.disabled ? "true" : undefined}
+        className="nt-web-sketch-pad-surface-b14e29-sx-4"
       >
         <PadToolbar
           onUndo={handleUndo}
@@ -342,14 +316,9 @@ const PadSurface: React.FC<SketchPadWidgetProps> = (props) => {
           onClear={handleClear}
         />
         <Box
-          sx={{
-            position: "relative",
-            width: "100%",
-            height,
-            // In the builder the canvas would capture the pointer the editor
-            // needs for selecting and dragging the widget.
-            pointerEvents: interactive ? "auto" : "none"
-          }}
+          data-interactive={interactive ? "true" : "false"}
+          style={{ height }}
+          className="nt-web-sketch-pad-surface-b14e29-sx-5"
         >
           <SketchCanvasPane
             canvasReady={session.canvasReady}

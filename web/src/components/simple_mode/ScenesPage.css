@@ -1,0 +1,31 @@
+@layer nt.editors {
+  .nt-web-scenes-page-3ffe92-sx-1 {
+    max-width: 1200px;
+    margin-inline: auto;
+    width: 100%;
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-xl);
+  }
+
+  .nt-web-scenes-page-card-grid {
+    display: grid;
+    gap: var(--nt-space-lg);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (min-width: 600px) {
+    .nt-web-scenes-page-card-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 900px) {
+    .nt-web-scenes-page-card-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .nt-web-scenes-page-3ffe92-sx-2 {
+    flex: 1;
+  }
+}

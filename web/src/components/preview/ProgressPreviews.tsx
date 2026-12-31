@@ -5,13 +5,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import SaveIcon from "@mui/icons-material/Save";
-import StopIcon from "@mui/icons-material/Stop";
+import { AutoAwesomeIcon, RefreshIcon, SaveIcon, StopIcon } from "@nodetool-ai/ui/icons";
 import {
-  Button,
   Caption,
   DeleteButton,
   EditorButton,
@@ -30,6 +25,7 @@ import RunGroupButton from "../node/RunGroupButton";
 import { DownloadProgress } from "../hugging_face/DownloadProgress";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import type { ExecutionTreeState } from "../../hooks/useExecutionTreeState";
+import "./ProgressPreviews.css";
 
 const TREE_STATE: ExecutionTreeState = {
   phase: "executing",
@@ -73,7 +69,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({
   title,
   children
 }) => (
-  <Surface sx={{ p: SPACING.xl, minWidth: 0 }}>
+  <Surface className="nt-web-progress-previews-2dde7f-sx-1">
     <FlexColumn gap={SPACING.lg}>
       <Caption color="secondary">{title}</Caption>
       {children}
@@ -85,7 +81,6 @@ const PreviewProgressStates: React.FC = () => {
   const { t } = useTranslation("translation", {
     keyPrefix: "batch2_14.progress"
   });
-  const theme = useTheme();
   const [seeded, setSeeded] = useState(false);
   const treeState: ExecutionTreeState = {
     ...TREE_STATE,
@@ -133,16 +128,12 @@ const PreviewProgressStates: React.FC = () => {
     <FlexColumn
       data-preview="progress-states"
       gap={SPACING.xl}
-      sx={{
-        p: SPACING.xxl,
-        minHeight: "100vh",
-        bgcolor: theme.vars.palette.background.default
-      }}
+      className="nt-web-progress-previews-2dde7f-sx-2"
     >
       <FlexRow
         gap={SPACING.xl}
         align="flex-start"
-        sx={{ "& > *": { flex: 1 } }}
+        className="nt-web-progress-previews-2dde7f-sx-3"
       >
         <Section title={t("spinners")}>
           <FlexRow gap={SPACING.xxl} align="center">
@@ -167,7 +158,7 @@ const PreviewProgressStates: React.FC = () => {
       <FlexRow
         gap={SPACING.xl}
         align="flex-start"
-        sx={{ "& > *": { flex: 1 } }}
+        className="nt-web-progress-previews-2dde7f-sx-3"
       >
         <Section title={t("executionPlan")}>
           <ExecutionTree state={treeState} onToggleTask={() => undefined} />
@@ -207,9 +198,9 @@ const PreviewProgressStates: React.FC = () => {
           <EditorButton size="small" loading>
             {t("loadMore")}
           </EditorButton>
-          <Button variant="contained" color="error" loading>
+          <EditorButton variant="contained" color="error" loading>
             {t("delete")}
-          </Button>
+          </EditorButton>
           <ToolbarIconButton loading icon={<RefreshIcon />} tooltip={t("reload")} />
           <ToolbarIconButton loading icon={<StopIcon fontSize="small" />} tooltip={t("stopJob")} />
           <DeleteButton loading onClick={() => undefined} />

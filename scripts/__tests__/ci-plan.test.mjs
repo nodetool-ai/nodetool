@@ -357,7 +357,8 @@ describe("buildCiPlan", () => {
     // runtime suites that spawn native/game/build/game-worker.
     for (const file of [
       "web/src/components/game/shell/GameEditorShell.tsx",
-      "web/src/components/model_editor/Model3DEditor.tsx"
+      "packages/model3d-editor/src/Model3DEditor.tsx",
+      "web/src/editor_host/model3d/Model3DControls.tsx"
     ]) {
       const p = plan([file]);
       expect(p.harness_gate, file).toBe(true);

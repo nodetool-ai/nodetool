@@ -1,7 +1,8 @@
+import fs from "fs";
+import path from "path";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";
 
 jest.mock("../WorkflowEditorSurface", () => ({
@@ -37,9 +38,9 @@ import TabContent from "../TabContent";
 
 const renderTab = (tab: WorkspaceTab) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TabContent tab={tab} active />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("TabContent file notice", () => {
@@ -71,10 +72,14 @@ describe("TabContent file notice", () => {
     // row is clipped off the bottom of the tab.
     const body = screen.getByTestId("file-notice").nextElementSibling;
     expect(body).not.toBeNull();
-    const style = window.getComputedStyle(body as Element);
-    expect(style.display).toBe("flex");
-    expect(style.flexDirection).toBe("column");
-    expect(style.minHeight).toBe("0");
+    expect(body).toHaveClass("nt-flex-column", "nt-web-tab-content-62a252-sx-2");
+    const css = fs.readFileSync(
+      path.resolve(__dirname, "../TabContent.css"),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.nt-web-tab-content-62a252-sx-2\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;/
+    );
   });
 
   it("adds no file notice to a document that is not a file", async () => {

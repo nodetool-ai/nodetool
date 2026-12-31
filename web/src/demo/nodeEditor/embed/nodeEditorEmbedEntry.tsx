@@ -18,12 +18,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { ReactFlowProvider, type NodeTypes } from "@xyflow/react";
-import { useColorScheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { useColorScheme } from "@nodetool-ai/ui";
+import { AddOutlinedIcon as AddIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
-import "@xyflow/react/dist/style.css";
-import "../../../styles/vars.css";
+import "../../../styles/bootstrap.css";
 import "../../../styles/base.css";
 
 import { queryClient } from "../../../queryClient";
@@ -41,21 +39,12 @@ import { ContextMenuProvider } from "../../../providers/ContextMenuProvider";
 import { MenuProvider } from "../../../providers/MenuProvider";
 import KeyboardProvider from "../../../components/KeyboardProvider";
 import { TRPCProvider } from "../../../trpc/Provider";
-import ThemeNodetool from "../../../components/themes/ThemeNodetool";
 import NodeEditor from "../../../components/node_editor/NodeEditor";
 import NodeCreateBridge from "../../../components/editor/NodeCreateBridge";
 import BaseNode from "../../../components/node/BaseNode";
 import { createConnectabilityMatrix } from "../../../components/node_menu/typeFilterUtils";
 import { EditorButton } from "../../../components/editor_ui";
-import {
-  Caption,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  RunWorkflowButton,
-  SPACING,
-  ThemeRoot
-} from "../../../components/ui_primitives";
+import { Caption, FlexColumn, FlexRow, LoadingSpinner, RunWorkflowButton, ThemeRoot } from "../../../components/ui_primitives";
 import type { NodeMetadata, Workflow } from "../../../stores/ApiTypes";
 
 import { seedDemoAuth, seedDemoSecrets } from "../../demoEngine";
@@ -63,6 +52,7 @@ import demoNodeMetadata from "../demoNodeMetadata.json";
 import { installFakeApi } from "../fakeApi";
 import { installFakeRunTransport } from "../fakeRunTransport";
 import { createDemoWorkflow, DEMO_WORKFLOW_ID } from "./demoWorkflow";
+import "./nodeEditorEmbedEntry.css";
 
 /** Frames narrower than this get the column layout. */
 const NARROW_FRAME_PX = 640;
@@ -111,14 +101,7 @@ function DemoToolbar({ onReset }: { onReset: () => void }): React.JSX.Element {
       gap={1}
       align="center"
       wrap
-      sx={{
-        flexShrink: 0,
-        px: SPACING.md,
-        py: SPACING.sm,
-        borderBottom: 1,
-        borderColor: "divider",
-        bgcolor: "background.default"
-      }}
+      className="nt-web-node-editor-embed-entry-1a0e8f-sx-1"
     >
       <RunWorkflowButton
         isRunning={isRunning}
@@ -173,7 +156,7 @@ function DemoEditor(): React.JSX.Element {
             <KeyboardProvider>
               <FlexColumn fullWidth fullHeight>
                 <DemoToolbar onReset={handleReset} />
-                <FlexColumn sx={{ flex: "1 1 0", minHeight: 0, position: "relative" }}>
+                <FlexColumn className="nt-web-node-editor-embed-entry-1a0e8f-sx-2">
                   <NodeEditor workflowId={DEMO_WORKFLOW_ID} active />
                 </FlexColumn>
                 <NodeCreateBridge />
@@ -199,7 +182,7 @@ function App(): React.JSX.Element {
     <MemoryRouter>
       <TranslationProvider>
         <TRPCProvider>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <DarkMode />
             <MenuProvider>
               <WorkflowManagerProvider queryClient={queryClient}>

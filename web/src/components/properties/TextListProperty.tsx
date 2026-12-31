@@ -1,14 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useState, useMemo, useRef, ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PropertyProps } from "../node/PropertyInput";
 import PropertyLabel from "../node/PropertyLabel";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { listDropzoneStyles } from "./shared/listDropzoneStyles";
-import { Tooltip, Text, CloseButton, MOTION, SPACING, BORDER_RADIUS, getSpacingPx, ICON_SIZE } from "../ui_primitives";
-import DescriptionIcon from "@mui/icons-material/Description";
+import { Tooltip, Text, CloseButton } from "../ui_primitives";
+import { DescriptionIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -23,6 +18,8 @@ import {
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { useAsset } from "../../serverState/useAsset";
+import "./shared/listDropzone.css";
+import "./TextListProperty.css";
 
 interface TextItem {
   uri: string;
@@ -51,78 +48,6 @@ const TextItemName = memo(function TextItemName({ text }: { text: TextItem }) {
     </Text>
   );
 });
-
-const styles = (theme: Theme) =>
-  css({
-    ".text-list-property": {
-      width: "100%",
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    ".property-label": {
-      marginBottom: theme.spacing(SPACING.sm)
-    },
-    ".text-grid": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md),
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    ".text-item": {
-      position: "relative",
-      width: "100%",
-      backgroundColor: `rgba(0, 0, 0, 0.2)`,
-      borderRadius: BORDER_RADIUS.md,
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: MOTION.all,
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      "&:hover": {
-        borderColor: theme.vars.palette.grey[500],
-        ".remove-button": {
-          opacity: 1
-        }
-      }
-    },
-    ".text-icon": {
-      color: theme.vars.palette.grey[400],
-      fontSize: "var(--fontSizeBig)",
-      flexShrink: 0
-    },
-    ".text-content": {
-      flex: 1,
-      display: "flex",
-      alignItems: "center",
-      minWidth: 0
-    },
-    ".text-filename": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.grey[300],
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".remove-button": {
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`,
-      backgroundColor: `rgba(0, 0, 0, 0.7)`,
-      color: theme.vars.palette.grey[100],
-      padding: getSpacingPx(SPACING.micro),
-      width: "20px",
-      height: "20px",
-      flexShrink: 0,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.error.main,
-        color: theme.vars.palette.common.white
-      }
-    },
-    ".remove-button .MuiSvgIcon-root": {
-      fontSize: ICON_SIZE.sm
-    },
-    ...listDropzoneStyles(theme)
-  });
 
 const TEXT_EXTENSIONS = [".txt", ".md", ".json", ".csv", ".xml", ".html", ".htm", ".yaml", ".yml", ".log", ".ini", ".cfg", ".conf"];
 const TEXT_MIME_TYPES = ["text/", "application/json", "application/xml", "application/yaml"];
@@ -167,9 +92,8 @@ const flattenTextItems = (items: unknown): TextItem[] => {
 
 const TextListProperty = (props: PropertyProps<TextItem[] | null>) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
-  const theme = useTheme();
   const id = `text-list-${props.property.name}-${props.propertyIndex}`;
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
 
   // Use selectors for asset grid store to avoid full store subscriptions
   const filteredAssets = useAssetGridStore((state) => state.filteredAssets);
@@ -350,7 +274,7 @@ const TextListProperty = (props: PropertyProps<TextItem[] | null>) => {
   }, [handleNativeFilePicker, handleBrowserFilePicker]);
 
   return (
-    <div className="text-list-property" css={styles(theme)}>
+    <div className="text-list-property">
       <input
         ref={fileInputRef}
         type="file"

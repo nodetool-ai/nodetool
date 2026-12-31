@@ -8,8 +8,8 @@ import {
   setJsScriptAgentHandler,
   type JsScriptAgentHandler,
   type JsScriptSnapshot
-} from "../../../components/jsScript/jsScriptAgentBridge";
-import { emptyJsScriptDocument } from "../../../stores/jsScript/JsScriptStore";
+} from "../../../editor_host/jsScript/jsScriptAgentBridge";
+import { emptyJsScriptDocument } from "@nodetool-ai/jsscript-editor/store";
 import "../builtin/jsscript";
 
 const SCRIPT_ID = "js-1";

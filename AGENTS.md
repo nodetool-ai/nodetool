@@ -98,6 +98,7 @@ Claim an issue only when the user asks you to work on it or to pick one.
 - **[Agent System](packages/agents/AGENTS.md)** — Package rules and the index of implementation notes: sandbox, capabilities, planning, evals, tuning
 - **[Agent Architecture & Tools](docs/AGENTS.md)** — Agent architecture, tools, skills, workflow nodes
 - **[JavaScript Sandbox](docs/javascript-sandbox.md)** — The QuickJS guest: capabilities, limits, imports, security model, and how the Code node and CodeAct use it
+- **[Editor packages](docs/editor-packages-design.md)** and the [Pi Roam Canvas plugin](plugins/pi-roam-canvas/README.md)
 - **[Web UI](web/src/AGENTS.md)** — React web application
   - [Components](web/src/components/AGENTS.md), [Stores](web/src/stores/AGENTS.md), [Contexts](web/src/contexts/AGENTS.md), [Hooks](web/src/hooks/AGENTS.md), [Utils](web/src/utils/AGENTS.md), [ServerState](web/src/serverState/AGENTS.md), [Lib](web/src/lib/AGENTS.md), [Config](web/src/config/AGENTS.md)
 - **[Testing](web/TESTING.md)** — Web testing guide (Jest, React Testing Library, Playwright)
@@ -216,6 +217,9 @@ workspace manifests. Build in dependency order with `npm run build:packages`.
 | Shared CLI utilities and optional command implementation libraries | `packages/cli-{common,execution,local,providers}/` |
 | Shared app state, pricing, 3D documents, RAG | `packages/{app-runtime,model-pricing,model3d,vectorstore}/` |
 | Shared QuickJS worker, optional dependency compiler and guest-only packs | `packages/sandbox-runtime/`, `packages/sandbox-compiler/`, `packages/sandbox-packs/` (packs are not workspaces) |
+| Browser document client and hosts | `packages/{document-client,editor-host-memory,editor-host-server}/` |
+| React editors, UI and view state | [Editor packages](docs/editor-packages-design.md#f3-editors), [UI kit](packages/ui/README.md), [editor kit](packages/editor-kit/README.md) |
+| Creative Canvas | [Shared core](packages/canvas-core/README.md), [native Pi Roam plugin](plugins/pi-roam-canvas/README.md) |
 | Web, desktop, mobile | `web/`, `electron/`, `mobile/` |
 | Product-demo recordings | `demo/`, `web/src/demo/` ([guide](demo/README.md)) |
 
@@ -278,17 +282,31 @@ and [Primitives Strategy](web/src/components/ui_primitives/STRATEGY.md) before
 UI work. Use [Standards by Task](#standards-by-task) for React, state,
 accessibility, and performance rules.
 
-- Use `web/src/components/ui_primitives/`. Raw MUI components are allowed only
-  in `ui_primitives/` and `editor_ui/`. Create a primitive if none fits.
+- Use [shared UI primitives](packages/ui/README.md) in editor packages.
+  Web callers can use `web/src/components/ui_primitives/` for app adapters.
+  Keep raw MUI controls inside the UI kit and web primitives. Create a primitive if none fits.
   Migrate raw MUI usage and fix design-token violations in every UI file touched.
-- Use `sx` for one-off styles. Define reusable `styled()` primitives only inside
-  `ui_primitives/`. Prefer `FlexRow`/`FlexColumn` for flex layout. Use `Box` when
+- Use `sx` for one-off styles. Define reusable `styled()` primitives in the
+  [UI kit](packages/ui/README.md) or web primitives. Prefer `FlexRow`/`FlexColumn` for flex layout. Use `Box` when
   significant additional `sx` overrides are needed.
 - Use theme colors and named `SPACING`/`GAP`/`PADDING`, typography,
   `BORDER_RADIUS`, `MOTION`, and `Z_INDEX` tokens. No raw size, color, radius,
   transition, or z-index values. Font weights are `400`, `500`, or `600`.
+- Follow the [editor import rules](docs/editor-packages-design.md#enforcement)
+  and the [headless UI architecture](docs/plans/headless-ui-architecture.md).
+  In `F2`/`F3` packages (`packages/editor-kit`, `packages/*-editor`), do not
+  import `@mui/*`, `@emotion/*`, `@base-ui/*`, `lucide-react`, `@radix-ui/*`,
+  or `@floating-ui/*` directly. Route controls and icons through `@nodetool-ai/ui`
+  (`F1`) and follow the styling hierarchy: primitive props, semantic variants,
+  `@layer nt.editors` `.nt-*` package CSS reading `--nt-*` tokens, and inline
+  `style` only for runtime geometry or `--nt-*` variables. Check progress with
+  `npm run audit:editor-decoupling` and enforce the ratchet with
+  `npm run lint:editor-architecture` (chained into `npm run lint`).
+  Keep application services in `web/src/editor_host/`. For Pi Roam, follow the
+  [plugin guide](plugins/pi-roam-canvas/README.md) and its SDK controls and tests.
 - Render stored media through `ResponsiveImage`, `VideoPlayer`, or
-  `AudioPlayback` with a `locator` prop. `asset://<id>` and media refs are
+  `AudioPlayback` with a `locator` prop in web or the [editor kit](packages/editor-kit/src/media.tsx).
+  `asset://<id>` and media refs are
   identifiers, never `src`/`poster` URLs. The `src` prop accepts a
   `ResolvedMediaUrl` from `utils/resolveMediaUri.ts` or
   `hooks/useResolvedMediaUri.ts`. The boundary is checked by

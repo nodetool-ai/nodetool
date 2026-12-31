@@ -1,11 +1,11 @@
-import { act, render, screen } from "@testing-library/react";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { act, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack, type TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { ClipTransitionSection } from "../ClipTransitionSection";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { ClipTransitionSection } from "@nodetool-ai/timeline-editor/inspector";
 
 const track = makeTrack({ type: "video", name: "V1" });
 
@@ -47,9 +47,9 @@ const StoreBoundSection = () => {
 
 const renderSection = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoreBoundSection />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

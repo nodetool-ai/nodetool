@@ -10,14 +10,13 @@
  * backend jsdom cannot give it — which is why `timelineChrome.tsx` is a module
  * of its own. Everything below is driven by the same engine the player drives.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
-import ThemeNodetool from "../../../components/themes/ThemeNodetool";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import {
   DemoInspectorPane,
   DemoStatusBar,
@@ -33,13 +32,13 @@ function renderChrome(timeMs: number) {
   const view = render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={ThemeNodetool}>
+        <ThemeRoot>
           <TimelineProvider instance={engine.instance}>
             <DemoTopBar />
             <DemoInspectorPane />
             <DemoStatusBar />
           </TimelineProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     </MemoryRouter>
   );

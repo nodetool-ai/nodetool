@@ -25,8 +25,8 @@ import {
   type AnimatedLayerProps
 } from "@nodetool-ai/timeline/render";
 
-import { buildCompositeLayers } from "../compositeLayers";
-import type { CompositeSource } from "../gpu/types";
+import { buildCompositeLayers } from "@nodetool-ai/timeline-editor/preview";
+import type { CompositeSource } from "@nodetool-ai/timeline-editor/preview";
 
 const FRAME = { width: 200, height: 100 };
 

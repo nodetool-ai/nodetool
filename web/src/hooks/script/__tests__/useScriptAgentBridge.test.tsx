@@ -12,17 +12,17 @@ jest.mock("../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: (...args: unknown[]) => rpcRequest(...(args as [])),
   randomRequestId: () => "req-test"
 }));
-jest.mock("../useAssembleScriptTimeline", () => ({
+jest.mock("../../../editor_host/script/useAssembleScriptTimeline", () => ({
   useAssembleScriptTimeline: () => ({ assemble: jest.fn() })
 }));
-jest.mock("../useDeriveStoryboard", () => ({
+jest.mock("../../../editor_host/useDeriveStoryboard", () => ({
   useDeriveStoryboard: () => ({ derive: jest.fn() })
 }));
 
-import { useScriptAgentBridge } from "../useScriptAgentBridge";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { getScriptAgentHandler } from "../../../components/script/scriptAgentBridge";
-import { useWriteScript } from "../useWriteScript";
+import { useScriptAgentBridge } from "../../../editor_host/script/useScriptAgentBridge";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
+import { useWriteScript } from "../../../editor_host/script/useWriteScript";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 
 const SCRIPT = "script-bridge";

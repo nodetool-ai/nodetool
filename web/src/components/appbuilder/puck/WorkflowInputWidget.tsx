@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * A widget bound to a workflow InputNode that renders the right input control
  * for the node's type — the same surface the mini-app form offered: strings
@@ -13,14 +12,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  Box,
-  Caption,
-  FlexColumn,
-  TextInput,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
+import { Box, Caption, FlexColumn, TextInput, SPACING } from "../../ui_primitives";
 import { getComponentForProperty } from "../../node/PropertyInput.resolver";
 import PropertyLabel from "../../node/PropertyLabel";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
@@ -58,6 +50,7 @@ import {
   IMAGE_TASK_BY_NODE_TYPE,
   VIDEO_TASK_BY_NODE_TYPE
 } from "../../../hooks/modelTaskMatching";
+import "./WorkflowInputWidget.css";
 
 interface WorkflowInputWidgetProps {
   id: string;
@@ -72,13 +65,7 @@ const Placeholder: React.FC<{ text: string }> = ({ text }) => (
     align="center"
     justify="center"
     fullWidth
-    sx={{
-      minHeight: 56,
-      p: SPACING.md,
-      border: "1px dashed",
-      borderColor: "divider",
-      borderRadius: BORDER_RADIUS.md
-    }}
+    className="nt-web-workflow-input-widget-2cf9e3-sx-1"
   >
     <Caption color="secondary">{text}</Caption>
   </FlexColumn>
@@ -528,6 +515,6 @@ export const FixedKindInputWidget: React.FC<
 
   if (!maxHeight) return control;
   return (
-    <Box sx={{ width: "100%", maxHeight, overflow: "auto" }}>{control}</Box>
+    <Box style={{ maxHeight }} className="nt-web-workflow-input-widget-2cf9e3-sx-2">{control}</Box>
   );
 };

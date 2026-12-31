@@ -1,6 +1,4 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useMemo } from "react";
-import { css } from "@emotion/react";
 import PropertyField from "./PropertyField";
 import { Property, NodeMetadata, TypeMetadata } from "../../stores/ApiTypes";
 import { NodeData } from "../../stores/NodeData";
@@ -16,12 +14,7 @@ import {
   isPropertyConditionSatisfied,
   shouldRenderProperty
 } from "../../utils/propertyVisibility";
-import { getSpacingPx, SPACING } from "../ui_primitives";
-
-const rootCss = css({
-  marginTop: getSpacingPx(SPACING.xs),
-  marginBottom: 0
-});
+import "./NodeInputs.css";
 
 interface NodeInputsProps {
   id: string;
@@ -356,7 +349,7 @@ const NodeInputsImpl: React.FC<NodeInputsProps> = ({
   ]);
 
   return (
-    <div className={`node-inputs node-drag-handle node-${id}`} css={rootCss}>
+    <div className={`node-inputs node-drag-handle node-${id} nt-web-node-inputs-ae75eb-root-css`}>
       {allInputs}
       {showDynamicInputs && dynamicInputElements}
     </div>

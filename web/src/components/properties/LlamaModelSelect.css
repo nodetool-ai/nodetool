@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-llama-model-select-3ce815-sx-1 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-llama-model-select-3ce815-sx-2 {
+    display: block;
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-llama-model-select-3ce815-sx-3 {
+    color: var(--nt-color-primary);
+    text-decoration: underline;
+  }
+
+  .nt-web-llama-model-select-error {
+    padding: var(--nt-space-md);
+    max-width: 300px;
+  }
+}

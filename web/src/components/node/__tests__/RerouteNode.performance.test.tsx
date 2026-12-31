@@ -54,34 +54,6 @@ jest.mock('@xyflow/react', () => ({
   NodeProps: {},
 }));
 
-// Mock MUI useTheme
-jest.mock('@mui/material/styles', () => {
-  const original = jest.requireActual('@mui/material/styles');
-  return {
-    ...original,
-    useTheme: () => ({
-      spacing: (factor: number) => `${factor * 8}px`,
-      palette: {
-        mode: 'dark',
-        common: {
-          white: '#fff',
-          black: '#000'
-        }
-      },
-      vars: {
-        palette: {
-          grey: { 400: '#ccc' },
-          background: { paperChannel: '255 255 255' },
-          c_node_bg: '#fff',
-          glass: { blur: 'blur(10px)' },
-          primary: { main: '#000' },
-          text: { secondary: '#666' }
-        }
-      }
-    }),
-  };
-});
-
 // Mock useSyncEdgeSelection
 jest.mock('../../../hooks/nodes/useSyncEdgeSelection', () => ({
   useSyncEdgeSelection: jest.fn(),
@@ -174,5 +146,41 @@ describe('RerouteNode Performance', () => {
 
     const afterUpdate = handleRenderCount;
     expect(afterUpdate).toBeGreaterThan(initialHandles);
+  });
+
+  it('uses node border-radius token so the 60x20 pill is not deformed into an ellipse under @layer cascade (V1)', () => {
+    const store = createNodeStore();
+    act(() => {
+      store.setState({
+        nodes: [
+          { id: 'reroute1', type: 'nodetool.workflows.base_node.Reroute', data: { title: '' }, position: { x: 100, y: 100 }, selected: false } as any
+        ],
+        edges: []
+      });
+    });
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <NodeProvider createStore={() => store}>{children}</NodeProvider>
+    );
+
+    const { container } = render(
+      <Wrapper>
+        <RerouteNode id="reroute1" data={{ title: '' } as any} selected={false} type="nodetool.workflows.base_node.Reroute" zIndex={1} isConnectable={true} dragging={false} positionAbsoluteX={0} positionAbsoluteY={0} draggable={true} deletable={true} selectable={true} />
+      </Wrapper>
+    );
+
+    const body = container.querySelector('.reroute-node');
+    expect(body).not.toBeNull();
+    expect(body!.classList.contains('nt-web-reroute-node')).toBe(true);
+    const fs = require('fs');
+    const path = require('path');
+    const cssText = fs.readFileSync(
+      path.resolve(__dirname, '../RerouteNode.css'),
+      'utf8'
+    );
+    const pillRuleMatch = cssText.match(/\.nt-web-reroute-node\s*\{[^}]*\}/);
+    expect(pillRuleMatch).not.toBeNull();
+    expect(pillRuleMatch![0]).toMatch(/border-radius:\s*var\(--nt-radius-lg\)/);
+    expect(pillRuleMatch![0]).not.toMatch(/border-radius:\s*50%/);
   });
 });

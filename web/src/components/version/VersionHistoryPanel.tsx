@@ -4,7 +4,7 @@
 
 import React, { useCallback, useMemo, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
-import CompareIcon from "@mui/icons-material/Compare";
+import { CompareIcon } from "@nodetool-ai/ui/icons";
 import VersionListItem from "./VersionListItem";
 import { VersionDiff } from "./VersionDiff";
 import { GraphVisualDiff } from "./GraphVisualDiff";
@@ -31,10 +31,9 @@ import {
   ToggleGroup,
   ToggleOption,
   Tooltip,
-  SPACING,
-  getSpacingPx,
   PanelHeader
 } from "../ui_primitives";
+import "./VersionHistoryPanel.css";
 
 /** The workflow row's concurrency tokens after a restore. */
 export interface RestoredWorkflowTokens {
@@ -280,14 +279,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
 
   if (isLoading) {
     return (
-      <div
-        style={{
-          backgroundColor: "var(--palette-background-default)",
-          width: "100%",
-          height: "100%",
-          padding: getSpacingPx(SPACING.xxl)
-        }}
-      >
+      <div className="nt-version-history-loading">
         <FlexColumn align="center" justify="center" fullHeight>
           <LoadingSpinner size="medium" text={t("versionHistory.loading")} />
         </FlexColumn>
@@ -298,11 +290,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
   if (error) {
     return (
       <FlexColumn
-        sx={{
-          backgroundColor: "var(--palette-background-default)",
-          width: "100%",
-          height: "100%"
-        }}
+        className="nt-web-version-history-panel-d91aba-sx-1"
       >
         <PanelHeader title={t("versionHistory.title")} onClose={onClose} />
         <ErrorBanner
@@ -319,16 +307,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
   }
 
   return (
-    <div
-      className="version-history-panel"
-      style={{
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden"
-      }}
-    >
+    <div className="version-history-panel">
       <PanelHeader
         title={t("versionHistory.title")}
         count={versions.length}
@@ -339,7 +318,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                 density="compact"
                 variant="text"
                 onClick={handleClearComparison}
-                sx={{ minWidth: 0 }}
+                className="nt-web-version-history-panel-d91aba-sx-2"
               >
                 {t("versionHistory.clear")}
               </EditorButton>
@@ -349,12 +328,9 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                 density="compact"
                 variant={isCompareMode ? "contained" : "text"}
                 onClick={handleToggleCompareMode}
-                sx={{
-                  minWidth: 0,
-                  color: isCompareMode ? undefined : "text.secondary"
-                }}
+                className={`nt-web-version-history-panel-d91aba-sx-2${isCompareMode ? "" : " nt-version-history-compare-inactive"}`}
               >
-                <CompareIcon sx={{ fontSize: "14px !important", mr: 0.5 }} />
+                <CompareIcon className="nt-web-version-history-panel-d91aba-sx-3" />
                 {t("versionHistory.compare")}
               </EditorButton>
             </Tooltip>
@@ -376,10 +352,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
       </PanelHeader>
 
       {isCompareMode && !compareVersionId && (
-        <div style={{
-          padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
-          backgroundColor: "rgba(var(--palette-info-mainChannel) / 0.08)"
-        }}>
+        <div className="nt-version-history-compare-banner">
           <Caption size="smaller" color="primary">
             {!selectedVersionId
               ? t("versionHistory.selectFirst")
@@ -388,24 +361,8 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
         </div>
       )}
 
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          minHeight: 0,
-          overflow: "hidden"
-        }}
-      >
-        <div
-          className="version-list-pane"
-          style={{
-            width: 360,
-            flexShrink: 0,
-            borderRight: "1px solid var(--palette-divider)",
-            overflowY: "auto",
-            overflowX: "hidden"
-          }}
-        >
+      <div className="nt-version-history-body">
+        <div className="version-list-pane">
           {versions.length === 0 ? (
             <EmptyState
               size="small"
@@ -413,7 +370,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
               description={t("versionHistory.emptyDescription")}
             />
           ) : (
-            <ListGroup compact flush sx={{ py: 0 }}>
+            <ListGroup compact flush className="nt-web-version-history-panel-d91aba-sx-4">
               {versions.map((version) => (
                 <VersionListItem
                   key={version.id}
@@ -432,19 +389,11 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
           )}
         </div>
 
-        <div
-          className="version-preview-pane"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            overflow: "auto",
-            padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxl)}` // was 16px 20px
-          }}
-        >
+        <div className="version-preview-pane">
           {diff && selectedVersion && compareVersion ? (
             <FlexColumn gap={2} fullHeight>
               <div>
-                <Caption size="smaller" color="muted" sx={{ textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                <Caption size="smaller" color="muted" className="nt-web-version-history-panel-d91aba-sx-5">
                   Comparing v{Math.min(selectedVersion.version, compareVersion.version)}
                   {" "}↔{" "}
                   v{Math.max(selectedVersion.version, compareVersion.version)}
@@ -479,7 +428,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
             </FlexColumn>
           ) : selectedVersion ? (
             <FlexColumn gap={2}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: getSpacingPx(SPACING.md), flexWrap: "wrap" }}>
+              <div className="nt-version-history-meta-row">
                 <Text size="big" weight={600}>
                   v{selectedVersion.version}</Text>
                 <Chip
@@ -494,7 +443,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                     {relativeTime(new Date(selectedVersion.created_at))}
                   </Caption>
                 )}
-                <Caption size="smaller" color="muted" sx={{ marginLeft: "auto" }}>
+                <Caption size="smaller" color="muted" className="nt-web-version-history-panel-d91aba-sx-6">
                   {formatBytes(selectedVersion.size_bytes)}
                 </Caption>
               </div>
@@ -521,7 +470,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                 height={320}
               />
 
-              <div style={{ display: "flex", gap: getSpacingPx(SPACING.md), marginTop: getSpacingPx(SPACING.md) }}>
+              <div className="nt-version-history-actions-row">
                 <EditorButton
                   density="compact"
                   variant="contained"
@@ -534,7 +483,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                   density="compact"
                   variant="text"
                   onClick={() => handleDelete(selectedVersion.id)}
-                  sx={{ color: "text.secondary" }}
+                  className="nt-web-version-history-panel-d91aba-sx-7"
                 >
                   {t("versionHistory.delete")}
                 </EditorButton>
@@ -546,7 +495,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
               justify="center"
               fullHeight
               gap={1}
-              sx={{ color: "text.secondary", textAlign: "center" }}
+              className="nt-web-version-history-panel-d91aba-sx-8"
             >
               <Text color="secondary">
                 {t("versionHistory.selectToPreview")}

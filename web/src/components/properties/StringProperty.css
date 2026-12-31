@@ -1,0 +1,48 @@
+@layer nt.editors {
+  .string-property .property-row {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .string-property .property-row > .property-label {
+    order: 1;
+  }
+
+  .string-property .value-container {
+    width: 100%;
+    order: 2;
+  }
+
+  .string-property .string-action-buttons {
+    position: absolute;
+    right: 0;
+    top: calc(-1 * var(--nt-space-micro));
+    opacity: 0;
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .string-property .property-row:hover .string-action-buttons,
+  .string-property .property-row:focus-within .string-action-buttons {
+    opacity: 0.8;
+  }
+
+  .string-property .string-action-buttons .nt-toolbar-icon-button,
+  .string-property .string-action-buttons .nt-icon-button {
+    margin: 0 0 0 var(--nt-space-sm);
+    padding: 0;
+  }
+
+  .string-property .string-action-buttons .nt-toolbar-icon-button svg,
+  .string-property .string-action-buttons .nt-icon-button svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-string-inspector-action {
+    color: var(--nt-color-text);
+  }
+
+  .nt-string-inspector-action svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+}

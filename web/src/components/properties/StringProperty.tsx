@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import {
   useState,
   useCallback,
@@ -14,10 +12,8 @@ import { PropertyProps } from "../node/PropertyInput";
 import TextEditorModal from "./TextEditorModal";
 import isEqual from "../../utils/isEqual";
 import { useNodes } from "../../contexts/NodeContext";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { CopyButton, ToolbarIconButton, SPACING, Z_INDEX } from "../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { CopyButton, ToolbarIconButton } from "../ui_primitives";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import {
   NodeTextField,
   NodeTextPreview,
@@ -30,39 +26,7 @@ import { useInspectorHeaderSupplementalRegistration } from "../../hooks/useInspe
 import { useUndoGroup } from "../../hooks/useUndoGroup";
 import { getCodeNodeLanguage } from "../node/codeNodeUi";
 import { isString } from "../../utils/typePredicates";
-
-const propertyStyles = (theme: Theme) =>
-  css({
-    ".property-row": {
-      width: "100%",
-      display: "flex",
-      flexDirection: "column"
-    },
-    ".property-row > .property-label": {
-      order: 1
-    },
-    ".value-container": {
-      width: "100%",
-      order: 2
-    },
-    ".string-action-buttons": {
-      position: "absolute",
-      right: 0,
-      top: "-3px",
-      opacity: 0,
-      zIndex: Z_INDEX.dropdown
-    },
-    ".property-row:hover .string-action-buttons, .property-row:focus-within .string-action-buttons": {
-      opacity: 0.8
-    },
-    ".string-action-buttons .MuiIconButton-root": {
-      margin: `0 0 0 ${theme.spacing(SPACING.sm)}`,
-      padding: 0
-    },
-    ".string-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)"
-    }
-  });
+import "./StringProperty.css";
 
 const StringProperty = ({
   property,
@@ -90,14 +54,6 @@ const StringProperty = ({
 
   const isConnectedSelector = useIsConnectedSelector(nodeId, property.name);
   const isConnected = useNodes(isConnectedSelector);
-  const theme = useTheme();
-  const inspectorToolbarActionSx = useMemo(
-    () => ({
-      color: theme.vars.palette.text.primary,
-      "& svg": { fontSize: "var(--fontSizeNormal)" }
-    }),
-    [theme]
-  );
 
   // Dynamic inputs on the canvas (Concat, prompt variables) stack several
   // rows; start each at one line and grow with the text.
@@ -134,22 +90,20 @@ const StringProperty = ({
     () => (
       <>
         <ToolbarIconButton
-          className="inspector-supplemental-action"
+          className="inspector-supplemental-action nt-string-inspector-action"
           tooltip={t("i18n-next63.properties.openEditor")}
           icon={<OpenInFullIcon />}
           onClick={toggleExpand}
           size="small"
-          sx={inspectorToolbarActionSx}
         />
         <CopyButton
-          className="inspector-supplemental-action"
+          className="inspector-supplemental-action nt-string-inspector-action"
           value={value}
           buttonSize="small"
-          sx={inspectorToolbarActionSx}
         />
       </>
     ),
-    [inspectorToolbarActionSx, t, toggleExpand, value]
+    [t, toggleExpand, value]
   );
 
   useInspectorHeaderSupplementalRegistration(
@@ -172,7 +126,7 @@ const StringProperty = ({
   }
 
   return (
-    <div className="string-property" css={propertyStyles(theme)}>
+    <div className="string-property">
       <div className="property-row">
         <PropertyLabel
           name={property.name}
@@ -226,10 +180,12 @@ const StringProperty = ({
               onMouseDown={(e) => {
                 e.stopPropagation();
               }}
-              onPointerDown={(e) => {
-                e.stopPropagation();
+              inputProps={{
+                tabIndex,
+                onPointerDown: (e) => {
+                  e.stopPropagation();
+                }
               }}
-              tabIndex={tabIndex}
               multiline
               minRows={compactRows ? 1 : 3}
               maxRows={compactRows ? 4 : 3}

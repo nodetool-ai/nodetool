@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ChatDemoPlayer — renders the real `ChatView` chat panel for a chat cast at
  * a given time. Sibling to `../DemoPlayer.tsx` (the graph-editor player):
@@ -18,7 +17,6 @@ import "../../styles/base.css";
 import "../../styles/markdown/nodetool-markdown.css";
 import "../../styles/markdown/github-markdown.css";
 
-import ThemeNodetool from "../../components/themes/ThemeNodetool";
 import ChatView from "../../components/chat/containers/ChatView";
 import type { ChatDemoCast } from "./chatCastTypes";
 import { computeChatStateAt, seedChatGlobalState } from "./chatReplay";
@@ -59,7 +57,7 @@ export function ChatDemoPlayer({
   return (
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           {/* The composer reads the workflow manager. */}
           <WorkflowManagerProvider queryClient={queryClient}>
             <div

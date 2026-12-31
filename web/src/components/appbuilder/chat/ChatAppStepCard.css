@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-chat-app-step-card-0296e5-sx-1 {
+    container-type: inline-size;
+  }
+
+  .nt-web-chat-app-step-card-0296e5-sx-2 {
+    display: block;
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-chat-app-step-card-0296e5-sx-3 {
+    margin-block: var(--nt-space-sm);
+  }
+
+  .nt-web-chat-app-step-card-0296e5-sx-4 {
+    padding-top: var(--nt-space-sm);
+  }
+}

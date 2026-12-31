@@ -21,23 +21,7 @@ import { useTranslation } from "react-i18next";
 
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 
-import {
-  AlertBanner,
-  Box,
-  Chip,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LabeledSwitch,
-  SearchInput,
-  Text,
-  ToggleGroup,
-  ToggleOption,
-  BORDER_RADIUS,
-  SPACING,
-  EYEBROW
-} from "../ui_primitives";
+import { AlertBanner, Box, Chip, EditorButton, EmptyState, FlexColumn, FlexRow, LabeledSwitch, SearchInput, Text, ToggleGroup, ToggleOption, SPACING } from "../ui_primitives";
 import PackageRail from "./PackageRail";
 import PackageRow from "./PackageRow";
 import ConsolePanel from "./ConsolePanel";
@@ -49,6 +33,7 @@ import {
   type PMFilter,
   type PMRow
 } from "./usePackageManager";
+import "./PackageManager.css";
 
 /** Persist the active list so reopening the Package Manager lands where the
  *  user left off. */
@@ -222,56 +207,36 @@ function PackageManager() {
   });
 
   return (
-    <Box
-      sx={{
-        display: "flex",
-        // The rail stacks above the list on a phone (see PackageRail).
-        flexDirection: { xs: "column", sm: "row" },
-        width: "100%",
-        height: "100%",
-        minHeight: 0
-      }}
-    >
+    <Box className="nt-web-package-manager-35a208-sx-1">
       <PackageRail
         categories={model.categories}
         activeCat={cat}
         onCat={handleCat}
       />
 
-      <FlexColumn sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <FlexColumn className="nt-web-package-manager-35a208-sx-2">
         <FlexColumn
           gap={0}
-          sx={{
-            flexShrink: 0,
-            pt: SPACING.lg,
-            px: { xs: SPACING.md, sm: SPACING.xl }
-          }}
+          className="nt-web-package-manager-35a208-sx-3"
         >
           {model.isSoftware && !model.notice && (
             <FlexRow
               gap={SPACING.md}
               align="center"
-              sx={(theme) => ({
-                mb: SPACING.lg,
-                px: SPACING.md,
-                py: SPACING.sm,
-                borderRadius: BORDER_RADIUS.xl,
-                border: `1px solid ${theme.vars.palette.divider}`,
-                backgroundColor: theme.vars.palette.background.paper
-              })}
+              className="nt-web-package-manager-35a208-sx-4"
             >
               <Text
                 size="small"
                 color="secondary"
                 weight={600}
-                sx={{ textTransform: "uppercase", letterSpacing: "0.09em" }}
+                className="nt-web-package-manager-35a208-sx-5"
               >
                 {t("i18n-next31.packages.installLocation")}
               </Text>
               <Text size="small" family="secondary" truncate>
                 {model.installLocation || t("i18n-next31.packages.defaultCondaEnvironment")}
               </Text>
-              <Box sx={{ ml: "auto" }}>
+              <Box className="nt-web-package-manager-35a208-sx-6">
                 <EditorButton
                   variant="outlined"
                   density="compact"
@@ -284,32 +249,23 @@ function PackageManager() {
           )}
 
           <FlexRow gap={2} align="flex-start">
-            <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+            <FlexColumn gap={SPACING.xs} className="nt-web-package-manager-35a208-sx-7">
               <FlexRow gap={SPACING.sm} align="center">
                 <Text size="big" weight={600}>
                   {t(`i18n-next31.packages.category.${cat}`)}
                 </Text>
                 <Box
-                  sx={(theme) => ({
-                    fontFamily: theme.fontFamily2,
-                    fontSize: "var(--fontSizeSmaller)",
-                    fontWeight: 500,
-                    color: theme.vars.palette.text.secondary,
-                    backgroundColor: theme.vars.palette.action.selected,
-                    py: SPACING.micro,
-                    px: SPACING.md,
-                    borderRadius: BORDER_RADIUS.md
-                  })}
+                  className="nt-web-package-manager-35a208-sx-8"
                 >
                   {model.count}
                 </Box>
               </FlexRow>
-              <Text size="small" color="secondary" sx={{ maxWidth: "72ch" }}>
+              <Text size="small" color="secondary" className="nt-web-package-manager-35a208-sx-9">
                 {t(`i18n-next31.packages.subtitle.${cat}`)}
               </Text>
             </FlexColumn>
             {showSearch && (
-              <FlexRow gap={1.5} align="center" sx={{ flexShrink: 0 }}>
+              <FlexRow gap={1.5} align="center" className="nt-web-package-manager-35a208-sx-10">
                 {model.bulkUpdate && (
                   <EditorButton
                     variant="contained"
@@ -322,7 +278,7 @@ function PackageManager() {
                       : t("i18n-next31.packages.updateAll", { count: model.bulkUpdate.count })}
                   </EditorButton>
                 )}
-                <Box sx={{ width: { xs: "100%", sm: 250 } }}>
+                <Box className="nt-web-package-manager-search-box">
                   <SearchInput
                     ref={searchRef}
                     value={q}
@@ -336,7 +292,7 @@ function PackageManager() {
           </FlexRow>
 
           {showFilter && (
-            <Box sx={{ mt: SPACING.md, maxWidth: "100%", overflowX: "auto" }}>
+            <Box className="nt-web-package-manager-35a208-sx-11">
               <ToggleGroup
                 value={filter}
                 exclusive
@@ -349,7 +305,7 @@ function PackageManager() {
                     {t(`i18n-next31.packages.filter.${filterMode}.${option.id}`)}
                     <Box
                       component="span"
-                      sx={{ ml: SPACING.sm, color: "text.secondary" }}
+                      className="nt-web-package-manager-35a208-sx-12"
                     >
                       {option.count}
                     </Box>
@@ -360,24 +316,13 @@ function PackageManager() {
           )}
 
           <Box
-            sx={(theme) => ({
-              height: "1px",
-              backgroundColor: theme.vars.palette.divider,
-              mt: 2.5
-            })}
+            className="nt-web-package-manager-35a208-sx-13"
           />
         </FlexColumn>
 
         <FlexColumn
           gap={2}
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: "auto",
-            pt: 2,
-            px: SPACING.xl,
-            pb: 4
-          }}
+          className="nt-web-package-manager-35a208-sx-14"
         >
           {model.error && (
             <AlertBanner severity="error" compact>
@@ -404,10 +349,11 @@ function PackageManager() {
                       size="small"
                       color="secondary"
                       weight={600}
-                      sx={{
-                        ...EYEBROW,
-                        pt: index === 0 ? 0 : SPACING.md
-                      }}
+                      className={
+                        index === 0
+                          ? "nt-web-package-manager-35a208-sx-15 nt-web-package-manager-35a208-sx-15--first"
+                          : "nt-web-package-manager-35a208-sx-15"
+                      }
                     >
                       {row.group
                         ? t(

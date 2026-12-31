@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useMemo, useRef, useState } from "react";
 import isEqual from "../../utils/isEqual";
-import AspectRatioIcon from "@mui/icons-material/AspectRatio";
-import DisplaySettingsIcon from "@mui/icons-material/DisplaySettings";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import TuneIcon from "@mui/icons-material/Tune";
+import { AspectRatioIcon, DisplaySettingsIcon, AccessTimeIcon, TuneIcon } from "@nodetool-ai/ui/icons";
 import type { PropertyProps } from "../node/PropertyInput";
 import PropertyLabel from "../node/PropertyLabel";
 import MediaControlChip from "../chat/composer/MediaControlChip";

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Plots a bound array or dataframe.
  *
@@ -11,17 +10,11 @@
 import React from "react";
 import type { Data } from "plotly.js";
 
-import {
-  Box,
-  Caption,
-  FlexColumn,
-  LoadingSpinner,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
+import { Box, Caption, FlexColumn, LoadingSpinner, SPACING } from "../../ui_primitives";
 import { AppEvent } from "../types";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 import { isNumber, isString } from "../../../utils/typePredicates";
+import "./ChartWidget.css";
 
 const LazyPlotlyChart = React.lazy(
   () => import("../../node/output/PlotlyChart")
@@ -180,7 +173,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = (props) => {
   return (
     <FlexColumn gap={SPACING.xs} fullWidth>
       {props.label ? <Caption color="secondary">{props.label}</Caption> : null}
-      <Box sx={{ width: "100%", height, borderRadius: BORDER_RADIUS.md }}>
+      <Box style={{ height }} className="nt-web-chart-widget-1be426-sx-1">
         <React.Suspense
           fallback={<LoadingSpinner size="small" text="Loading chart" />}
         >

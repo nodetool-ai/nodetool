@@ -1,8 +1,8 @@
 import { describe, it, expect } from "@jest/globals";
 import type { Shot } from "@nodetool-ai/protocol";
 
-import type { StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
-import { shotTakeChanges, shotTakeMedia } from "../useLinkedShotTakes";
+import type { StoryboardBoard } from "../../../editor_host/storyboard/StoryboardStore";
+import { shotTakeChanges, shotTakeMedia } from "../../../editor_host/timelineShots";
 
 const shot = (id: string, assetId?: string, duration?: number): Shot => ({
   type: "shot",

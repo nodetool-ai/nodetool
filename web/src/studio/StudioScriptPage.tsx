@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio script page: the existing script editor (document pane + cast /
  * assistant dock) inside the Studio chrome. The header carries the one Studio
@@ -9,34 +8,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import GroupsIcon from "@mui/icons-material/Groups";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import MovieRoundedIcon from "@mui/icons-material/MovieRounded";
-import {
-  AlertBanner,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  SPACING,
-  STUDIO_ASSISTANT_WIDTH,
-  TabGroup,
-  Tooltip
-} from "../components/ui_primitives";
+import { GroupsIcon, AutoAwesomeIcon, MovieRoundedIcon } from "@nodetool-ai/ui/icons";
+import { AlertBanner, EditorButton, FlexColumn, FlexRow, TabGroup, Tooltip } from "../components/ui_primitives";
 import ReportBugButton from "../components/support/ReportBugButton";
-import ScriptDocumentPane from "../components/script/ScriptDocumentPane";
-import ScriptCastPanel from "../components/script/ScriptCastPanel";
-import ScriptAgentPanel from "../components/script/ScriptAgentPanel";
+import ScriptDocumentPane from "../editor_host/script/ScriptDocumentPane";
+import ScriptCastPanel from "../editor_host/script/ScriptCastPanel";
+import ScriptAgentPanel from "../editor_host/script/ScriptAgentPanel";
 import {
   useScriptStore,
   useScriptCast,
   useScriptTitle
-} from "../stores/script/ScriptStore";
-import { redoScript, undoScript } from "../stores/script/timelineSync";
-import { useScriptServerSync } from "../hooks/script/useScriptServerSync";
+} from "../editor_host/script/ScriptStore";
+import { redoScript, undoScript } from "../editor_host/scriptTimelineSync";
+import { useScriptServerSync } from "../editor_host/script/useScriptServerSync";
 import { useDocumentUndoShortcuts } from "../hooks/useDocumentUndoShortcuts";
-import { useScriptAgentBridge } from "../hooks/script/useScriptAgentBridge";
-import { useAssembleScriptTimeline } from "../hooks/script/useAssembleScriptTimeline";
+import { useScriptAgentBridge } from "../editor_host/script/useScriptAgentBridge";
+import { useAssembleScriptTimeline } from "../editor_host/script/useAssembleScriptTimeline";
 import { SetupFlow } from "../components/setup/SetupFlow";
 import {
   useScriptSetupFlow,
@@ -44,13 +31,13 @@ import {
 } from "../components/setup/script/useScriptSetupFlow";
 import DocumentLoadStatus from "../components/workspace/DocumentLoadStatus";
 import StudioShell from "./StudioShell";
+import "./StudioScriptPage.css";
 
 type DockTab = "cast" | "assistant";
 
 const StudioScriptPage = () => {
   const { t } = useTranslation();
   const { scriptId = "" } = useParams<{ scriptId: string }>();
-  const theme = useTheme();
   const navigate = useNavigate();
   const ensureScript = useScriptStore((state) => state.ensureScript);
   const title = useScriptTitle(scriptId);
@@ -148,7 +135,7 @@ const StudioScriptPage = () => {
         <AlertBanner
           severity="error"
           title={t("screen_remaining.studio.videoCreateError")}
-          sx={{ margin: SPACING.md }}
+          className="nt-web-studio-script-page-9aa16d-sx-1"
           action={
             <ReportBugButton
               label={t("screen_remaining.studio.reportFailure")}
@@ -165,16 +152,11 @@ const StudioScriptPage = () => {
           {assembleError}
         </AlertBanner>
       ) : null}
-      <FlexRow fullHeight sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <FlexRow fullHeight className="nt-web-studio-script-page-9aa16d-sx-2">
         <ScriptDocumentPane scriptId={scriptId} readOnly={false} />
         <FlexColumn
           fullHeight
-          sx={{
-            width: STUDIO_ASSISTANT_WIDTH,
-            flexShrink: 0,
-            minHeight: 0,
-            borderLeft: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-studio-script-page-9aa16d-sx-3"
         >
           <TabGroup
             tabs={dockTabs}
@@ -182,14 +164,11 @@ const StudioScriptPage = () => {
             onChange={(value) => setDockTab(value as DockTab)}
             size="small"
             fullWidth
-            sx={{
-              flexShrink: 0,
-              borderBottom: `1px solid ${theme.vars.palette.divider}`
-            }}
+            className="nt-web-studio-script-page-9aa16d-sx-4"
           />
           <FlexColumn
             fullWidth
-            sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+            className="nt-web-studio-script-page-9aa16d-sx-5"
           >
             {dockTab === "cast" ? (
               <ScriptCastPanel

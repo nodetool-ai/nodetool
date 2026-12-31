@@ -1,0 +1,11 @@
+@layer nt.editors {
+  /* The pill tint is translucent, so it sits on the node surface to stay readable over canvas grid lines and edges. */
+  .node-execution-indicator {
+    position: absolute;
+    bottom: calc(100% + var(--nt-space-xs));
+    right: var(--nt-space-md);
+    border-radius: var(--nt-radius-pill);
+    background-color: var(--c_node_bg);
+    z-index: var(--nt-z-toast);
+  }
+}

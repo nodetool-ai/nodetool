@@ -1,0 +1,51 @@
+@layer nt.editors {
+  .nt-web-mini-map-navigator-f16469-sx-1 {
+    position: absolute;
+    top: -28px;
+    right: 0;
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-2 {
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-2:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-3 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-4 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-mini-map-navigator-f16469-minimap-style {
+    position: absolute;
+    bottom: 70px;
+    right: 20px;
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .nt-minimap-inner {
+    position: relative;
+    display: inline-block;
+  }
+
+  .nt-minimap-surface {
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+  }
+}

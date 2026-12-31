@@ -3,12 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import {
   ContextMenu,
-  ListSubheader,
   MenuItemPrimitive
 } from "../ui_primitives";
-import SortByAlphaIcon from "@mui/icons-material/SortByAlpha";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import StorageIcon from "@mui/icons-material/Storage";
+import { SortByAlphaIcon, AccessTimeIcon, StorageIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useSettingsStore } from "../../stores/SettingsStore";
 
@@ -43,9 +40,9 @@ const AssetGridContextMenu = () => {
       onClose={closeContextMenu}
       position={menuPosition}
     >
-      <ListSubheader className="title">
+      <li className="nt-menu-group-header title" role="presentation">
         {t("screen_editor.assets")}
-      </ListSubheader>
+      </li>
       <MenuItemPrimitive
         onClick={handleSortByName}
         label={t("screen_editor.sortByName")}

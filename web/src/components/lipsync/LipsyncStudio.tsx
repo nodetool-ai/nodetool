@@ -1,9 +1,9 @@
 import { lipsyncToWorkflow } from "@nodetool-ai/presets";
-import { OpenGraphAsWorkflow } from "../storyboard/OpenRenderAsWorkflow";
+import { OpenGraphAsWorkflow } from "../../editor_host/storyboard/OpenRenderAsWorkflow";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
+import { RecordVoiceOverIcon } from "@nodetool-ai/ui/icons";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
@@ -40,8 +40,7 @@ import {
   useTTSModelsByProvider,
   useVideoModelsByProvider
 } from "../../hooks/useModelsByProvider";
-
-const REFERENCE_WIDTH = 320;
+import "./LipsyncStudio.css";
 
 export default function LipsyncStudio() {
   const { t } = useTranslation();
@@ -153,15 +152,15 @@ export default function LipsyncStudio() {
     !setup.needsSetup &&
     !speechSetup.needsSetup;
   return (
-    <FlexColumn fullHeight data-testid="lipsync-studio" sx={{ minHeight: 0 }}>
+    <FlexColumn fullHeight data-testid="lipsync-studio" className="nt-web-lipsync-studio-aac7e7-sx-1">
       <PageHeader
         variant="bar"
         icon={<RecordVoiceOverIcon />}
         title={t("lipsync.title")}
         subtitle={t("lipsync.subtitle")}
       />
-      <ScrollArea sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn gap={GAP.comfortable} sx={{ p: PADDING.comfortable }}>
+      <ScrollArea className="nt-web-lipsync-studio-aac7e7-sx-2">
+        <FlexColumn gap={GAP.comfortable} padding={PADDING.comfortable}>
           {[setup, speechSetup].map((item, index) =>
             item.needsSetup && item.reason ? (
               <ModeProviderSetupBanner
@@ -171,7 +170,7 @@ export default function LipsyncStudio() {
               />
             ) : null
           )}
-          <FlexColumn sx={{ width: REFERENCE_WIDTH, maxWidth: "100%" }}>
+          <FlexColumn className="nt-web-lipsync-studio-aac7e7-sx-3">
             <EffectSourcePicker
               assetId={state.sourceAssetId}
               onChange={state.setSource}

@@ -9,27 +9,13 @@
  */
 
 import React, { useMemo } from "react";
-import type { SvgIconComponent } from "@mui/icons-material";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import AppsOutlinedIcon from "@mui/icons-material/AppsOutlined";
-import BrushOutlinedIcon from "@mui/icons-material/BrushOutlined";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
-import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
-import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import StorageRoundedIcon from "@mui/icons-material/StorageRounded";
-import ViewCarouselOutlinedIcon from "@mui/icons-material/ViewCarouselOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { type IconComponent as SvgIconComponent, AccountTreeOutlinedIcon, AppsOutlinedIcon, BrushOutlinedIcon, AudiotrackOutlinedIcon, ChatBubbleOutlineRoundedIcon, CodeOutlinedIcon, DescriptionOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PictureAsPdfOutlinedIcon, SportsEsportsOutlinedIcon, StorageRoundedIcon, ViewCarouselOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { parseResourceUri, type ResourceKind, type ResourceUri } from "@nodetool-ai/protocol";
 
-import { BORDER_RADIUS, Chip, SPACING, TYPOGRAPHY, getSpacingPx, Tooltip } from "../../ui_primitives";
+import { Chip, Tooltip } from "../../ui_primitives";
 import { useResolvedThumbnailUri } from "../../../hooks/useResolvedMediaUri";
 import { canOpenResource, openResource } from "../../../lib/chat/openResource";
+import "./ResourceChip.css";
 
 interface ResourceChipProps {
   uri: string;
@@ -135,30 +121,15 @@ const ResourceChip: React.FC<ResourceChipProps> = ({ uri, label }) => {
               width={THUMBNAIL_SIZE}
               height={THUMBNAIL_SIZE}
               loading="lazy"
-              style={{
-                objectFit: "cover",
-                borderRadius: BORDER_RADIUS.xs
-              }}
+              className="nt-resource-chip-thumb"
             />
           ) : (
             <Icon fontSize="inherit" />
           )
         }
         onClick={navigable ? () => { void openResource(ref); } : undefined}
-        sx={{
-          verticalAlign: "middle",
-          maxWidth: "100%",
-          margin: `0 ${getSpacingPx(SPACING.micro)}`,
-          borderRadius: BORDER_RADIUS.pill,
-          fontSize: TYPOGRAPHY.sans.label.fontSize,
-          fontWeight: TYPOGRAPHY.sans.label.fontWeight,
-          cursor: navigable ? "pointer" : "default",
-          "& .MuiChip-icon": {
-            marginLeft: getSpacingPx(SPACING.sm),
-            marginRight: `-${getSpacingPx(SPACING.micro)}`,
-            fontSize: TYPOGRAPHY.sans.body.fontSize
-          }
-        }}
+        data-navigable={navigable ? "true" : undefined}
+        className="nt-web-resource-chip-4449b4-sx-1"
       />
     </Tooltip>
   );

@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import {
   TextArea,
   TextInput,
@@ -12,12 +10,11 @@ import {
 } from "../ui_primitives";
 import { useCallback, useEffect, useRef, useState, memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { Workflow } from "../../stores/ApiTypes";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useDebouncedCallback } from "../../hooks/useDebouncedCallback";
+import "./WorkflowForm.css";
 
 const DEFAULT_TAG_SUGGESTIONS = [
   "image",
@@ -29,29 +26,6 @@ const DEFAULT_TAG_SUGGESTIONS = [
   "rag"
 ];
 
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      margin: 0,
-      padding: 0,
-      width: "100%",
-      maxWidth: theme.breakpoints.values.sm,
-      boxSizing: "border-box"
-    },
-
-    ".settings-section": {
-      marginBottom: theme.spacing(SPACING.xl)
-    },
-
-    // Close footer, shown only outside a dialog (the side panel).
-    ".button-container": {
-      marginTop: theme.spacing(SPACING.xl),
-      paddingTop: theme.spacing(SPACING.lg),
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      justifyContent: "flex-end"
-    }
-  });
 
 interface WorkflowFormProps {
   workflow: Workflow;
@@ -76,7 +50,6 @@ const WorkflowForm = ({ workflow, onClose, availableTags = [] }: WorkflowFormPro
   const addNotification = useNotificationStore(
     (state) => state.addNotification
   );
-  const theme = useTheme();
   const workflowId = workflow?.id;
 
   // Merge default suggestions with available tags from existing workflows
@@ -198,7 +171,7 @@ const WorkflowForm = ({ workflow, onClose, availableTags = [] }: WorkflowFormPro
   );
 
   return (
-    <div css={styles(theme)} className="workflow-form">
+    <div className="workflow-form nt-web-workflow-form-af27eb-styles">
       <FormSection className="settings-section">
         <TextInput
           label={t("pass3_37.workflowForm.name")}

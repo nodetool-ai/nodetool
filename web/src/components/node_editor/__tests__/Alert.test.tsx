@@ -1,8 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { asMock } from "../../../test-utils/doubles";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import Alert from "../Alert";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useRightPanelStore } from "../../../stores/RightPanelStore";
 
 jest.useFakeTimers();
@@ -39,9 +40,9 @@ const renderWithStore = (notifications: Notification[]) => {
       sel(makeStoreState(notifications))
   );
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Alert />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
@@ -128,14 +129,16 @@ describe("Alert", () => {
         sel(makeStoreState(notifications))
     );
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Alert inspectorShown />
-      </ThemeProvider>
+      </ThemeRoot>
     );
-    const list = container.querySelector(".alert-list");
+    const list = container.querySelector(".alert-list") as HTMLElement | null;
     expect(list).not.toBeNull();
-    // jsdom folds the calc() to one length.
-    const right = getComputedStyle(list as Element).right;
-    expect(parseFloat(right.replace("calc(", ""))).toBeGreaterThan(350);
+    expect(list?.style.getPropertyValue("--nt-alert-right")).toBe(
+      "calc(350px + var(--nt-space-lg))"
+    );
+    const alertCss = readFileSync(join(__dirname, "../Alert.css"), "utf8");
+    expect(alertCss).toContain("right: var(--nt-alert-right, calc(2em + 24px));");
   });
 });

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import BrowserExtensionSettingsMenu from "../BrowserExtensionSettingsMenu";
 import {
@@ -49,9 +48,9 @@ const SAMPLE_PAIR_INFO: ExtensionPairInfo = {
 
 const renderMenu = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BrowserExtensionSettingsMenu />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("BrowserExtensionSettingsMenu", () => {
@@ -120,10 +119,10 @@ describe("BrowserExtensionSettingsMenu", () => {
     expect(screen.queryByText(/Connect to Chrome/i)).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Connect extension/i })
-    ).toHaveClass("MuiButton-outlined");
+    ).toHaveClass("nt-editor-button--outlined");
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-outlined");
+    ).toHaveClass("nt-editor-button--outlined");
 
     // Expanding Developer details reveals the build path and omits legacy native-bridge repair on websocket transport.
     await user.click(screen.getByRole("button", { name: /Developer details/i }));
@@ -172,7 +171,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     const connectButton = screen.getByRole("button", {
       name: /Connect extension/i
     });
-    expect(connectButton).toHaveClass("MuiButton-contained");
+    expect(connectButton).toHaveClass("nt-editor-button--contained");
 
     await user.click(connectButton);
 
@@ -308,7 +307,7 @@ describe("BrowserExtensionSettingsMenu", () => {
 
     const pill = screen.getByText("Update available");
     expect(pill).toBeInTheDocument();
-    expect(pill.closest(".MuiChip-root")).toHaveClass("MuiChip-colorWarning");
+    expect(pill.closest(".nt-chip")).toHaveAttribute("data-nt-tone", "warning");
     expect(screen.queryByText("Extension connected")).not.toBeInTheDocument();
     expect(
       screen.getByText("Extension v2.2.0 connected · v3.0.0 is available")
@@ -324,7 +323,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
 
     // Legacy native-bridge repair stays tucked inside Developer details for native transport users.
     expect(
@@ -361,7 +360,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
   });
 
   it("shows amber Version mismatch pill and guidance when the connected extension is ahead of NodeTool", () => {
@@ -384,7 +383,7 @@ describe("BrowserExtensionSettingsMenu", () => {
 
     const pill = screen.getByText("Version mismatch");
     expect(pill).toBeInTheDocument();
-    expect(pill.closest(".MuiChip-root")).toHaveClass("MuiChip-colorWarning");
+    expect(pill.closest(".nt-chip")).toHaveAttribute("data-nt-tone", "warning");
     expect(screen.queryByText("Extension connected")).not.toBeInTheDocument();
     expect(
       screen.getByText(
@@ -396,7 +395,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
   });
 
   it("shows amber Reconnect required pill with primary Connect extension CTA and tucked Repair native bridge when host is outdated", async () => {
@@ -426,14 +425,14 @@ describe("BrowserExtensionSettingsMenu", () => {
 
     const pill = screen.getByText("Reconnect required");
     expect(pill).toBeInTheDocument();
-    expect(pill.closest(".MuiChip-root")).toHaveClass("MuiChip-colorWarning");
+    expect(pill.closest(".nt-chip")).toHaveAttribute("data-nt-tone", "warning");
     expect(screen.queryByText("Extension connected")).not.toBeInTheDocument();
     expect(
       screen.getByText("Browser bridge is running an older host process")
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Connect extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
 
     await user.click(screen.getByRole("button", { name: /Developer details/i }));
     await user.click(

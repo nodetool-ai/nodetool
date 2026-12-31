@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 
 import { Box, Caption, FlexColumn, FlexRow, GAP, Text } from "../ui_primitives";
 import { SetupCardButton } from "./SetupCardButton";
+import "./AlternativesColumn.css";
 
 export interface AlternativeEntry {
   id: string;
@@ -55,7 +56,7 @@ const AlternativesColumnInternal: React.FC<AlternativesColumnProps> = ({
         component="ul"
         aria-label={label}
         gap={GAP.comfortable}
-        sx={{ listStyle: "none", margin: 0, padding: 0, "& li": { listStyle: "none" } }}
+        className="nt-web-alternatives-column-a8f784-sx-1"
       >
         {alternatives.map((alternative) => (
           <Box component="li" key={alternative.id}>

@@ -43,8 +43,8 @@ import {
   createTimelineInstance,
   TimelineProvider,
   type TimelineInstance
-} from "../../../stores/timeline/TimelineInstance";
-import type { TimelineStoreApi } from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineInstance";
+import type { TimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
 import {
   __resetDirectGenJobsForTests,
@@ -52,8 +52,8 @@ import {
   reattachSequenceJobs,
   subscribeDirectGen,
   useTimelineDirectGenJob
-} from "../useTimelineDirectGenJob";
-import { useDirectGenPendingStore } from "../directGenPending";
+} from "../../../editor_host/timeline/useTimelineDirectGenJob";
+import { useDirectGenPendingStore } from "../../../editor_host/timeline/hooks/directGenPending";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
@@ -206,7 +206,7 @@ describe("direct-gen request scope", () => {
       requestId = await result.current.start("c");
     });
     expect(requestId).not.toBeNull();
-    detachSequenceJobs("seq-1");
+    detachSequenceJobs("seq-1", doc);
     expect(unsubscribeMocks.get(requestId as unknown as string)).toHaveBeenCalled();
     expect(
       useDirectGenPendingStore.getState().pending["seq-1"]?.[0]?.requestId
@@ -272,4 +272,39 @@ describe("direct-gen request scope", () => {
     act(() => result.current.cancelEdit("c"));
     expect(handlers.has("take-req")).toBe(true);
   });
+});
+
+it("retains a direct job when a duplicate view restores or unmounts the same sequence", async () => {
+  addClip({ id: "c", bindingKind: "text-to-image" });
+  const { result } = mountHook();
+  let requestId = "";
+  await act(async () => {
+    requestId = await result.current.start("c") ?? "";
+  });
+  const sibling = createTimelineInstance();
+  sibling.doc.setState({ sequenceId: "seq-1", clips: doc.getState().clips });
+  await reattachSequenceJobs(sibling.doc, "seq-1");
+  detachSequenceJobs("seq-1", sibling.doc);
+  expect(handlers.has(requestId)).toBe(true);
+  act(() => {
+    handlers.get(requestId)?.({
+      type: "rpc_response", request_id: requestId, result: {asset_ids: ["origin-only"]}
+    });
+  });
+  expect(clipOf("c").currentAssetId).toBe("origin-only");
+  expect(sibling.doc.getState().clips[0].currentAssetId).toBeUndefined();
+});
+
+it("does not submit a linked request after the editor changes sequence during lookup", async () => {
+  addClip({ id: "c", bindingKind: "text-to-image", storyboardBoardId: "board", storyboardShotId: "shot" });
+  const pending = Promise.withResolvers<unknown>();
+  storyboardQueryMock.mockImplementationOnce(() => pending.promise);
+  const { result } = mountHook();
+  await act(async () => {
+    const job = result.current.start("c");
+    doc.setState({ sequenceId: "replacement" });
+    pending.resolve({document:{shots:[{id:"shot"}]}});
+    await expect(job).resolves.toBeNull();
+  });
+  expect(sendMock).not.toHaveBeenCalled();
 });

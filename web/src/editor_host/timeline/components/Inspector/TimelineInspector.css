@@ -1,0 +1,46 @@
+@layer nt.editors {
+  .nt-web-timeline-inspector-040b69-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-timeline-inspector-040b69-sx-2 {
+    min-width: 0;
+  }
+  .nt-web-timeline-inspector-040b69-sx-2 > * {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .nt-web-timeline-inspector-040b69-sx-3 {
+    padding-inline: var(--nt-space-micro);
+  }
+
+  .nt-web-timeline-inspector-040b69-sx-4 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-timeline-inspector-040b69-sx-5 {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-timeline-inspector-040b69-sx-6 {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-timeline-inspector-040b69-container-styles {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: var(--nt-space-md) var(--nt-space-lg) var(--nt-space-xxl);
+    overflow: auto;
+  }
+}

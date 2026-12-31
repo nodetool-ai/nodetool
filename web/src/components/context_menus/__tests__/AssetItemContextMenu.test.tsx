@@ -1,12 +1,11 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { useEntityLibraryStore } from "../../../stores/EntityLibraryStore";
@@ -58,9 +57,9 @@ const renderMenu = (selected: Asset[]) => {
   });
   return render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetItemContextMenu />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 };

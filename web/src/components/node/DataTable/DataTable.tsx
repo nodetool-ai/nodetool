@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-
 import React, {
   useEffect,
   useRef,
@@ -17,8 +15,7 @@ import {
   StandardValidatorType,
   RowComponent
 } from "tabulator-tables";
-import "tabulator-tables/dist/css/tabulator.min.css";
-import "tabulator-tables/dist/css/tabulator_midnight.css";
+import "../../../styles/vendor/tabulator.css";
 import { DataframeRef, ColumnDef } from "../../../stores/ApiTypes";
 
 import { SELECT_COLUMN } from "./selectColumn";
@@ -26,10 +23,9 @@ import TableActions from "./TableActions";
 import type { TableData } from "./TableActions";
 import { integerEditor, floatEditor, datetimeEditor } from "./DataTableEditors";
 import { formatPPpp, isValid, parseISO } from "../../../utils/dateFormat";
-import { tableStyles } from "../../../styles/TableStyles";
-import { useTheme } from "@mui/material/styles";
 import isEqual from "../../../utils/isEqual";
 import { isNumber, isString } from "../../../utils/typePredicates";
+import "./DataTable.css";
 
 /**
  * Union type for all possible cell values in a DataFrame column
@@ -125,8 +121,6 @@ const DataTable: React.FC<DataTableProps> = ({
   searchFilter = "",
   toolbarEnd
 }) => {
-  const theme = useTheme();
-  const memoizedTableStyles = useMemo(() => tableStyles(theme), [theme]);
   const tableRef = useRef<HTMLDivElement>(null);
   const tabulatorRef = useRef<Tabulator | null>(null);
   const [tabulator, setTabulator] = useState<Tabulator>();
@@ -360,7 +354,7 @@ const DataTable: React.FC<DataTableProps> = ({
   }, [searchFilter, isTableReady]);
 
   return (
-    <div className="datatable nowheel nodrag" css={memoizedTableStyles}>
+    <div className="nt-data-table datatable nowheel nodrag">
       <TableActions
         tabulator={tabulator}
         data={data}

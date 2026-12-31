@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { TruncatedText } from "../components/ui_primitives/TruncatedText";
+import { TruncatedText } from "@nodetool-ai/ui";
 
 const LONG =
   "This is a long piece of text that should be truncated with an ellipsis when it exceeds the available width of its container.";
@@ -18,7 +18,7 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <div style={{ width: 240, border: "1px solid var(--palette-divider)", padding: 8 }}>
+      <div style={{ width: 240, border: "1px solid var(--nt-color-divider)", padding: 8 }}>
         <Story />
       </div>
     )

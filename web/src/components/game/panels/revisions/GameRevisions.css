@@ -1,0 +1,41 @@
+@layer nt.editors {
+  .nt-web-game-revisions-f602e0-sx-1 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-game-revisions-f602e0-sx-2 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-game-revisions-f602e0-sx-3 {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-block: var(--nt-space-xs);
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-web-game-revisions-f602e0-sx-4 {
+    min-height: var(--nt-control-height-lg);
+    padding-inline: var(--nt-space-sm);
+    border-radius: var(--nt-radius-control);
+  }
+  .nt-web-game-revisions-f602e0-sx-4:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-game-revisions-f602e0-sx-5 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-game-revisions-f602e0-sx-6 {
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-game-revisions-f602e0-sx-7 {
+    min-width: 0;
+  }
+}

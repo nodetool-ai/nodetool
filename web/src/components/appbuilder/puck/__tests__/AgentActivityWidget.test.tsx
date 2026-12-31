@@ -1,9 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { GetRunLogsResult, ListRunsResult, RunLog } from "@nodetool-ai/protocol";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { stub } from "../../../../test-utils/doubles";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { AgentActivityWidget } from "../AgentActivityWidget";
@@ -38,7 +39,7 @@ beforeEach(() => {
 });
 
 function renderWidget(runtime = makeTestRuntime({}, { instanceId: "instance-a" })) {
-  return render(<ThemeProvider theme={mockTheme}><runtime.wrapper><AgentActivityWidget id="activity" binding="op:main/exec#transcript" /></runtime.wrapper></ThemeProvider>);
+  return render(<ThemeRoot><runtime.wrapper><AgentActivityWidget id="activity" binding="op:main/exec#transcript" /></runtime.wrapper></ThemeRoot>);
 }
 
 it("restores completed activity by instance and operation after reload and links the stored tool span", async () => {
@@ -127,5 +128,12 @@ it("gives live tool calls the chat's timeline styles", () => {
     activeInvocation: { main: "live" }, transcripts: { live: [{ kind: "tool", id: "call-a", name: "generate_image", label: "Generate Image", status: "running" }] } }, { instanceId: "instance-a" });
   runtime.store.getState().setRunReference("main", { runId: RUN, traceId: "c".repeat(32), invocationId: "live" });
   const { container } = renderWidget(runtime);
-  expect(container.querySelector(".tool-row")).toHaveStyle({ display: "grid" });
+  const toolRow = container.querySelector(".tool-row");
+  expect(toolRow).not.toBeNull();
+  expect(toolRow?.closest(".chat-messages-list")).not.toBeNull();
+  const chatCss = fs.readFileSync(
+    path.resolve(__dirname, "../../../chat/thread/ChatThreadView.css"),
+    "utf8"
+  );
+  expect(chatCss).toMatch(/\.chat-messages-list\s+\.tool-row\s*\{[^}]*display:\s*grid;/);
 });

@@ -3,18 +3,7 @@
  * menu both list them, so a mode added here shows in both.
  */
 import React from "react";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import ImageIcon from "@mui/icons-material/Image";
-import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
-import MovieIcon from "@mui/icons-material/Movie";
-import MovieFilterIcon from "@mui/icons-material/MovieFilter";
-import BurstModeIcon from "@mui/icons-material/BurstMode";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
-import ReplayIcon from "@mui/icons-material/Replay";
-import TimelineIcon from "@mui/icons-material/Timeline";
-import TuneIcon from "@mui/icons-material/Tune";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
+import { AudiotrackIcon, ImageIcon, AutoFixHighIcon, MovieIcon, MovieFilterIcon, BurstModeIcon, GraphicEqIcon, RecordVoiceOverIcon, ReplayIcon, TimelineIcon, TuneIcon, ChatBubbleOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { MediaMode } from "../../../stores/MediaGenerationStore";
 
 export interface MediaModeItem {

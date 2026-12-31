@@ -1,15 +1,5 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
-import ChevronRightOutlinedIcon from "@mui/icons-material/ChevronRightOutlined";
-import ExpandMoreOutlinedIcon from "@mui/icons-material/ExpandMoreOutlined";
-import FullscreenOutlinedIcon from "@mui/icons-material/FullscreenOutlined";
-import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
-import MenuOutlinedIcon from "@mui/icons-material/MenuOutlined";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { AddOutlinedIcon, ArrowBackOutlinedIcon, ChevronRightOutlinedIcon, ExpandMoreOutlinedIcon, FullscreenOutlinedIcon, HomeOutlinedIcon, MenuOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -29,22 +19,16 @@ import {
   ICON_SIZE,
   ListGroup,
   ListItemRow,
-  MOTION,
   MobileBottomSheet,
   PanelHeader,
   ResizeHandle,
-  SHADOW,
   SPACING,
   ScrollArea,
   SectionHeader,
   StatusDot,
   ToggleGroup,
   ToggleOption,
-  ToolbarIconButton,
-  Z_INDEX,
-  getSpacingPx,
-  reducedMotion,
-  thinScrollbarStyles
+  ToolbarIconButton
 } from "../ui_primitives";
 import {
   useResizePanel,
@@ -104,9 +88,9 @@ import {
   NODES_MIN_DRAWER_WIDTH,
   effectiveLeftDrawerWidth
 } from "../../config/constants";
+import "./PanelLeft.css";
 
 const HEADER_HEIGHT = 77;
-const HEADER_HEIGHT_MOBILE = 40;
 
 const WORKFLOW_EDIT_ONLY_VIEWS: readonly LeftPanelView[] = [
   "nodes",
@@ -171,131 +155,6 @@ const categoryDescription = (
     : fallback;
 };
 
-const styles = (
-  theme: Theme,
-  hasHeader: boolean = true,
-  isMobile: boolean = false,
-  drawerVisible: boolean = true,
-  isDragging: boolean = false
-) => {
-  const headerHeight = hasHeader
-    ? isMobile
-      ? HEADER_HEIGHT_MOBILE
-      : HEADER_HEIGHT
-    : 0;
-  return css({
-    position: "fixed",
-    left: 0,
-    // In the workspace shell the rail runs full-height (top 0) with the top
-    // bar inset to its right. Legacy layouts have no var and keep their offset.
-    top: `var(--workspace-rail-top, ${headerHeight}px)`,
-    height: `calc(100vh - var(--workspace-rail-top, ${headerHeight}px))`,
-    display: "flex",
-    flexDirection: "row",
-    // The canvas reserves space on the left even in right-to-left locales.
-    "&:dir(rtl)": { flexDirection: "row-reverse" },
-    zIndex: theme.zIndex.appBar,
-    // The container is a full-height positioning shell. Its transparent box
-    // overlaps the tab bar's empty strip above the drawer (the drawer's
-    // marginTop), so it must not capture clicks — only its real children do.
-    pointerEvents: "none",
-
-    ".drawer-content": {
-      pointerEvents: drawerVisible ? "auto" : "none",
-      position: "relative",
-      zIndex: Z_INDEX.base,
-      // Starts under the workspace app bar; legacy layouts keep 40px.
-      marginTop: `var(--workspace-header-height, ${getSpacingPx(10)})`,
-      height: "calc(100% - var(--workspace-header-height, 40px))",
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRight: `1px solid ${theme.vars.palette.divider}`,
-      boxShadow: SHADOW(theme).panelLeft,
-      overflow: "hidden",
-      display: "flex",
-      flexDirection: "column",
-      transform: drawerVisible ? "translateX(0)" : "translateX(-100%)",
-      opacity: drawerVisible ? 1 : 0,
-      transition: isDragging
-        ? "none"
-        : `transform ${MOTION.slow}, opacity ${MOTION.slow}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      willChange: "transform, opacity"
-    },
-
-    ".vertical-toolbar": {
-      pointerEvents: "auto",
-      width: `${TOOLBAR_WIDTH}px`,
-      flexShrink: 0,
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md),
-      // Transform on `.drawer-content` creates a stacking context that paints
-      // above in-flow siblings. Position the rail so the drawer slides behind it.
-      position: "relative",
-      zIndex: Z_INDEX.raised,
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRight: `1px solid ${theme.vars.palette.divider}`,
-      paddingTop: getSpacingPx(SPACING.md),
-      paddingBottom: getSpacingPx(SPACING.md),
-
-      "& .quick-access-top": {
-        flex: 1,
-        minHeight: 0,
-        paddingInline: getSpacingPx(SPACING.xs),
-        overflowX: "hidden",
-        overflowY: "auto",
-        ...thinScrollbarStyles(theme)
-      },
-
-      // Keep the open drawer visually distinct (neutral filled cue + right-edge
-      // drawer bar) while preserving the active page's primary highlight.
-      "&[data-drawer-open='true'] .quick-access-top .rail-button.active": {
-        color: theme.vars.palette.text.primary,
-        "& .rail-button-icon": {
-          backgroundColor: theme.vars.palette.action.selected,
-          color: theme.vars.palette.text.primary,
-          boxShadow: `inset -2px 0 0 ${theme.vars.palette.primary.main}`
-        }
-      },
-      "&[data-active-page='documents'] .quick-access-top [data-rail-view='documents'] .rail-button, &[data-active-page='entities'] .quick-access-top [data-rail-view='entities'] .rail-button":
-        {
-          color: theme.vars.palette.text.primary,
-          "& .rail-button-icon": {
-            color: theme.vars.palette.primary.light,
-            backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`,
-            boxShadow: "none"
-          },
-          "& .rail-button-label": {
-            fontWeight: FONT_WEIGHT.medium
-          }
-        }
-    },
-
-    ".panel-inner-content": {
-      display: "flex",
-      flex: 1,
-      height: "100%",
-      overflow: "hidden",
-      padding: isMobile ? 0 : `0 ${getSpacingPx(SPACING.lg)}`
-    },
-    // Panel headers run edge to edge so their divider meets the drawer borders,
-    // while the title stays aligned with the padded content below.
-    ".panel-inner-content .panel-header": {
-      marginInline: isMobile ? 0 : `calc(-1 * ${getSpacingPx(SPACING.lg)})`,
-      width: isMobile ? "100%" : `calc(100% + 2 * ${getSpacingPx(SPACING.lg)})`
-    },
-    // The node library manages its own internal spacing and its info strip
-    // bleeds to the panel borders, so it forgoes the shared horizontal padding.
-    "&.is-nodes .panel-inner-content": {
-      padding: 0
-    },
-    "&.is-nodes .panel-inner-content .panel-header": {
-      marginInline: 0,
-      width: "100%"
-    }
-  });
-};
-
 const VerticalToolbar = memo(function VerticalToolbar({
   activeView,
   activeRailTab,
@@ -322,6 +181,7 @@ const VerticalToolbar = memo(function VerticalToolbar({
   return (
     <div
       className="vertical-toolbar"
+      style={{ width: `${TOOLBAR_WIDTH}px` }}
       data-active-page={activeRailTab || undefined}
       data-drawer-open={panelVisible ? "true" : undefined}
     >
@@ -378,23 +238,11 @@ const LibraryDrawerBody = memo(function LibraryDrawerBody({
       value={isAllProjects ? "all" : "project"}
       onChange={handleScopeChange}
       aria-label={t("i18n-cont-panels-12.left.libraryScope", "Library scope")}
-      sx={(theme) => ({
-        height: isMobile ? undefined : CONTROL.height.sm,
-        borderRadius: BORDER_RADIUS.md,
-        flexShrink: 0,
-        "& .MuiToggleButton-root": isMobile
-          ? undefined
-          : {
-              px: SPACING.xs,
-              fontSize: "var(--fontSizeSmaller)",
-              whiteSpace: "nowrap"
-            },
-        "& .MuiToggleButton-root.Mui-selected": {
-          backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`,
-          color: theme.vars.palette.text.primary,
-          fontWeight: FONT_WEIGHT.semibold
-        }
-      })}
+      className={
+        isMobile
+          ? "nt-panel-left-scope-toggle is-mobile"
+          : "nt-panel-left-scope-toggle"
+      }
     >
       <ToggleOption value="project">
         {t("i18n-cont-panels-12.left.thisProject", "This project")}
@@ -411,7 +259,7 @@ const LibraryDrawerBody = memo(function LibraryDrawerBody({
   return (
     <>
       {isMobile ? (
-        <Box sx={{ pt: SPACING.xs, pb: SPACING.xs, flexShrink: 0 }}>
+        <Box className="nt-web-panel-left-cc0218-sx-1">
           {scopeToggle}
         </Box>
       ) : (
@@ -429,10 +277,7 @@ const LibraryDrawerBody = memo(function LibraryDrawerBody({
             />
           }
           onClose={onClose}
-          sx={{
-            gap: SPACING.xs,
-            "& .panel-header-title": { flexShrink: 0 }
-          }}
+          className="nt-web-panel-left-cc0218-sx-2"
         >
           {scopeToggle}
         </PanelHeader>
@@ -574,10 +419,10 @@ const PanelViewContent = memo(function PanelViewContent({
     <>
       {activeView === "library" && (
         <FlexColumn
-          className="library-container"
+          className="library-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
             <LibraryDrawerBody
@@ -592,10 +437,10 @@ const PanelViewContent = memo(function PanelViewContent({
       )}
       {activeView === "files" && (
         <FlexColumn
-          className="project-files-container"
+          className="project-files-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           {!isMobile && (
             <PanelHeader
@@ -625,10 +470,10 @@ const PanelViewContent = memo(function PanelViewContent({
       )}
       {activeView === "chats" && (
         <FlexColumn
-          className="chat-list-container"
+          className="chat-list-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           {!isMobile && (
             <PanelHeader
@@ -637,7 +482,7 @@ const PanelViewContent = memo(function PanelViewContent({
               onClose={closePanel}
             />
           )}
-          <Box sx={{ pt: SPACING.md, flexShrink: 0 }}>
+          <Box className="nt-web-panel-left-cc0218-sx-4">
             <EditorButton
               variant="contained"
               density="compact"
@@ -653,10 +498,10 @@ const PanelViewContent = memo(function PanelViewContent({
       )}
       {activeView === "skills" && (
         <FlexColumn
-          className="skill-list-container"
+          className="skill-list-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           {!isMobile && (
             <PanelHeader
@@ -690,72 +535,6 @@ const PanelViewContent = memo(function PanelViewContent({
 // ---------------------------------------------------------------------------
 // Mobile variant — Unified Browse sheet
 // ---------------------------------------------------------------------------
-
-// Clears the mobile tab bar (48px) plus an 8px gap.
-const MOBILE_LAUNCHER_TOP = 56;
-const MOBILE_LAUNCHER_TOP_STANDALONE = 8;
-
-const mobileLauncherBarStyles = (theme: Theme, hasHeader: boolean) =>
-  css({
-    position: "fixed",
-    top: `${hasHeader ? MOBILE_LAUNCHER_TOP : MOBILE_LAUNCHER_TOP_STANDALONE}px`,
-    left: getSpacingPx(SPACING.md),
-    zIndex: theme.zIndex.appBar,
-    display: "flex",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.xs)
-  });
-
-const mobileLauncherStyles = (theme: Theme) =>
-  css({
-    backgroundColor: theme.vars.palette.background.paper,
-    color: theme.vars.palette.text.primary,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    boxShadow: SHADOW(theme).sm,
-    padding: getSpacingPx(SPACING.md),
-    borderRadius: BORDER_RADIUS.md,
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    "& svg": {
-      fontSize: "var(--fontSizeBig)"
-    },
-    "&.active": {
-      backgroundColor: theme.vars.palette.primary.main,
-      color: theme.vars.palette.primary.contrastText,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.primary.dark
-      }
-    }
-  });
-
-const MOBILE_ROW_SX = {
-  minHeight: CONTROL.height.xl,
-  borderRadius: BORDER_RADIUS.sm,
-  gap: SPACING.md,
-  px: SPACING.sm,
-  py: SPACING.xs,
-  color: "text.primary",
-  "& .MuiListItemIcon-root": {
-    minWidth: ICON_SIZE.lg,
-    justifyContent: "center",
-    color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md }
-  }
-} as const;
-
-const MOBILE_ROW_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary"
-  }
-} as const;
-
-const MOBILE_ACTIVE_PROJECT_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary",
-    fontWeight: FONT_WEIGHT.semibold
-  }
-} as const;
 
 const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
   projectId,
@@ -848,8 +627,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
   const showSkills = !hiddenViews.includes("skills");
 
   return (
-    <ScrollArea fullHeight thin sx={{ flex: 1, minHeight: 0 }}>
-      <FlexColumn gap={SPACING.md} sx={{ px: SPACING.xl, py: SPACING.md }}>
+    <ScrollArea fullHeight thin className="nt-web-panel-left-cc0218-sx-5">
+      <FlexColumn gap={SPACING.md} className="nt-web-panel-left-cc0218-sx-6">
         <FlexColumn>
           <SectionHeader
             title={t("i18n-cont-panels-12.left.mobile.projectSection", "Project")}
@@ -863,22 +642,20 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                 t("pass3_34.projects.selector.personal", "Personal")
               }
               selected={projectsExpanded}
-              buttonSx={MOBILE_ROW_SX}
-              textSx={MOBILE_ACTIVE_PROJECT_TEXT_SX}
+              buttonClassName="nt-mobile-browse-row-btn"
+              textClassName="nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
               aria-expanded={projectsExpanded}
               onClick={() => setProjectsExpanded((open) => !open)}
             >
-              <Caption color="secondary" sx={{ ml: "auto" }}>
+              <Caption color="secondary" className="nt-web-panel-left-cc0218-sx-7">
                 {t("i18n-cont-panels-12.left.mobile.switchProject", "Switch")}
               </Caption>
               <ExpandMoreOutlinedIcon
-                sx={{
-                  fontSize: ICON_SIZE.md,
-                  color: "text.secondary",
-                  transform: projectsExpanded ? "rotate(180deg)" : "none",
-                  transition: MOTION.transform,
-                  ...reducedMotion({ transition: MOTION.none })
-                }}
+                className={
+                  projectsExpanded
+                    ? "nt-web-panel-left-cc0218-sx-8 is-expanded"
+                    : "nt-web-panel-left-cc0218-sx-8"
+                }
                 aria-hidden
               />
             </ListItemRow>
@@ -900,11 +677,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                       }
                       primary={label}
                       selected={isActive}
-                      buttonSx={{ ...MOBILE_ROW_SX, pl: SPACING.xl }}
-                      textSx={
+                      buttonClassName="nt-mobile-browse-row-btn nt-mobile-browse-row-btn--indented"
+                      textClassName={
                         isActive
-                          ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                          : MOBILE_ROW_TEXT_SX
+                          ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                          : "nt-mobile-browse-row-text"
                       }
                       onClick={() =>
                         handleSelectProject({ id: project.id, name: label })
@@ -924,8 +701,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                 <ListItemRow
                   icon={<AddOutlinedIcon />}
                   primary={t("pass3_32.projects.newProject.title", "New project")}
-                  buttonSx={{ ...MOBILE_ROW_SX, pl: SPACING.xl }}
-                  textSx={MOBILE_ROW_TEXT_SX}
+                  buttonClassName="nt-mobile-browse-row-btn nt-mobile-browse-row-btn--indented"
+                  textClassName="nt-mobile-browse-row-text"
                   onClick={onOpenNewProject}
                 />
               </>
@@ -940,9 +717,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             icon={<HomeOutlinedIcon />}
             primary={t("i18n-cont-panels-12.left.mobile.home", "Home")}
             selected={isHomeActive}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={
-              isHomeActive ? MOBILE_ACTIVE_PROJECT_TEXT_SX : MOBILE_ROW_TEXT_SX
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName={
+              isHomeActive
+                ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                : "nt-mobile-browse-row-text"
             }
             onClick={handleOpenHome}
           />
@@ -950,11 +729,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             icon={documentsCategory.icon}
             primary={categoryLabel("documents", documentsCategory.label, t)}
             selected={isDocumentsActive}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName={
               isDocumentsActive
-                ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                : MOBILE_ROW_TEXT_SX
+                ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                : "nt-mobile-browse-row-text"
             }
             onClick={() => handleOpenTab("documents")}
           />
@@ -962,35 +741,35 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             icon={entitiesCategory.icon}
             primary={categoryLabel("entities", entitiesCategory.label, t)}
             selected={isReferencesActive}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName={
               isReferencesActive
-                ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                : MOBILE_ROW_TEXT_SX
+                ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                : "nt-mobile-browse-row-text"
             }
             onClick={() => handleOpenTab("entities")}
           />
           <ListItemRow
             icon={chatsCategory.icon}
             primary={categoryLabel("chats", chatsCategory.label, t)}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={MOBILE_ROW_TEXT_SX}
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName="nt-mobile-browse-row-text"
             onClick={() => onSelectSubView("chats")}
           >
             <ChevronRightOutlinedIcon
-              sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+              className="nt-web-panel-left-cc0218-sx-9"
               aria-hidden
             />
           </ListItemRow>
           <ListItemRow
             icon={libraryCategory.icon}
             primary={categoryLabel("library", libraryCategory.label, t)}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={MOBILE_ROW_TEXT_SX}
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName="nt-mobile-browse-row-text"
             onClick={() => onSelectSubView("library")}
           >
             <ChevronRightOutlinedIcon
-              sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+              className="nt-web-panel-left-cc0218-sx-9"
               aria-hidden
             />
           </ListItemRow>
@@ -998,12 +777,12 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             <ListItemRow
               icon={nodesCategory.icon}
               primary={categoryLabel("nodes", nodesCategory.label, t)}
-              buttonSx={MOBILE_ROW_SX}
-              textSx={MOBILE_ROW_TEXT_SX}
+              buttonClassName="nt-mobile-browse-row-btn"
+              textClassName="nt-mobile-browse-row-text"
               onClick={() => onSelectSubView("nodes")}
             >
               <ChevronRightOutlinedIcon
-                sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                className="nt-web-panel-left-cc0218-sx-9"
                 aria-hidden
               />
             </ListItemRow>
@@ -1020,12 +799,12 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
               <ListItemRow
                 icon={filesCategory.icon}
                 primary={categoryLabel("files", filesCategory.label, t)}
-                buttonSx={MOBILE_ROW_SX}
-                textSx={MOBILE_ROW_TEXT_SX}
+                buttonClassName="nt-mobile-browse-row-btn"
+                textClassName="nt-mobile-browse-row-text"
                 onClick={() => onSelectSubView("files")}
               >
                 <ChevronRightOutlinedIcon
-                  sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                  className="nt-web-panel-left-cc0218-sx-9"
                   aria-hidden
                 />
               </ListItemRow>
@@ -1034,12 +813,12 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
               <ListItemRow
                 icon={skillsCategory.icon}
                 primary={categoryLabel("skills", skillsCategory.label, t)}
-                buttonSx={MOBILE_ROW_SX}
-                textSx={MOBILE_ROW_TEXT_SX}
+                buttonClassName="nt-mobile-browse-row-btn"
+                textClassName="nt-mobile-browse-row-text"
                 onClick={() => onSelectSubView("skills")}
               >
                 <ChevronRightOutlinedIcon
-                  sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                  className="nt-web-panel-left-cc0218-sx-9"
                   aria-hidden
                 />
               </ListItemRow>
@@ -1053,11 +832,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                   icon={action.icon}
                   primary={action.label}
                   selected={isActionActive}
-                  buttonSx={MOBILE_ROW_SX}
-                  textSx={
+                  buttonClassName="nt-mobile-browse-row-btn"
+                  textClassName={
                     isActionActive
-                      ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                      : MOBILE_ROW_TEXT_SX
+                      ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                      : "nt-mobile-browse-row-text"
                   }
                   onClick={action.onClick}
                 >
@@ -1108,7 +887,6 @@ const MobilePanelLeft: React.FC<{
   hideLauncher = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const setActiveView = usePanelStore((state) => state.setActiveView);
   const [subView, setSubView] = useState<LeftPanelView | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -1156,10 +934,16 @@ const MobilePanelLeft: React.FC<{
   return (
     <>
       {!hideLauncher && (
-        <div css={mobileLauncherBarStyles(theme, hasHeader)}>
+        <div
+          className={
+            hasHeader
+              ? "nt-panel-left-mobile-launcher-bar has-header"
+              : "nt-panel-left-mobile-launcher-bar"
+          }
+        >
           <ToolbarIconButton
-            className={`panel-left-mobile-launcher ${isVisible ? "active" : ""}`}
-            css={mobileLauncherStyles(theme)}
+            className={`panel-left-mobile-launcher ${isVisible ? "active" : ""} nt-web-panel-left-cc0218-mobile-launcher-styles`}
+           
             onClick={isVisible ? onClose : onOpen}
             ariaLabel={
               isVisible
@@ -1179,12 +963,7 @@ const MobilePanelLeft: React.FC<{
         ariaLabel={t("i18n-cont-panels-12.left.projectNavigationPanel")}
       >
         <FlexColumn
-          sx={{
-            height: "70vh",
-            minHeight: 0,
-            flexShrink: 1,
-            overflow: "hidden"
-          }}
+          className="nt-web-panel-left-cc0218-sx-10"
         >
           {subView ? (
             <ContextMenuProvider>
@@ -1193,7 +972,7 @@ const MobilePanelLeft: React.FC<{
                 <FlexColumn
                   fullWidth
                   fullHeight
-                  sx={{ minHeight: 0, overflow: "hidden", px: SPACING.md }}
+                  className="nt-web-panel-left-cc0218-sx-11"
                 >
                   <PanelViewContent
                     activeView={subView}
@@ -1234,8 +1013,7 @@ MobilePanelLeft.displayName = "MobilePanelLeft";
 
 const PanelLeft: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const location = useLocation();
   const {
     activeTabType,
@@ -1302,10 +1080,6 @@ const PanelLeft: React.FC = () => {
   } = useResizePanel();
 
   const hasHeader = !isStandaloneMode;
-  const panelLeftStyles = useMemo(
-    () => styles(theme, hasHeader, false, isVisible, isDragging),
-    [theme, hasHeader, isVisible, isDragging]
-  );
 
   const {
     activeView: rawActiveView,
@@ -1418,10 +1192,20 @@ const PanelLeft: React.FC = () => {
 
   return (
     <div
-      css={panelLeftStyles}
-      className={`panel-left-container ${
-        displayActiveView === "nodes" ? "is-nodes" : ""
+      className={`panel-left-container${hasHeader ? "" : " no-header"}${isVisible ? " drawer-visible" : ""}${
+        displayActiveView === "nodes" ? " is-nodes" : ""
       }`}
+      style={
+        hasHeader
+          ? {
+              top: `var(--workspace-rail-top, ${HEADER_HEIGHT}px)`,
+              height: `calc(100vh - var(--workspace-rail-top, ${HEADER_HEIGHT}px))`
+            }
+          : {
+              top: "var(--workspace-rail-top, 0px)",
+              height: "calc(100vh - var(--workspace-rail-top, 0px))"
+            }
+      }
     >
       <ContextMenuProvider>
         <ContextMenus />

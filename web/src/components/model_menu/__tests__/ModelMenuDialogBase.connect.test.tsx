@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import ModelMenuDialogBase from "../shared/ModelMenuDialogBase";
 import { useLanguageModelMenuStore } from "../../../stores/ModelMenuStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
@@ -68,7 +67,7 @@ const ui = ({
 }: Props) => (
   <QueryClientProvider client={new QueryClient()}>
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ModelMenuDialogBase<LanguageModel>
           open={open}
           onClose={onClose}
@@ -84,7 +83,7 @@ const ui = ({
           selectedModel={selectedModel}
           promptForApiKey={promptForApiKey}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   </QueryClientProvider>
 );
@@ -194,6 +193,8 @@ describe("current model", () => {
 
   it("marks nothing without a selected model", () => {
     render(ui({ models: [gpt, claude] }));
-    expect(document.querySelector("[aria-current='true']")).toBeNull();
+    expect(
+      document.querySelector(".model-menu__model-item[aria-current='true']")
+    ).toBeNull();
   });
 });

@@ -1,17 +1,16 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import ReasoningSelector from "../ReasoningSelector";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 
 const renderSelector = (provider: string, model: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ReasoningSelector provider={provider} model={model} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ReasoningSelector", () => {

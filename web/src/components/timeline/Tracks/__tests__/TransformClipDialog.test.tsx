@@ -2,9 +2,9 @@ import React from "react";
 import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
 import { act, render } from "@testing-library/react";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import type { TransformWithWorkflowViewProps } from "../../../assets/TransformWithWorkflowDialog";
-import { TransformClipDialog, canTransformClip } from "../TransformClipDialog";
+import { TransformClipDialog, canTransformClip } from "../../../../editor_host/timeline/components/Tracks/TransformClipDialog";
 
 const mockView = jest.fn<(props: TransformWithWorkflowViewProps) => null>(() => null);
 jest.mock("../../../assets/TransformWithWorkflowDialog", () => ({

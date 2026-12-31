@@ -1,7 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import {
   makeClip,
@@ -10,9 +10,8 @@ import {
   type TimelineSequence
 } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import { AdaptFormatDialog } from "../AdaptFormatDialog";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { AdaptFormatDialog } from "../../../editor_host/timeline/components/AdaptFormatDialog";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 const createAdaptations = jest.fn(async () => ({
   createdIds: ["derived-1"],
@@ -20,7 +19,7 @@ const createAdaptations = jest.fn(async () => ({
   failures: [] as Array<{ aspectRatio: string; message: string }>
 }));
 
-jest.mock("../../../hooks/timeline/useCreateFormatAdaptation", () => ({
+jest.mock("../../../editor_host/timeline/hooks/useCreateFormatAdaptation", () => ({
   useCreateFormatAdaptation: () => ({
     createAdaptations,
     isCreating: false,
@@ -71,14 +70,14 @@ const renderDialog = (
   openedSequence: TimelineSequence = sequence
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AdaptFormatDialog
         open
         onClose={jest.fn()}
         sequence={openedSequence}
         mediaTracks={mediaTracks}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("AdaptFormatDialog", () => {

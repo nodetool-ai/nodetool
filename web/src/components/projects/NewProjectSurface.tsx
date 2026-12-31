@@ -55,11 +55,12 @@ import type { GameStartAlternative } from "../setup/game/IdeaStep";
 import type { BuildGameResult } from "../../hooks/game/useBuildGame";
 import EntitySetupHost from "../setup/entity/EntitySetupHost";
 import { newScriptSetupDocument } from "../setup/script/useScriptSetupFlow";
-import { useCreateScript } from "../../hooks/script/useScripts";
+import { useCreateScript } from "../../editor_host/script/useScripts";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { trpcClient } from "../../trpc/client";
 import { newDocumentId } from "../../lib/newDocumentId";
 import { projectNameFromPrompt } from "./projectStarters";
+import "./NewProjectSurface.css";
 
 const COLUMN_WIDTH = 1200;
 const CreateSurface = lazy(() => import("../create/CreateSurface"));
@@ -267,7 +268,7 @@ const HomeCreateFeed = () => {
   }, [showFirstRun]);
 
   return (
-    <Box className="proto-home" sx={{ height: "100%" }}>
+    <Box className="proto-home nt-web-new-project-surface-3e2aa9-sx-1">
       <Suspense fallback={null}>
         <CreateSurface
           home
@@ -691,7 +692,7 @@ const GuidedFlowSurface = ({
 
   if (setupTarget && finishError) {
     return (
-      <FlexColumn gap={SPACING.md} sx={{ p: SPACING.xl, maxWidth: COLUMN_WIDTH }}>
+      <FlexColumn gap={SPACING.md} style={{ maxWidth: COLUMN_WIDTH }} className="nt-web-new-project-surface-3e2aa9-sx-2">
         <AlertBanner
           severity="error"
           title={t("pass3_32.projects.home.openFailureTitle")}
@@ -716,7 +717,7 @@ const GuidedFlowSurface = ({
           ref={retryFinishRef}
           variant="contained"
           onClick={retryFinish}
-          sx={{ alignSelf: "flex-start" }}
+          className="nt-web-new-project-surface-3e2aa9-sx-3"
         >
           {t("pass3_32.projects.home.openDocument", {
             kind: setupKindName(setupTarget.kind)

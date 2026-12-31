@@ -1,0 +1,44 @@
+@layer nt.editors {
+  .nt-message-media-wrapper {
+    position: relative;
+  }
+
+  .nt-message-media-wrapper .add-to-canvas-button {
+    position: absolute;
+    top: var(--nt-space-xs);
+    left: var(--nt-space-xs);
+    z-index: var(--nt-z-dropdown);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    border-radius: var(--nt-radius-sm);
+    width: 24px;
+    height: 24px;
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-message-media-wrapper .add-to-canvas-button:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .nt-message-media-wrapper .add-to-canvas-button svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-message-media-wrapper:hover .add-to-canvas-button {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .nt-message-media-wrapper .add-to-canvas-button {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-message-media-wrapper .add-to-canvas-button {
+      transition: none;
+    }
+  }
+}

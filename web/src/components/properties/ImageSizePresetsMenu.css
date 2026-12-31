@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-image-size-presets-menu-94b519-sx-1 {
+    padding: var(--nt-space-xs);
+    position: sticky;
+    top: 0;
+    z-index: var(--nt-z-sticky);
+    background-color: var(--nt-color-surface-overlay);
+    border-bottom: 1px solid var(--nt-color-divider);
+    height: 48px;
+    box-sizing: border-box;
+  }
+}
+
+@layer nt.editors {
+  .nt-image-size-presets-list {
+    padding: 0;
+  }
+
+  .nt-image-size-presets-paper {
+    max-height: 450px;
+    width: 300px;
+  }
+
+  .nt-image-size-presets-paper .nt-menu-group-header {
+    position: sticky;
+    top: 48px;
+    z-index: var(--nt-z-dropdown);
+  }
+}

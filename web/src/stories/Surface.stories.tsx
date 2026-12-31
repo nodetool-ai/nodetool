@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Surface } from "../components/ui_primitives/Surface";
+import { Surface } from "@nodetool-ai/ui";
 
 const body = (
   <div style={{ width: 200, fontFamily: "var(--fontFamily1)", fontSize: "var(--fontSizeSmall)" }}>

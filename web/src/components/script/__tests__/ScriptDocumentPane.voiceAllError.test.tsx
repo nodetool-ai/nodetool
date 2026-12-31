@@ -3,15 +3,14 @@
  * (try/finally with no catch, and a bare `.finally`), so the click did nothing
  * visible and the reason went to an unhandled rejection.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const REFUSAL = "This script is being voiced in another tab.";
 
-jest.mock("../../../stores/script/scriptVoicing", () => {
-  const actual = jest.requireActual("../../../stores/script/scriptVoicing");
+jest.mock("../../../editor_host/script/scriptVoicing", () => {
+  const actual = jest.requireActual("../../../editor_host/script/scriptVoicing");
   return {
     ...actual,
     voiceAll: jest.fn(async () => {
@@ -30,13 +29,13 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { voicingPatch } from "../../../stores/script/scriptVoicing";
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { voicingPatch } from "../../../editor_host/script/scriptVoicing";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-refused";
 
@@ -67,9 +66,9 @@ const seed = (): void => {
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptDocumentPane refused voicing", () => {

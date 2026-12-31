@@ -2,10 +2,9 @@
  * The import dialog on the desktop app: Copy or Link, with Link chosen up
  * front when a file reaches the server's size threshold.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AssetImportDialog from "../AssetImportDialog";
 
 const THRESHOLD = 1024;
@@ -20,13 +19,13 @@ const renderDialog = (files: File[]) => {
   const onImport = jest.fn();
   const onCancel = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetImportDialog
         request={{ files, thresholdBytes: THRESHOLD }}
         onImport={onImport}
         onCancel={onCancel}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onImport, onCancel };
 };
@@ -75,9 +74,9 @@ describe("AssetImportDialog", () => {
 
   it("renders nothing without a request", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetImportDialog request={null} onImport={jest.fn()} onCancel={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

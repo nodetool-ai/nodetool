@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Workflow Graph Preview Component
  *
@@ -9,8 +8,7 @@
 
 import React, { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import { generateCSS } from "../themes/GenerateCSS";
+import { DATA_TYPES } from "../../config/data_types";
 // Editor node styles — same set NodeEditor.tsx imports, so the preview
 // renders identically even if the editor itself was never mounted.
 import "../../styles/base.css";
@@ -27,7 +25,7 @@ import {
   useReactFlow,
   useNodesInitialized
 } from "@xyflow/react";
-import { Box, BORDER_RADIUS, FlexRow } from "../ui_primitives";
+import { Box, FlexRow } from "../ui_primitives";
 import useMetadataStore from "../../stores/MetadataStore";
 import { NodeData } from "../../stores/NodeData";
 import { createReadOnlyNodeStore } from "../../stores/readOnlyNodeStore";
@@ -44,6 +42,7 @@ import ControlEdge from "../node_editor/ControlEdge";
 import { GROUP_NODE_TYPE, COMMENT_NODE_TYPE } from "../../constants/nodeTypes";
 import { usePlaceholderNodeTypes } from "../node_types/usePlaceholderNodeTypes";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
+import "./WorkflowGraphPreview.css";
 
 interface WorkflowGraphPreviewProps {
   graph: Graph | null | undefined;
@@ -51,6 +50,32 @@ interface WorkflowGraphPreviewProps {
   width?: number | string;
   height?: number | string;
 }
+
+const DATA_TYPE_STYLE_ID = "nt-node-editor-data-type-styles";
+
+const ensureDataTypeStyles = (): void => {
+  if (typeof document === "undefined" || document.getElementById(DATA_TYPE_STYLE_ID)) {
+    return;
+  }
+  let rules =
+    ".react-flow__edge.selected .react-flow__edge-path, .react-flow__edge:focus .react-flow__edge-path, .react-flow__edge:focus-visible .react-flow__edge-path { stroke: #fff; }";
+  for (const key in DATA_TYPES) {
+    const { color, textColor, slug } = DATA_TYPES[key];
+    rules += `
+      .node-menu ul li.${slug} { border-left: 4px solid ${color}; }
+      .react-flow g.custom-connection-line path.${slug} { stroke-width: 2; stroke: ${color}; }
+      .react-flow g.custom-connection-line rect.${slug} { stroke-width: 2; fill: ${color}; }
+      .react-flow .react-flow__edge.${slug} .react-flow__edge-path { stroke-width: 2; }
+      .react-flow .react-flow__edge.${slug} .react-flow__edge-textwrapper .react-flow__edge-textbg { fill: ${color}; }
+      .react-flow__edge.${slug} .react-flow__edge-textwrapper .react-flow__edge-text { stroke-width: 2; fill: ${textColor}; }
+      .react-flow__handle-left.${slug}, .react-flow__handle-right.${slug} { background-color: ${color}; }
+    `;
+  }
+  const style = document.createElement("style");
+  style.id = DATA_TYPE_STYLE_ID;
+  style.textContent = rules;
+  document.head.appendChild(style);
+};
 
 const edgeTypes = { default: CustomEdge, control: ControlEdge };
 
@@ -62,7 +87,6 @@ const GraphPreviewInner: React.FC<{
 }> = ({ nodes, edges }) => {
   const { fitView } = useReactFlow();
   const nodesInitialized = useNodesInitialized();
-  const theme = useTheme();
   const isDarkMode = useIsDarkMode();
 
   const baseNodeTypes = useMetadataStore((state) => state.nodeTypes);
@@ -114,9 +138,9 @@ const GraphPreviewInner: React.FC<{
         gap={25}
         offset={1}
         size={3}
-        color={theme.vars.palette.c_editor_grid_color}
+        color="var(--palette-c_editor_grid_color, var(--nt-color-divider))"
         lineWidth={1}
-        style={{ backgroundColor: theme.vars.palette.c_editor_bg_color }}
+        style={{ backgroundColor: "var(--nt-color-editor-bg)" }}
         variant={BackgroundVariant.Cross}
       />
     </ReactFlow>
@@ -130,6 +154,9 @@ export const WorkflowGraphPreview: React.FC<WorkflowGraphPreviewProps> = ({
   height = 320
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
+  useEffect(() => {
+    ensureDataTypeStyles();
+  }, []);
   const data = useMemo(() => {
     const graphNodes = graph?.nodes || [];
     const graphEdges = graph?.edges || [];
@@ -148,14 +175,8 @@ export const WorkflowGraphPreview: React.FC<WorkflowGraphPreviewProps> = ({
       <FlexRow
         align="center"
         justify="center"
-        sx={{
-          width,
-          height,
-          border: "1px solid var(--palette-divider)",
-          borderRadius: BORDER_RADIUS.md,
-          color: "text.secondary",
-          fontSize: "var(--fontSizeSmaller)"
-        }}
+        style={{ width, height }}
+        className="nt-web-workflow-graph-preview-02eba1-sx-1"
       >
           {t("versionHistory.emptyWorkflow")}
       </FlexRow>
@@ -164,23 +185,13 @@ export const WorkflowGraphPreview: React.FC<WorkflowGraphPreviewProps> = ({
 
   return (
     <Box
-      sx={{
-        width,
-        height,
-        border: "1px solid var(--palette-divider)",
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden",
-        backgroundColor: "var(--palette-background-default)",
-        // Nodes render with the real editor components but must be inert:
-        // disable pointer events on nodes/edges while keeping pane pan/zoom.
-        "& .react-flow__node": { pointerEvents: "none !important" },
-        "& .react-flow__edge": { pointerEvents: "none !important" }
-      }}
+      style={{ width, height }}
+      className="nt-web-workflow-graph-preview-02eba1-sx-2"
     >
-      {/* Same class + generated data-type CSS as NodeEditor's wrapper, so
+      {/* Same class + data-type CSS as NodeEditor's wrapper, so
           node/handle/edge colors resolve identically in the preview. The
           .node-editor rules force 100% sizing, hence the sized Box above. */}
-      <div className="node-editor" css={generateCSS}>
+      <div className="node-editor">
         <NodeContext.Provider value={data.store}>
           <ReactFlowProvider>
             <ContextMenuProvider active={false}>

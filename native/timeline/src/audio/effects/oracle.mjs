@@ -25,13 +25,14 @@ Object.assign(globalThis, webAudio);
 // Only out-of-scope MIDI/worklet/browser host imports are stubbed. The render,
 // graph, effect nodes, fades, clip selection and IR generator are real web code.
 await build({
-  entryPoints: [path.join(root, 'web/src/components/timeline/render/renderAudio.ts')],
+  entryPoints: [path.join(root, 'packages/timeline-editor/src/components/render/renderAudio.ts')],
   outfile: path.join(work, 'web-render.mjs'), bundle: true, platform: 'node', format: 'esm',
   alias: { '@nodetool-ai/timeline': path.join(root, 'packages/timeline/src/index.ts') },
   plugins: [{ name: 'no-instruments', setup(b) {
-    b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|liveDevice)$/ }, args =>
+    b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|fablesynthDevices|liveDevice)(?:\.js)?$/ }, args =>
       ({ path: args.path, namespace: 'out-of-scope' }));
     b.onLoad({ filter: /.*/, namespace: 'out-of-scope' }, () => ({ contents: `
+      export const fablesynthDevices = {};
       export const liveDeviceFactory = () => undefined;
       export const usesFableFx = () => false;
       export const preloadFableFx = async () => {};
@@ -71,9 +72,12 @@ const audio = wav(source, rate);
 let activeAudio = audio;
 const mediaPath = path.join(work, 'source.wav');
 fs.writeFileSync(mediaPath, audio);
-globalThis.fetch = async url => {
-  if (url !== 'p1:source') { throw Error(`Unexpected fetch ${url}`); }
-  return new Response(activeAudio);
+const media = {
+  async readBytes(source) {
+    const url = typeof source === 'string' ? source : source.uri;
+    if (url !== 'p1:source') { throw Error(`Unexpected audio read ${url}`); }
+    return activeAudio.buffer.slice(activeAudio.byteOffset, activeAudio.byteOffset + activeAudio.byteLength);
+  }
 };
 const effect = (type, params) => ({ id: type, type, enabled: true, ...params });
 const defaults = {
@@ -153,7 +157,7 @@ for (const test of cases.filter(test => !process.env.P1_CASE || test.name.includ
   if (test.location === 'master') { doc.master.effects = test.effects; }
   test.configure?.(doc);
   if (test.clipDurationMs) { doc.clips[0].durationMs = test.clipDurationMs; }
-  const ref = await renderTimelineAudio({ ...doc, sampleRate: rate, resolveUrl: async () => 'p1:source' });
+  const ref = await renderTimelineAudio({ ...doc, sampleRate: rate, resolveUrl: async () => 'p1:source', media });
   if (test.name === 'video-own-audio') {
     if (ref !== null) { throw Error('Expected picture track to produce no web audio'); }
     const fixture = path.join(work, `${test.name}.json`);

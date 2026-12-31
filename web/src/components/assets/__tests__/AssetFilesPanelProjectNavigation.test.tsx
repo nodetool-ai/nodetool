@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   ALL_PROJECTS,
   useAssetGridStore
@@ -59,9 +58,9 @@ describe("AssetFilesPanel project navigation", () => {
 
   it("switches to the result project and leaves search", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetFilesPanel />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getByRole("button", { name: "Go to project B folder" })
@@ -81,9 +80,9 @@ describe("AssetFilesPanel project navigation", () => {
       scopeProjectId: ALL_PROJECTS
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetFilesPanel />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getByRole("button", { name: "Go to project B folder" })

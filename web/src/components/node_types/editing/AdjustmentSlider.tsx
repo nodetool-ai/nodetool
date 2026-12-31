@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * AdjustmentSlider — the shared slider row for slider-driven bespoke bodies
  * (AdjustmentBody, CurvesBody, …). Renders `label | slider | value` cells into
@@ -9,18 +8,13 @@
  * from the centre so the control reads as a signed adjustment, not a 0–100%
  * level. A non-default value lights the thumb via `changed`. The rail, track
  * and thumb look is the primitive's; nothing here restyles MUI.
- *
- * `adjustmentSliderStyles` carries the row's CSS (labels, value chip, cell
- * layout) — compose it into the body's emotion
- * block alongside the body's own styles: `css={[bodyStyles, sliderStyles]}`.
  */
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
 
-import { NodeSlider, FONT_WEIGHT, SPACING } from "../../ui_primitives";
+import { NodeSlider } from "../../ui_primitives";
+import "./AdjustmentSlider.css";
 
 export interface SliderSpec {
   name: string;
@@ -43,38 +37,6 @@ const formatSliderValue = (spec: SliderSpec, value: number): string => {
   const sign = spec.bipolar && value > 0 ? "+" : "";
   return `${sign}${value.toFixed(2)}`;
 };
-
-export const adjustmentSliderStyles = (theme: Theme) =>
-  css({
-    ".ctrl-label": {
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: FONT_WEIGHT.medium,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "normal",
-      lineHeight: 1.3,
-      minWidth: 0,
-      overflowWrap: "anywhere"
-    },
-    // Wraps the slider so the centre tick + bipolar fill can be positioned
-    // over the rail. Zero vertical jitter: the slider's rail sits at 50%.
-    ".slider-wrap": {
-      position: "relative",
-      display: "flex",
-      alignItems: "center",
-      width: "100%",
-      height: 24
-    },
-    ".ctrl-value": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      fontVariantNumeric: "tabular-nums",
-      color: theme.vars.palette.text.primary,
-      minWidth: 40,
-      textAlign: "right",
-      lineHeight: 1,
-      padding: `0 ${theme.spacing(SPACING.xs)}`
-    }
-  });
 
 interface AdjustmentSliderProps {
   spec: SliderSpec;

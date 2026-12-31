@@ -1,0 +1,47 @@
+@layer nt.editors {
+  .nt-dataframe-renderer {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-dataframe-renderer .dataframe-action-buttons {
+    position: absolute;
+    right: 1.5em;
+    top: var(--nt-space-xs);
+    opacity: 0;
+    z-index: var(--nt-z-dropdown);
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-dataframe-renderer:hover .dataframe-action-buttons {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .nt-dataframe-renderer .dataframe-action-buttons {
+      opacity: 1;
+    }
+  }
+
+  .nt-dataframe-renderer .dataframe-action-buttons button {
+    padding: var(--nt-space-xs);
+    color: var(--nt-color-primary);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-dataframe-renderer .dataframe-action-buttons button:hover {
+    color: var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 10%, transparent);
+  }
+
+  .nt-dataframe-renderer .dataframe-action-buttons button svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-dataframe-renderer .dataframe-action-buttons {
+      transition: none;
+    }
+  }
+}

@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-storyboard-widget-1c803a-sx-1 {
+    overflow: auto;
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+}

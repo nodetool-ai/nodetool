@@ -12,17 +12,17 @@ jest.mock("../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: (...args: unknown[]) => rpcRequest(...(args as [])),
   randomRequestId: () => "req-test"
 }));
-jest.mock("../../../stores/script/timelineSync", () => ({
+jest.mock("../../../editor_host/scriptTimelineSync", () => ({
   syncLineClipToTimeline: jest.fn(async () => undefined)
 }));
 
-import { useWriteScript } from "../useWriteScript";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import { useWriteScript } from "../../../editor_host/script/useWriteScript";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import {
   isVoicingLive,
   voiceAll,
   voiceLine
-} from "../../../stores/script/scriptVoicing";
+} from "../../../editor_host/script/scriptVoicing";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 
 const SCRIPT = "script-lock";

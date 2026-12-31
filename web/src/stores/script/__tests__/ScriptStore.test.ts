@@ -13,7 +13,7 @@ import {
   effectiveVoice,
   type ScriptTake,
   type VoiceBinding
-} from "../ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 const SCRIPT = "script-1";
 

@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import {
   memo,
   useState,
@@ -18,14 +16,12 @@ import {
 } from "@xyflow/react";
 import { debounce } from "../../utils/lodashAlternatives";
 import isEqual from "../../utils/isEqual";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import { NodeData } from "../../stores/NodeData";
-import { NodeHeader, NODE_HEADER_MIN_HEIGHT } from "./NodeHeader";
+import { NodeHeader } from "./NodeHeader";
 import { NodeOutputs } from "./NodeOutputs";
 import NodeResizeHandle from "./NodeResizeHandle";
-import { CopyButton, ToolbarIconButton, Container, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, Z_INDEX, SHADOW } from "../ui_primitives";
+import { CopyButton, ToolbarIconButton, Container } from "../ui_primitives";
 import TextEditorModal from "../properties/TextEditorModal";
 import useMetadataStore from "../../stores/MetadataStore";
 import { useNodeStoreRef, useNodes } from "../../contexts/NodeContext";
@@ -34,131 +30,15 @@ import { colorForType } from "../../config/data_types";
 import { NodeTextPreview, editorClassNames, cn } from "../editor_ui";
 import HandleTooltip from "../HandleTooltip";
 import type { NodeStoreState } from "../../stores/NodeStore";
-import {
-  NODE_COLLAPSED_BODY_HEIGHT_WIN,
-  NODE_COLLAPSED_LAYOUT
-} from "../../styles/collapsedNodeTokens";
+import "./ConstantStringNode.css";
 
 const MAX_AUTO_HEIGHT = 600;
 
 const NO_ACTIVATE = (): void => {};
 
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      overflow: "visible",
-      padding: 0,
-      width: "100%",
-      height: "100%",
-      minWidth: "200px",
-      minHeight: "100px",
-      borderRadius: theme.rounded.node,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.c_node_bg
-    },
-    "&.selected": {
-      borderColor: `color-mix(in srgb, var(--node-primary-color, ${theme.vars.palette.primary.main}) 82%, white 18%)`,
-      boxShadow: SHADOW(theme).sm
-    },
-    ".header-wrapper": {
-      position: "relative",
-      flexShrink: 0
-    },
-    // Like every other node, the handle is centered on the node's edge: the
-    // header sits inside the body padding, so step back past it.
-    ".header-wrapper .input-handle-wrapper": {
-      position: "absolute",
-      left: "calc(-6px - var(--node-body-padding, 0px))",
-      top: "50%",
-      transform: "translateY(-50%)",
-      zIndex: Z_INDEX.dropdown + 1
-    },
-    ".header-wrapper .input-handle-wrapper .react-flow__handle-left": {
-      top: "50%",
-      left: 0,
-      transform: "translateY(-50%)"
-    },
-    // The output column spans the full body width, outside the padding.
-    // Its first row sits on the header line, level with the input.
-    // Doubled class: outranks the column's own offset from NodeOutputs.
-    ".output-handle-column.output-handle-column": {
-      top: `calc(var(--node-body-padding, 0px) + ${(NODE_HEADER_MIN_HEIGHT - 18) / 2}px)`
-    },
-    ".output-handle-container .react-flow__handle-right": {
-      right: "-6px"
-    },
-    ".header-actions": {
-      position: "absolute",
-      right: "4px",
-      top: "50%",
-      transform: "translateY(-50%)",
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.micro),
-      zIndex: Z_INDEX.dropdown
-    },
-    ".header-actions .MuiIconButton-root": {
-      padding: getSpacingPx(SPACING.xs)
-    },
-    ".header-actions .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)"
-    },
-    ".constant-string-body": {
-      position: "relative",
-      flex: "1 1 auto",
-      display: "flex",
-      flexDirection: "column",
-      // The node padding is the only side inset, as on other nodes; the
-      // value starts 4px below the header.
-      padding: `${getSpacingPx(SPACING.xs)} 0 0`,
-      minHeight: 0,
-      overflow: "hidden"
-    },
-    ".constant-string-textarea": {
-      width: "100%",
-      boxSizing: "border-box",
-      flex: "1 1 auto",
-      minHeight: "60px",
-      resize: "none",
-      border: "none",
-      outline: "none",
-      background: theme.vars.palette.c_overlay_subtle,
-      borderRadius: BORDER_RADIUS.sm,
-      color: theme.vars.palette.text.primary,
-      fontFamily: theme.fontFamily1 || "'Inter', Arial, sans-serif",
-      fontSize: theme.fontSizeSmaller || "0.75rem",
-      fontWeight: 400,
-      lineHeight: "1.2em",
-      padding: getSpacingPx(SPACING.sm),
-      overflowY: "auto",
-      transition: MOTION.background,
-      "&:focus": {
-        background: theme.vars.palette.c_overlay
-      },
-      "&:read-only": {
-        opacity: 0.7,
-        cursor: "default"
-      }
-    },
-    ".node-text-preview.constant-string-textarea": {
-      overflowY: "hidden"
-    },
-    "&.collapsed": {
-      ...NODE_COLLAPSED_LAYOUT,
-      height: NODE_COLLAPSED_BODY_HEIGHT_WIN,
-      "& > .constant-string-body": {
-        display: "none !important"
-      }
-    }
-  });
-
 const ConstantStringNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   const { id, type, data, selected } = props;
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   // The text area exists only while editing; a static preview stands in
   // for it otherwise, so the body never catches a pan or a zoom.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -370,11 +250,10 @@ const ConstantStringNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
 
   return (
     <Container
-      css={cssStyles}
-      className={`base-node constant-string-node node-body ${data.collapsed ? "collapsed " : ""}${selected ? "selected" : ""}`}
+      className={`nt-web-constant-string-node base-node constant-string-node node-body ${data.collapsed ? "collapsed " : ""}${selected ? "selected" : ""}`}
       style={
         {
-          "--node-primary-color": headerColor || "var(--palette-primary-main)"
+          "--node-primary-color": headerColor || "var(--nt-color-primary)"
         } as React.CSSProperties
       }
     >

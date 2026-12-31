@@ -23,15 +23,14 @@ import React, { Profiler, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 
-import "../styles/vars.css";
+import "../styles/bootstrap.css";
 import { ThemeRoot } from "../components/ui_primitives";
-import ThemeNodetool from "../components/themes/ThemeNodetool";
 import { WorkflowManagerProvider } from "../contexts/WorkflowManagerContext";
 import { queryClient } from "../queryClient";
 import { TRPCProvider } from "../trpc/Provider";
-import SketchEditor from "../components/sketch/SketchEditor";
-import { Canvas2DRuntime } from "../components/sketch/rendering/Canvas2DRuntime";
-import type { ActiveStrokeInfo, DirtyRect } from "../components/sketch/rendering";
+import SketchEditor from "../editor_host/sketch/components/SketchEditor";
+import { Canvas2DRuntime } from "@nodetool-ai/sketch-editor/canvas";
+import type { ActiveStrokeInfo, DirtyRect } from "@nodetool-ai/sketch-editor/canvas";
 import {
   createDefaultDocument,
   createDefaultGroupLayer,
@@ -39,12 +38,12 @@ import {
   type BlendMode,
   type Layer,
   type SketchDocument
-} from "../components/sketch/types";
+} from "@nodetool-ai/sketch-editor/model";
 import {
   createSketchInstance,
   SketchProvider,
   type SketchInstance
-} from "../stores/sketch/SketchInstance";
+} from "../editor_host/sketch/stores/SketchInstance";
 import type { DocOptions, SketchPerfApi, Stats } from "./sketchPerfApi";
 
 // ─── Measurement plumbing ────────────────────────────────────────────────────
@@ -206,7 +205,7 @@ function PerfApp({ doc, sketch }: { doc: SketchDocument; sketch: SketchInstance 
   return (
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <WorkflowManagerProvider queryClient={queryClient}>
             <SketchProvider instance={sketch}>
               <div style={{ width: "100vw", height: "100vh" }}>

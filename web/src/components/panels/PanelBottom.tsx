@@ -1,23 +1,11 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
+  Box,
   EditorButton,
   EmptyState,
   ButtonSpinner,
-  TYPOGRAPHY,
   CONTROL,
-  SHADOW,
-  Z_INDEX,
-  reducedMotion,
-  MOTION,
-  SPACING,
-  getSpacingPx,
-  Drawer,
-  PanelHeader,
   StatusDot,
   ResizeHandle
 } from "../ui_primitives";
@@ -32,7 +20,7 @@ import {
   BottomPanelView,
   useBottomPanelStore
 } from "../../stores/BottomPanelStore";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import isEqual from "../../utils/isEqual";
 import ActivityPanel from "./activity/ActivityPanel";
@@ -62,9 +50,8 @@ import type { NodeStoreState } from "../../stores/NodeStore";
 import PanelErrorBoundary from "../common/PanelErrorBoundary";
 
 // icons
-import CheckIcon from "@mui/icons-material/Check";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import PlaylistPlayIcon from "@mui/icons-material/PlaylistPlay";
+import { CheckIcon, ErrorOutlineIcon, PlaylistPlayIcon } from "@nodetool-ai/ui/icons";
+import "./PanelBottom.css";
 
 const HEADER_HEIGHT = CONTROL.height.md;
 
@@ -188,107 +175,6 @@ export const activityLabelKey = (status: ActivityStatus): string => {
  */
 export const STATUS_BAR_READOUT_MIN_WIDTH = 900;
 
-export const styles = (theme: Theme) =>
-  css({
-    position: "fixed",
-    bottom: "0",
-    left: "0",
-    right: "0",
-    zIndex: Z_INDEX.sticky,
-    ".panel-container": {
-      flexShrink: 0,
-      position: "relative",
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".panel-content": {
-      display: "flex",
-      flexDirection: "column",
-      flex: 1,
-      height: "100%",
-      border: "0",
-      minHeight: 0
-    },
-    ".panel-tabbar": {
-      height: `${HEADER_HEIGHT}px`,
-      minHeight: `${HEADER_HEIGHT}px`,
-      display: "flex",
-      alignItems: "stretch",
-      gap: 0,
-      padding: 0,
-      backgroundColor: theme.vars.palette.background.default,
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      ...TYPOGRAPHY.sans.label,
-      lineHeight: 1,
-      color: theme.vars.palette.text.secondary,
-      userSelect: "none",
-      // Sized by the bar's own width, not the window's: a docked side panel
-      // narrows the bar without narrowing the window.
-      containerType: "inline-size",
-      containerName: "statusbar",
-
-      "& .status-cluster": {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.md),
-        padding: `0 ${getSpacingPx(SPACING.xl)}`, // was 0 14px
-        flexShrink: 0,
-        whiteSpace: "nowrap"
-      },
-
-      "& .sep": {
-        color: theme.vars.palette.text.disabled,
-        margin: `0 ${getSpacingPx(SPACING.micro)}`
-      },
-
-      "& .activity-button": {
-        alignSelf: "center",
-        marginLeft: getSpacingPx(SPACING.md),
-        whiteSpace: "nowrap",
-        color: theme.vars.palette.text.secondary,
-        "&.is-open": { color: theme.vars.palette.text.primary },
-        "&.is-failed": { color: theme.vars.palette.error.main }
-      },
-
-      "& .meta-cluster": {
-        marginLeft: "auto",
-        display: "inline-flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.lg),
-        padding: `0 ${getSpacingPx(SPACING.lg)} 0 ${getSpacingPx(SPACING.xl)}`,
-        flexShrink: 0,
-        whiteSpace: "nowrap",
-        fontVariantNumeric: "tabular-nums"
-      },
-
-      "& .meta-pair": {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.sm)
-      },
-
-      "& .meta-key": {
-        color: theme.vars.palette.text.disabled,
-        textTransform: "lowercase"
-      },
-
-      "& .meta-value": {
-        color: theme.vars.palette.text.secondary
-      },
-
-      // After the readout's own rule, so it wins at equal specificity.
-      [`@container statusbar (max-width: ${STATUS_BAR_READOUT_MIN_WIDTH}px)`]: {
-        "& .meta-cluster": { display: "none" }
-      }
-    },
-    ".panel-body": {
-      flex: 1,
-      minHeight: 0,
-      overflow: "hidden",
-      display: "flex",
-      flexDirection: "column"
-    }
-  });
-
 export const PanelBodyContent = memo(function PanelBodyContent({
   activeView
 }: {
@@ -364,8 +250,6 @@ export const PanelBodyContent = memo(function PanelBodyContent({
 
 const PanelBottom: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const path = useLocation().pathname;
   const {
     ref: panelRef,
@@ -454,39 +338,19 @@ const PanelBottom: React.FC = () => {
 
   return (
     <div
-      css={cssStyles}
-      className="panel-container"
+      className="panel-container panel-bottom-root"
       style={{
         height: `${openHeight}px`
       }}
     >
-      <Drawer
-        className="panel-bottom-drawer"
-        PaperProps={{
-          ref: panelRef,
-          className: `panel panel-bottom ${isDragging ? "dragging" : ""}`,
-          sx: { ...reducedMotion({ transition: MOTION.none }), transition: `height ${MOTION.normal}` },
-          style: {
-            height: `${openHeight}px`,
-            // The workspace shell publishes the rail and drawer width. The
-            // canvas lets the drawer float over it, but the bar starts beside
-            // the drawer everywhere so the drawer never covers its controls.
-            // Legacy layouts set no var and keep the panel full-width.
-            left: "var(--workspace-drawer-gutter, var(--workspace-content-left, 0px))",
-            right: 0,
-            width: "auto",
-            borderTop: `1px solid ${theme.vars.palette.divider}`,
-            backgroundColor: theme.vars.palette.background.default,
-            boxShadow: isVisible
-              ? SHADOW(theme).panelLeft
-              : "none",
-            overflow: "hidden"
-          }
-        }}
-        variant="persistent"
-        anchor="bottom"
-        open={true}
-      >
+      <Box className="panel-bottom-drawer">
+        <Box
+          ref={panelRef}
+          className={`panel panel-bottom ${isDragging ? "dragging" : ""} ${isVisible ? "is-visible" : ""}`}
+          style={{
+            height: `${openHeight}px`
+          }}
+        >
         {isVisible && (
           <ResizeHandle
             orientation="horizontal"
@@ -500,7 +364,7 @@ const PanelBottom: React.FC = () => {
             onResize={handleResize}
             onResizeStart={handleResizeStart}
             onResizeEnd={handleResizeEnd}
-            sx={{ top: getSpacingPx(-SPACING.xs), zIndex: Z_INDEX.overlay }}
+            className="nt-web-panel-bottom-3246ac-sx-1"
           />
         )}
         <div className="panel-content">
@@ -515,7 +379,7 @@ const PanelBottom: React.FC = () => {
                   <>
                     <StatusDot
                       size="medium"
-                      sx={{ bgcolor: notice === "offline" ? "error.main" : "warning.main" }}
+                      tone={notice === "offline" ? "error" : "warning"}
                     />
                     <span>{t(`i18n-next31.panels.connection.${notice}`)}</span>
                   </>
@@ -575,7 +439,8 @@ const PanelBottom: React.FC = () => {
             )}
           </div>
         </div>
-      </Drawer>
+        </Box>
+      </Box>
     </div>
   );
 };

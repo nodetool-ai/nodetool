@@ -1,7 +1,7 @@
 import { describe, it, expect } from "@jest/globals";
 import { makeClip } from "@nodetool-ai/timeline";
-import { createTimelineStore, targetedTrackIds } from "../TimelineStore";
-import { createTimelineUIStore } from "../TimelineUIStore";
+import { createTimelineStore, targetedTrackIds } from "../../../editor_host/timeline/TimelineStore";
+import { createTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 
 /** V1: a | b back to back; A1: vo under b, music after it. */
 function storeWithCut() {

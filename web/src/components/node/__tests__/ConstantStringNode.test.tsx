@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Node, NodeProps } from "@xyflow/react";
-import mockTheme from "../../../__mocks__/themeMock";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import type { NodeData } from "../../../stores/NodeData";
 import useMetadataStore from "../../../stores/MetadataStore";
@@ -121,9 +120,9 @@ describe("ConstantStringNode (ASTRA-WEB-UI-11)", () => {
     const { render } = nodeStoreRenderers(store);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ConstantStringNode {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button", { name: /edit string value/i }));
@@ -157,9 +156,9 @@ describe("ConstantStringNode (ASTRA-WEB-UI-11)", () => {
     const { render } = nodeStoreRenderers(store);
 
     const { unmount } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ConstantStringNode {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button", { name: /edit string value/i }));
@@ -194,9 +193,9 @@ describe("ConstantStringNode (ASTRA-WEB-UI-11)", () => {
     const { render } = nodeStoreRenderers(store);
 
     const { unmount } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ConstantStringNode {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button", { name: /edit string value/i }));
@@ -225,9 +224,9 @@ describe("ConstantStringNode (ASTRA-WEB-UI-11)", () => {
     const { render } = nodeStoreRenderers(store);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ConstantStringNode {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button", { name: /edit string value/i }));

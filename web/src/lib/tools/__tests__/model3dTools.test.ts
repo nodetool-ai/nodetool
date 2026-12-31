@@ -7,7 +7,7 @@ import {
   setModel3DToolHandler,
   type Model3DSceneNode,
   type Model3DToolHandler
-} from "../../../components/model_editor/model3DToolBridge";
+} from "../../../editor_host/model3d/model3DToolBridge";
 import "../builtin/model3d";
 
 const node = (overrides: Partial<Model3DSceneNode> = {}): Model3DSceneNode => ({

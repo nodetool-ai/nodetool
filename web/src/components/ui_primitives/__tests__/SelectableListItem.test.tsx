@@ -1,19 +1,30 @@
+import { ThemeRoot, SelectableListItem } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import { SelectableListItem } from "../SelectableListItem";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
+
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 const renderItem = (
   props: Partial<React.ComponentProps<typeof SelectableListItem>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SelectableListItem {...props}>
         <span data-testid="row-content">Row</span>
       </SelectableListItem>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("SelectableListItem", () => {
@@ -45,7 +56,13 @@ describe("SelectableListItem", () => {
   it("applies reduced opacity when disabled", () => {
     const { container } = renderItem({ disabled: true });
     const box = firstElement(container);
-    expect(box).toHaveStyle({ opacity: "0.6" });
+    expect(box).toHaveClass(
+      "nt-selectable-list-item",
+      "nt-selectable-list-item--disabled"
+    );
+    expect(
+      cssRuleBody(compositeSurfacesCss, ".nt-selectable-list-item--disabled")
+    ).toContain("opacity: 0.6");
   });
 
   it("sets role=button when clickable", () => {

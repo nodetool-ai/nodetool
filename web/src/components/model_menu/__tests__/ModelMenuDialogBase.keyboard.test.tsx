@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import ModelMenuDialogBase from "../shared/ModelMenuDialogBase";
 import { useLanguageModelMenuStore } from "../../../stores/ModelMenuStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
@@ -37,7 +36,7 @@ const renderMenu = (onModelChange: jest.Mock, menuModels = models) => {
   const ui = (list: LanguageModel[]) => (
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ModelMenuDialogBase<LanguageModel>
             open
             onClose={jest.fn()}
@@ -45,7 +44,7 @@ const renderMenu = (onModelChange: jest.Mock, menuModels = models) => {
             modelData={{ models: list, isLoading: false, error: null }}
             storeHook={useLanguageModelMenuStore}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     </QueryClientProvider>
   );

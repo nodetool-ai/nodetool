@@ -7,10 +7,9 @@
  * to voice those again. A script nobody has voiced carries no record and must
  * look exactly as it did before the strip existed.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const rpcRequest = jest.fn();
 jest.mock("../../../lib/websocket/rpcRequest", () => ({
@@ -25,25 +24,25 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
 import {
   useScriptStore,
   type VoiceBinding
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import {
   readVoicingRun,
   voiceAll,
   voicingPatch,
   type VoicingRun
-} from "../../../stores/script/scriptVoicing";
+} from "../../../editor_host/script/scriptVoicing";
 import {
   activeWrites,
   notifyWrites
-} from "../../../hooks/script/scriptWrites";
-import ScriptDocumentPane from "../ScriptDocumentPane";
+} from "../../../editor_host/script/scriptWrites";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-voicing";
 const VOICE: VoiceBinding = {
@@ -87,9 +86,9 @@ const completedWithFailures = (): VoicingRun => ({
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

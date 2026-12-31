@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-workspace-file-text-ebfe1a-sx-1 {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-workspace-file-text-ebfe1a-styles {
+    width: 100%;
+    height: 100%;
+    background-color: var(--nt-color-bg);
+  }
+  .nt-web-workspace-file-text-ebfe1a-styles .file-body {
+    flex: 1;
+    min-height: 0;
+  }
+  .nt-web-workspace-file-text-ebfe1a-styles .csv-note {
+    padding: var(--nt-space-md) var(--nt-space-xl);
+  }
+  .nt-web-workspace-file-text-ebfe1a-styles .status {
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+  }
+}

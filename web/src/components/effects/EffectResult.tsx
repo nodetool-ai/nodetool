@@ -8,7 +8,7 @@
 
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../support/ErrorBanner";
 import {
@@ -26,6 +26,7 @@ import {
 } from "../ui_primitives";
 import type { EffectRun } from "../../stores/EffectsGalleryStore";
 import type { EffectResultKind } from "./effectsRun";
+import "./EffectResult.css";
 
 interface EffectResultProps {
   run: EffectRun;
@@ -52,7 +53,7 @@ const EffectResult = ({
   if (run.status === "running") {
     return (
       <FlexColumn gap={SPACING.sm} data-testid="effects-result-running">
-        <Box sx={{ position: "relative", aspectRatio: "16/10" }}>
+        <Box className="nt-web-effect-result-fd15f2-sx-1">
           <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />
         </Box>
         <FlexRow gap={SPACING.sm} align="center" role="status">

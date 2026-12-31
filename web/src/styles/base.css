@@ -1,9 +1,28 @@
 /* NODE EDITOR BASE STYLES */
 
-ul li {
-  list-style-type: square;
+@layer reset {
+  ul li {
+    list-style-type: square;
+  }
+
+  /* keyboard keys */
+  kbd {
+    color: var(--palette-grey-100);
+    background-color: var(--palette-grey-700);
+    padding: 0.2em 0.25em;
+    margin: .1em 0.25em .1em 0;
+    border: 1px solid var(--palette-grey-500);
+    border-radius: var(--nt-radius-sm);
+    display: inline-block;
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    letter-spacing: 0.05em;
+    line-height: 1.1;
+    box-shadow: 1px 1px 0 0px var(--palette-grey-300);
+  }
 }
 
+@layer app {
 /* Main container */
 #root {
   width: 100%;
@@ -20,11 +39,6 @@ ul li {
   height: 100%;
   overflow: hidden;
   display: block;
-}
-
-#root .MuiGrid2-root.MuiGrid2-container {
-  width: 100%;
-  margin: 0;
 }
 
 /* ReactFlow wrapper */
@@ -46,7 +60,7 @@ ul li {
   right: 0;
   top: 1em;
   background-color: transparent;
-  z-index: 1000;
+  z-index: var(--nt-z-overlay);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -70,17 +84,19 @@ body.is-marquee-selecting .react-flow {
 }
 
 .react-flow .react-flow__pane {
+  /* Override React Flow inline/draggable pane cursor */
   cursor: default !important;
 }
 
 .react-flow .react-flow__pane.dragging {
+  /* Override React Flow inline/draggable pane cursor while panning */
   cursor: grabbing !important;
 }
 
 /* Tooltip */
 span.tooltip-small {
-  font-size: var(--fontSizeSmall);
-  color: var(--palette-grey-0) !important;
+  font-size: var(--nt-font-size-label);
+  color: var(--palette-grey-0);
 }
 
 /* tooltips */
@@ -94,29 +110,29 @@ span.tooltip-small {
 }
 
 .tooltip-title {
-  font-size: var(--fontSizeNormal);
-  font-weight: 400 !important;
+  font-size: var(--nt-font-size-body);
+  font-weight: 400;
   text-transform: uppercase;
   color: var(--palette-grey-50);
   margin:0;
-  font-size: var(--fontSizeSmaller);
+  font-size: var(--nt-font-size-caption);
   padding:.2em .5em;
 }
 .tooltip-key {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--nt-space-xs);
   background-color: transparent;
   color: var(--palette-grey-50);
   word-spacing: 1em;
-  font-size: var(--fontSizeNormal);
-  font-family: var(--fontFamily2);
+  font-size: var(--nt-font-size-body);
+  font-family: var(--nt-font-mono);
   letter-spacing: 0.15em;
   margin: 0;
 }
 .tooltip-description {
   max-width: 13em;
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   line-height: 1.2em;
   text-align: center;
   color: var(--palette-grey-200);
@@ -124,29 +140,13 @@ span.tooltip-small {
   padding:.5em;
 }
 
-/* keyboard keys */
-kbd {
-  color: var(--palette-grey-100);
-  background-color: var(--palette-grey-700);
-  padding: 0.2em 0.25em;
-  margin: .1em 0.25em .1em 0;
-  border: 1px solid var(--palette-grey-500);
-  border-radius: var(--rounded-sm);
-  display: inline-block;
-  font-size: var(--fontSizeSmaller);
-  font-family: var(--fontFamily2);
-  letter-spacing: 0.05em;
-  line-height: 1.1;
-  box-shadow: 1px 1px 0 0px var(--palette-grey-300);
-}
-
 /* Status message animations */
 @keyframes status-color-cycle {
   0% {
-    color: var(--palette-error-main);
+    color: var(--nt-color-error);
   }
   20% {
-    color: var(--palette-warning-main);
+    color: var(--nt-color-warning);
   }
   40% {
     color: var(--palette-success-light);
@@ -158,7 +158,7 @@ kbd {
     color: var(--palette-primary-light);
   }
   100% {
-    color: var(--palette-secondary-main);
+    color: var(--nt-color-secondary);
   }
 }
 
@@ -175,11 +175,12 @@ kbd {
 
 .status-message {
   display: inline-block;
-  padding: var(--spacing-xs) var(--spacing-md);
+  padding: var(--nt-space-xs) var(--nt-space-md);
   text-shadow: 0 1px 2px var(--palette-grey-1000);
 }
 
 .status-message.animating {
-  animation: status-color-cycle var(--motion-spin) linear infinite,
-    status-slide-in var(--motion-slow) ease-out;
+  animation: status-color-cycle var(--nt-motion-spin) linear infinite,
+    status-slide-in var(--nt-motion-slow) ease-out;
+}
 }

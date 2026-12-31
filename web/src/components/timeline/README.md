@@ -1,14 +1,17 @@
-# Timeline Component
+# Timeline editor
 
-The timeline editor (`/timeline/:sequenceId`) is a generation-aware media
-sequencing surface. Tracks hold imported or AI-generated clips; each clip
-remembers how it was made and can be re-generated, versioned, and exported.
+The [web editor](../../editor_host/timeline/components/TimelineEditor.tsx)
+at `/timeline/:sequenceId` mounts the
+[Timeline package](../../../../packages/timeline-editor/README.md).
+The package owns tracks, playback and editing. The
+[web host](../../editor_host/timeline/) supplies generation, linked documents
+and workspace panels. This directory keeps the earlier imports working.
 
 ## Editing model
 
 The tracks region follows the editing habits of Premiere and Final Cut, on
 a keyboard layout the user picks in the shortcut sheet (`?`):
-`timelineKeymap.ts` holds the two layouts and the window handler in
+[`timelineKeymap.ts`](../../../../packages/timeline-editor/src/components/timelineKeymap.ts) holds the two layouts and the window handler in
 `TracksRegion` resolves every key through it.
 
 - **Ripple** (toolbar toggle): trims and Delete close the gap they would
@@ -68,20 +71,21 @@ zoom, and each track header is one row: glyph, name, index and one show or
 mute toggle. The context menus and keyboard shortcuts work as in Expert mode,
 except Alt+M, because DAW mode is Expert mode's.
 
-Expert mode is the full editor that the rest of this page describes: the dock
-and its workspaces, DAW mode, the full toolbars, the track controls and the
-status bar. The choice is kept per user in localStorage
-(`stores/timeline/TimelineEditorMode.ts`). The editor provides
-`TimelineSimpleModeContext`, so `TracksRegion`, `TrackHeader` and
+Expert mode adds the dock and its workspaces, DAW mode, the full toolbars,
+track controls and the status bar. The
+[web host](../../editor_host/timeline/TimelineEditorMode.ts) saves the choice
+per user in localStorage. The editor provides
+[`TimelineSimpleModeContext`](../../../../packages/timeline-editor/src/stores/TimelineEditorMode.ts),
+so `TracksRegion`, `TrackHeader` and
 `PreviewArea` drop their expert controls only inside a Simple-mode editor. The
 lab shows both modes (`daw-lab.html?view=editor`, add `&mode=expert`).
 
 ## Workspaces
 
-On desktop the panels sit in the shared dock (`web/src/components/dock/`).
+On desktop the panels use the [shared dock](../../../../packages/editor-kit/src/dock/).
 The panel list and the built-in workspaces are defined in
-[`TimelineDockLayout.ts`](../../stores/timeline/TimelineDockLayout.ts), and the
-panel titles and icons are in [`dock/timelinePanels.tsx`](dock/timelinePanels.tsx).
+[`TimelineDockLayout.ts`](../../../../packages/timeline-editor/src/stores/TimelineDockLayout.ts), and the
+panel titles and icons are in [`dock/timelinePanels.tsx`](../../../../packages/timeline-editor/src/components/dock/timelinePanels.tsx).
 
 | Panel id | Title | Default region |
 | --- | --- | --- |
@@ -104,7 +108,7 @@ panel titles and icons are in [`dock/timelinePanels.tsx`](dock/timelinePanels.ts
 The right group follows the native editor's order and ids, and
 `native/timeline/src/dock/TimelineDockPolicy.cpp` ports the same list. Each clip control
 has one panel, all in
-[`Inspector/TimelineClipPanels.tsx`](Inspector/TimelineClipPanels.tsx) except
+[`Inspector/TimelineClipPanels.tsx`](../../editor_host/timeline/components/Inspector/TimelineClipPanels.tsx) except
 the Inspector:
 
 - **Inspector**: what the clip is. Identity, takes, text, shape, 3D, MIDI,
@@ -139,7 +143,7 @@ last chose and discards moves, resizes and hidden panels made since. The
 Panels section shows and hides each panel.
 
 The keys below are bound in the shared part of
-[`timelineKeymap.ts`](timelineKeymap.ts), so both keyboard layouts use
+[`timelineKeymap.ts`](../../../../packages/timeline-editor/src/components/timelineKeymap.ts), so both keyboard layouts use
 them. Shift+Space on a tab comes from the shared dock.
 
 | Key | Action |
@@ -267,15 +271,15 @@ mute/solo, the DSP chain, the offline export — because the notes become an
 - **The track owns the instrument**, not the clip: moving a clip to another
   midi track changes its sound. A new midi track gets
   `DEFAULT_MIDI_INSTRUMENT`.
-- **Render path**: `preview/midiRender.ts` turns a clip into a mono buffer with
+- **Render path**: [`preview/midiRender.ts`](../../../../packages/timeline-editor/src/components/preview/midiRender.ts) turns a clip into a mono buffer with
   the pure renderer in `@nodetool-ai/timeline/midi`, caches it under
   `midiRenderKey` (notes + window + tempo + instrument + sample rate) and runs
   it in a module worker when the host has one. `AudioGraph` takes
   `{ clip, buffer }` where an audio clip gives `{ clip, assetUrl }`; everything
   downstream is unchanged. An edit while playing moves the render key, and the
   audio top-up pass stops that clip's sources and re-adds it at the playhead.
-  `render/renderAudio.ts` renders midi clips inline on the offline context, so
-  an export sounds like the preview. `preview/audition.ts` plays one note
+  [`render/renderAudio.ts`](../../../../packages/timeline-editor/src/components/render/renderAudio.ts) renders midi clips inline on the offline context, so
+  an export sounds like the preview. [`preview/audition.ts`](../../editor_host/timeline/components/preview/audition.ts) plays one note
   through the same voice on its own short-lived context.
 - **Not supported on a midi clip**: `speedMultiplier` and `timeRemap`. The
   validator rejects them; the editor ignores them.
@@ -345,7 +349,7 @@ control.
   duplicates one grid unit past the selection's end, ←/→ nudge by a grid unit,
   ↑/↓ by a semitone (Shift for an octave), Escape clears the selection and then
   closes the panel.
-- **Zoom and scroll** follow `timelineWheel.ts`: Ctrl/Cmd+wheel zooms anchored
+- **Zoom and scroll** follow [`timelineWheel.ts`](../../../../packages/timeline-editor/src/components/Tracks/timelineWheel.ts): Ctrl/Cmd+wheel zooms anchored
   at the cursor, Shift+wheel and a two-finger horizontal swipe pan, a plain
   vertical wheel scrolls the 128 pitches. The view opens framed on the clip's
   window and centred on its notes (C3..C5 when there are none).
@@ -473,7 +477,7 @@ each with a keyframe row, and hides the orbit fields. `cameraRowsFor(mode)` in
 
 A preview gesture writes a key at the playhead when the camera is keyed and
 edits the authored pose when it is not. Each gesture is one undo step. The
-gesture math is in `preview/model3dFreeCameraGesture.ts`, and the patches the
+gesture math is in [`preview/model3dFreeCameraGesture.ts`](../../../../packages/timeline-editor/src/components/preview/model3dFreeCameraGesture.ts), and the patches the
 inspector and the gestures write are in `Inspector/model3dFreeCamera.ts`.
 
 #### Blockout set
@@ -503,7 +507,7 @@ browser. `renderGlbFramesHeadless` takes it on each frame on the server.
 
 ### Live rendering
 
-`preview/Model3DLayerSource.ts` holds one three.js render session per active 3D
+[`preview/Model3DLayerSource.ts`](../../../../packages/timeline-editor/src/components/preview/Model3DLayerSource.ts) holds one three.js render session per active 3D
 clip — a GLB loaded once onto an `OffscreenCanvas`, then asked for frame after
 frame — and hands that canvas to the compositor as the layer's
 `CompositeSource`, so the live preview and the export draw the same pixels from
@@ -520,7 +524,7 @@ GLB that will not load, the clip draws the outlined placeholder a missing asset
 draws rather than leaving a silent gap.
 
 Alt-drag on the preview turns the selected 3D clip's azimuth and elevation and
-Alt-wheel dollies its zoom (`preview/model3dOrbitGesture.ts`, at three.js
+Alt-wheel dollies its zoom ([`preview/model3dOrbitGesture.ts`](../../../../packages/timeline-editor/src/components/preview/model3dOrbitGesture.ts), at three.js
 `OrbitControls` rates so the model editor and the timeline turn by the same
 amount); both write `model3dStyle.camera` through `patchClip`, one undo entry
 per gesture. Lane filmstrips and the agent's `ui_timeline_get_clip_frames` draw
@@ -546,7 +550,7 @@ clip does not, because those apply to the baked layer the way they apply to any
 video. A browser that cannot decode an alpha bake — Safari decodes VP9 and
 throws the alpha away — falls back to the live layer with a `bake_undecodable`
 degradation instead of drawing an opaque box over the footage
-(`preview/bakeDecoding.ts`).
+([`preview/bakeDecoding.ts`](../../../../packages/timeline-editor/src/components/preview/bakeDecoding.ts)).
 
 ### Blockout reference
 
@@ -558,7 +562,7 @@ The pass is `clay` (shaded grey, the default), `depth` or `normal`.
 
 In the browser the frames come from `computeModel3DReferenceFrames` and go
 through the three.js session the preview uses
-(`render/renderBlockoutReference.ts`), then mediabunny encodes them to H.264
+([`render/renderBlockoutReference.ts`](../../../../packages/timeline-editor/src/components/render/renderBlockoutReference.ts)), then mediabunny encodes them to H.264
 MP4, the encoder the export uses. `useBlockoutReference` uploads the video as
 an asset and writes the clip. Progress, cancel and the last failure live in
 `BlockoutReferenceStore`, keyed by sequence and clip. The server draws the same
@@ -629,7 +633,7 @@ never from the model's name:
    prompt as a sentence (`describeModel3DCameraMove`), and the dialog says so
    before the render starts.
 
-`applyBlockoutToClipRequest` (`lib/storyboard/blockoutRequest.ts`) applies that
+`applyBlockoutToClipRequest` ([`lib/storyboard/blockoutRequest.ts`](../../lib/storyboard/blockoutRequest.ts)) applies that
 decision to the `generate_media` payload. The take records the reference hash
 it was made from as `render_inputs.blockout_reference_hash`. The storyboard's
 stale check ignores it, and the Shot tab compares it with the clip's current
@@ -642,40 +646,38 @@ observed by the autosave hook, which PATCHes the sequence document via the
 timeline REST API (NOD-299). Changes survive a page refresh. Concurrent
 edits from another tab are out of scope (last-write-wins via `updated_at`).
 
-## Video Export (frame-by-frame, 1:1 with live)
+## Video export
 
-The **Export** button in `TimelineDocumentBar` renders the sequence to an MP4 entirely
-in the browser. It reuses the *same* compositor and scene description as the
-live preview, so an exported frame is identical to what playback showed:
+The **Export** action renders the sequence in the browser. Preview and export
+share the scene description, placement math, drawing rules and effect
+pre-pass in `@nodetool-ai/timeline/render`.
 
-- `@nodetool-ai/timeline/render` — the shared render module: the scene model
-  ("what is on screen at time *t*", `computeActiveLayers`), the placement math,
-  the caption/text/shape drawing rules, and the effects pre-pass. The live
-  `PreviewCompositor`, this renderer, and the server-side
-  `nodetool.timeline.RenderTimeline` node all drive their layer lists from it,
-  so a render is the same picture wherever it runs.
-- `render/TimelineRenderer.ts` — steps the playhead in exact `1 / fps`
+- [`TimelineRenderer`](../../../../packages/timeline-editor/src/components/render/TimelineRenderer.ts)
+  steps the playhead in exact `1 / fps`
   increments and requests each video source at its precise timestamp.
-  `render/SequentialVideoSource.ts` reuses a decoder for supported forward
+  [`render/SequentialVideoSource.ts`](../../../../packages/timeline-editor/src/components/render/SequentialVideoSource.ts) reuses a decoder for supported forward
   streams and hands decoded `VideoFrame`s directly to the compositor. WebGPU
   imports eligible frames as external textures and copies the source when
   import is unavailable. Other sources use video-element seeks and wait for
   `seeked` before compositing. The renderer composites at full sequence
   resolution, encodes frames with WebCodecs, and muxes via [mediabunny](https://mediabunny.dev).
-- `render/renderAudio.ts` — mixes the audio tracks down through the same
+- [`renderTimelineAudio`](../../../../packages/timeline-editor/src/components/render/renderAudio.ts)
+  mixes the audio tracks down through the same
   `AudioGraph` (clip gain, fades, speed, clip audio effects, mute/solo, DSP
   chain) driven by an `OfflineAudioContext`. A clip's `audioEffects` run
-  between its gain and its track (`preview/audioEffectNodes.ts`), and their
+  between its gain and its track ([`preview/audioEffectNodes.ts`](../../../../packages/timeline-editor/src/components/preview/audioEffectNodes.ts)), and their
   echo and reverb tails ring past the clip's end. The server mix in
   `packages/video-nodes` builds the same chain from libav filters.
-- `useTimelineExport` (`hooks/timeline/`) — wires the store + asset URLs to the
-  renderer, reports progress, and downloads the resulting file.
+- [`useTimelineExport`](../../../../packages/timeline-editor/src/hooks/useTimelineExport.ts)
+  resolves assets through the host, reports progress and downloads the file.
+  The [web host](../../editor_host/timeline/exportServices.ts) can also save
+  the file to the project and link it to the sequence.
 
-The same sequence renders server-side through `RenderTimeline`
-(`packages/video-nodes`), which drives the shared scene model and the headless
-`HeadlessFrameCompositor` with libav on both ends (decode to RGBA, encode the
-composited frames) — see that node for what it needs (a WebGPU device) and what
-it falls back to without one.
+The server's [browser renderer](../../../../packages/video-nodes/src/nodes/timeline/browserRender.ts)
+loads the same exporter through the
+[headless entry](../../editor_host/timeline/components/render/headless/renderPage.ts).
+The [Node compositor](../../../../packages/video-nodes/src/nodes/timeline/compositeRender.ts)
+uses the shared scene model and libav.
 
 The renderer composites at the sequence's true `width × height` (clamped to even
 dimensions for H.264). mediabunny and the WebGPU compositor are dynamically
@@ -684,8 +686,8 @@ imported only when an export runs, keeping the editor importable under jsdom.
 ### Compositor backend & Canvas2D fallback
 
 Both the live preview and the offline renderer obtain their compositor through
-`createCompositor` (`preview/gpu/createCompositor.ts`), which prefers WebGPU and
-falls back to a `Canvas2DCompositor` (`preview/gpu/canvas2dCompositor.ts`) when
+`createCompositor` ([`preview/gpu/createCompositor.ts`](../../../../packages/timeline-editor/src/components/preview/gpu/createCompositor.ts)), which prefers WebGPU and
+falls back to a `Canvas2DCompositor` ([`preview/gpu/canvas2dCompositor.ts`](../../../../packages/timeline-editor/src/components/preview/gpu/canvas2dCompositor.ts)) when
 WebGPU is unavailable — older browsers, locked-down environments, and headless
 CI where SwiftShader's WebGPU fails to initialise. The fallback reuses the exact
 placement math: `buildTransformMatrix` produces the clip-space matrix and
@@ -705,22 +707,13 @@ and browser and server exports render at the configured sequence resolution.
 
 ## AI Assistant (agent editing)
 
-The **Assistant** is a dock panel in the right group, beside the **Inspector**
-(clip properties). It is a chat agent that edits the open sequence on your
-behalf: cutting, arranging, generating, and tweaking clips like a real editor. It mirrors the 3D editor's agent: the open editor registers a handler
-on the timeline agent bridge, and the agent drives it through `ui_timeline_*`
-frontend tools.
-
-- `timelineAgentBridge.ts` — the bridge: serializable node types
-  (`TimelineSnapshot`, `TimelineClipNode`, `TimelineTrackNode`), the
-  `TimelineAgentHandler` interface, and `set/get/hasTimelineAgentHandler`.
-- `hooks/timeline/useTimelineAgentBridge.ts` — builds the handler from the
-  surrounding instance's stores (document, UI, playback) plus the direct-gen
-  job runner and registers it while the editor is the active surface, so with
-  several timeline tabs open the tools target the focused one.
-- `lib/tools/builtin/timeline.ts` — the `ui_timeline_*` tool definitions.
-- `TimelineAgentPanel.tsx` — the chat surface, reusing `ChatView` wired to the
-  shared `GlobalChatStore` (the same chat the rest of the app uses).
+The web host adds the [Assistant panel](../../editor_host/timeline/components/TimelineAgentPanel.tsx)
+beside the Inspector. It uses `ChatView` and the shared `GlobalChatStore`.
+The [Timeline tools](../../lib/tools/builtin/timeline.ts) read and edit the
+focused sequence through the [agent bridge](../../editor_host/timeline/timelineAgentBridge.ts).
+The [web handler](../../editor_host/timeline/useTimelineAgentBridge.ts)
+combines that editor instance's document, UI and playback stores with the
+generation job runner.
 
 ### Tools
 

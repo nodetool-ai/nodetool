@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
+import {
+  createFallbackCreativeCanvasHost,
+  registerCreativeCanvasHost
+} from "../creativeCanvasHost";
 import { beatsToShots, canMakeStoryboardFromSelection } from "../beatsToShots";
 import { makeStoryboardFromSelection } from "../commands";
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
 import { trpcClient } from "../../../trpc/client";
 import { queryClient } from "../../../queryClient";
 import {
-  useStoryboardStore
-} from "../../../stores/storyboard/StoryboardStore";
+  useStoryboardStore,
+  workspaceStoryboardStore
+} from "../../../editor_host/storyboard/StoryboardStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { asMock } from "../../../test-utils/doubles";
 import type {
@@ -436,6 +441,9 @@ describe("beatsToShots", () => {
 describe("makeStoryboardFromSelection", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    registerCreativeCanvasHost(
+      createFallbackCreativeCanvasHost({ storyboardStore: workspaceStoryboardStore })
+    );
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     useNotificationStore.setState({ notifications: [] });
     createMutate.mockImplementation(async (input: { id?: string; name: string }) => ({

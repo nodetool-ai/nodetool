@@ -1,11 +1,13 @@
+import {
+  ThemeRoot,
+  DockTabStrip,
+  type DockTabStripProps
+} from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom/jest-globals";
 import { describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { DockTabStrip, type DockTabStripProps } from "../DockTabStrip";
 
 const TABS = [
   { id: "hierarchy", label: "Hierarchy" },
@@ -18,10 +20,10 @@ function renderStrip(props: Partial<DockTabStripProps> = {}) {
   const onClose = jest.fn<(id: string) => void>();
   const onTabDragStart = jest.fn<(id: string, event: PointerEvent) => void>();
   const onTabContextMenu = jest.fn<(id: string, position: { x: number; y: number }) => void>();
-  const result = render(<ThemeProvider theme={mockTheme}>
+  const result = render(<ThemeRoot>
     <DockTabStrip tabs={TABS} activeId="hierarchy" ariaLabel="Left panel tabs" onActivate={onActivate} onClose={onClose}
       onTabDragStart={onTabDragStart} onTabContextMenu={onTabContextMenu} {...props} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   return { ...result, onActivate, onClose, onTabDragStart, onTabContextMenu };
 }
 
@@ -37,7 +39,7 @@ describe("DockTabStrip", () => {
 
   it("forwards its ref to the strip element", () => {
     const ref = React.createRef<HTMLDivElement>();
-    render(<ThemeProvider theme={mockTheme}><DockTabStrip ref={ref} tabs={TABS} activeId="hierarchy" ariaLabel="Tabs" onActivate={() => undefined} /></ThemeProvider>);
+    render(<ThemeRoot><DockTabStrip ref={ref} tabs={TABS} activeId="hierarchy" ariaLabel="Tabs" onActivate={() => undefined} /></ThemeRoot>);
     expect(ref.current).toBeInstanceOf(HTMLDivElement);
     expect(ref.current).toHaveAttribute("data-dock-tabstrip");
   });
@@ -98,7 +100,7 @@ describe("DockTabStrip", () => {
     const { container, rerender } = renderStrip({ dropIndex: 1 });
     const caret = container.querySelector("[data-dock-drop-caret]");
     expect(caret?.nextElementSibling).toHaveAttribute("data-dock-tab", "revisions");
-    rerender(<ThemeProvider theme={mockTheme}><DockTabStrip tabs={TABS} activeId="hierarchy" ariaLabel="Left panel tabs" onActivate={() => undefined} dropIndex={3} /></ThemeProvider>);
+    rerender(<ThemeRoot><DockTabStrip tabs={TABS} activeId="hierarchy" ariaLabel="Left panel tabs" onActivate={() => undefined} dropIndex={3} /></ThemeRoot>);
     expect(container.querySelector("[data-dock-drop-caret]")?.previousElementSibling).toHaveAttribute("data-dock-tab", "assets");
   });
 });

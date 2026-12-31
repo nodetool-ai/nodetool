@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-node-model-chips-fb67f5-styles.node-model-chips {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .nt-web-node-model-chips-fb67f5-styles .node-inputs {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  .nt-web-node-model-chips-fb67f5-styles .node-property {
+    margin-bottom: var(--nt-space-micro);
+  }
+  .nt-web-node-model-chips-fb67f5-styles.node-model-chips--single .model-property > .property-label {
+    display: none;
+  }
+}

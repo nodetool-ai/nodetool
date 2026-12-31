@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-review-step-4bd2f2-sx-1 {
+    width: 100%;
+    max-width: 1180px;
+  }
+
+  .nt-web-review-step-4bd2f2-sx-2 {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  .nt-web-review-step-4bd2f2-sx-3 {
+    padding-top: var(--nt-space-md);
+    max-width: 720px;
+  }
+
+  .nt-web-review-step-4bd2f2-sx-4 {
+    flex: 0 1 auto;
+    max-width: 420px;
+  }
+}

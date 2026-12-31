@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import { mockCoarsePointer } from "../../../test-utils/matchMedia";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { NodePickerDialog } from "../NodePickerDialog";
 
 const renderDialog = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodePickerDialog open onSelect={jest.fn()} onClose={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("NodePickerDialog search focus", () => {

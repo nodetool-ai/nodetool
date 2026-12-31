@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Node } from "@xyflow/react";
 
 import { NodeProvider } from "../../../contexts/NodeContext";
 import { ContextMenuProvider } from "../../../providers/ContextMenuProvider";
 import { createNodeStore, type NodeStore } from "../../../stores/NodeStore";
 import type { NodeData } from "../../../stores/NodeData";
-import mockTheme from "../../../__mocks__/themeMock";
 import PropertyInput from "../PropertyInput";
 
 const NODE_TYPE = "nodetool.text.Prompt";
@@ -36,7 +35,7 @@ const renderProperty = (
 ): NodeStore => {
   let store: NodeStore | undefined;
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ContextMenuProvider>
         <NodeProvider
           createStore={() => {
@@ -56,7 +55,7 @@ const renderProperty = (
           />
         </NodeProvider>
       </ContextMenuProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   if (!store) {
     throw new Error("NodeProvider did not create the store");

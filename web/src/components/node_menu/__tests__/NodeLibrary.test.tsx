@@ -6,11 +6,10 @@
  * the same way until the user chooses to see them.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import NodeLibrary from "../NodeLibrary";
-import mockTheme from "../../../__mocks__/themeMock";
 import useMetadataStore from "../../../stores/MetadataStore";
 import { useFavoriteNodesStore } from "../../../stores/FavoriteNodesStore";
 import { useRecentNodesStore } from "../../../stores/RecentNodesStore";
@@ -48,9 +47,9 @@ jest.mock("../../../hooks/useProviders", () => ({
 
 const renderLibrary = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodeLibrary activeSubcategory="all" onSubcategoryChange={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const makeNode = (nodeType: string, hidden = false): NodeMetadata =>

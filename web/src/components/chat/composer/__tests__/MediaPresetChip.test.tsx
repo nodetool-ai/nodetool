@@ -1,8 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import React, { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MediaPresetChip } from "../MediaSettingChips";
 import { presetCatalog } from "../../../../lib/presets/catalog";
 
@@ -17,7 +17,7 @@ const Harness: React.FC<{
 }> = ({ initial = [], model = KLING, mode = "video", spy }) => {
   const [value, setValue] = useState<string[]>(initial);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MediaPresetChip
         mode={mode}
         model={model}
@@ -27,11 +27,17 @@ const Harness: React.FC<{
           setValue(ids);
         }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
 describe("MediaPresetChip", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
   it("shows a neutral label until a preset is selected", () => {
     render(<Harness />);
     expect(screen.getByRole("button", { name: "Presets" })).toBeVisible();
@@ -79,13 +85,16 @@ describe("MediaPresetChip", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("warns when the model family has no fragment and the preset falls back to default", () => {
+  it("warns when the model family has no fragment and the preset falls back to default", async () => {
+    const user = userEvent.setup();
     render(<Harness initial={["camera.dolly-in"]} model={MINIMAX} />);
-    expect(screen.getByRole("button", { name: /dolly in/ })).toHaveAttribute(
-      "title",
-      expect.stringContaining("No tuned wording for this model")
+    const trigger = screen.getByRole("button", { name: /dolly in/ });
+    await user.hover(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "No tuned wording for this model"
     );
-    fireEvent.click(screen.getByRole("button", { name: /dolly in/ }));
+    await user.unhover(trigger);
+    fireEvent.click(trigger);
     expect(
       screen.getByText(
         "No tuned wording for this model: dolly in. The default wording is used instead."

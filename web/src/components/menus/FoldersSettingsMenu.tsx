@@ -1,5 +1,4 @@
-import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import { SaveOutlinedIcon, FolderOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useEffect, useMemo, useState, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -35,6 +34,7 @@ import {
   TextInput,
   ToolbarIconButton
 } from "../ui_primitives";
+import "./FoldersSettingsMenu.css";
 
 /** Env vars in the Folders group that hold numeric thresholds rather than paths. */
 const NON_PATH_FOLDER_SETTINGS = new Set([
@@ -113,7 +113,7 @@ const OpenFolderButton = memo(({ settingValue }: OpenFolderButtonProps) => {
       tooltip={t("screens4_3.folders.openInExplorer")}
       ariaLabel={t("screens4_3.folders.openInExplorer")}
       onClick={handleClick}
-      sx={{ flexShrink: 0 }}
+      className="nt-web-folders-settings-menu-5550c1-sx-1"
     />
   );
 });

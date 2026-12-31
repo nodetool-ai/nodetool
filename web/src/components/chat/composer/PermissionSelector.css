@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .permission-mode-dot[data-tone="info"] {
+    --nt-perm-dot-color: var(--nt-color-text-disabled);
+  }
+
+  .permission-mode-dot[data-tone="warning"] {
+    --nt-perm-dot-color: var(--nt-color-text-secondary);
+  }
+
+  .permission-mode-dot[data-tone="success"] {
+    --nt-perm-dot-color: color-mix(in srgb, var(--nt-color-text) 78%, var(--nt-color-text-secondary));
+  }
+
+  .permission-mode-dot {
+    background-color: var(--nt-perm-dot-color);
+    box-shadow: 0 0 6px var(--nt-perm-dot-color);
+  }
+}

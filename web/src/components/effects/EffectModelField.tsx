@@ -4,9 +4,9 @@ import { useTranslation } from "react-i18next";
 import { FormField } from "../ui_primitives";
 import ImageModelSelect from "../properties/ImageModelSelect";
 import VideoModelSelect from "../properties/VideoModelSelect";
-import { modelFieldSx } from "../storyboard/shotRenderModels";
 import type { ImageModelValue, VideoModelValue } from "../../stores/ApiTypes";
 import type { EffectMode, EffectModelRef } from "./effectsRun";
+import "./EffectModelField.css";
 
 interface EffectModelFieldProps {
   mode: EffectMode;
@@ -41,7 +41,7 @@ const EffectModelField = ({
         video ? "effectsGallery.model.video" : "effectsGallery.model.image"
       )}
       helperText={helperText}
-      sx={modelFieldSx}
+      className="nt-web-effect-model-field"
     >
       {video ? (
         <VideoModelSelect

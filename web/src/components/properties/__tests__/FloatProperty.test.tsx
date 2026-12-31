@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import React from "react";
 import { screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Property } from "../../../stores/ApiTypes";
 import FloatProperty from "../FloatProperty";
 
@@ -10,7 +9,7 @@ const { render } = nodeStoreRenderers(
   makeNodeStore({ nodes: [] }, { pause: jest.fn(), resume: jest.fn() })
 );
 const renderWithTheme = (component: React.ReactNode) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("FloatProperty", () => {
@@ -131,7 +130,7 @@ describe("FloatProperty", () => {
     });
     const { render: renderInStore } = nodeStoreRenderers(store);
     renderInStore(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <FloatProperty
           property={createMockProperty({ name: "value", min: null, max: null }) as unknown as Property}
           value={50.5}
@@ -140,7 +139,7 @@ describe("FloatProperty", () => {
           propertyIndex="0"
           onChange={mockOnChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(document.querySelector(".range-container-wrapper")).toBeInTheDocument();
   });

@@ -4,7 +4,7 @@
  * mix the export reads.
  */
 import { DEFAULT_MIDI_INSTRUMENT } from "@nodetool-ai/timeline";
-import { AUDITION_NOTE_MS, playAuditionNote } from "../audition";
+import { AUDITION_NOTE_MS, playAuditionNote } from "../../../../editor_host/timeline/components/preview/audition";
 
 function mockContext() {
   const channels: Float32Array[] = [];

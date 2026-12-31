@@ -1,0 +1,73 @@
+@layer nt.editors {
+  @keyframes nt-model-setup-callout-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .nt-model-setup-callout {
+    position: relative;
+    margin-top: var(--nt-space-sm);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    border-radius: var(--nt-radius-buttonSmall);
+    border: 1px solid var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    box-shadow: 0 0 12px 2px color-mix(in srgb, var(--nt-color-primary) 35%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-sm);
+    animation: nt-model-setup-callout-enter var(--nt-motion-normal) ease;
+  }
+
+  /* Arrow pointing up at the model selector above. */
+  .nt-model-setup-callout::before {
+    content: "";
+    position: absolute;
+    top: -6px;
+    left: 14px;
+    width: 10px;
+    height: 10px;
+    background-color: var(--nt-color-surface);
+    border-left: 1px solid var(--nt-color-primary);
+    border-top: 1px solid var(--nt-color-primary);
+    transform: rotate(45deg);
+  }
+
+  .nt-model-setup-callout .callout-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-model-setup-callout .callout-icon {
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-primary);
+    margin-top: var(--nt-space-micro);
+    flex-shrink: 0;
+  }
+
+  .nt-model-setup-callout .callout-close {
+    position: absolute;
+    top: var(--nt-space-micro);
+    right: var(--nt-space-micro);
+  }
+
+  .nt-web-model-setup-callout-0d4037-sx-1 {
+    padding-right: var(--nt-space-md);
+  }
+
+  .nt-web-model-setup-callout-0d4037-sx-2 {
+    align-self: flex-start;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-model-setup-callout {
+      animation: none;
+    }
+  }
+}

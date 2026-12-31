@@ -6,24 +6,8 @@
 
 import { memo, useCallback, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "@mui/material/styles";
 
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Card,
-  ContextMenu,
-  FlexColumn,
-  FlexRow,
-  InlineEditableText,
-  Label,
-  MenuItemPrimitive,
-  SHADOW,
-  SPACING,
-  StatusPill,
-  TYPOGRAPHY
-} from "../ui_primitives";
+import { Box, Caption, Card, ContextMenu, FlexColumn, FlexRow, InlineEditableText, Label, MenuItemPrimitive, SPACING, StatusPill } from "../ui_primitives";
 import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";
 import { tabCanRename } from "../workspace/tabRename";
 import ProjectDocumentPreview from "./ProjectDocumentPreview";
@@ -38,6 +22,7 @@ import {
   type ProjectDocument
 } from "./projectStatus";
 import { relativeTime } from "../../utils/formatDateAndTime";
+import "./ProjectDocumentCard.css";
 
 interface ProjectDocumentCardProps {
   document: ProjectDocument;
@@ -49,15 +34,6 @@ interface ProjectDocumentCardProps {
   actions?: ReactNode;
   compact?: boolean;
 }
-
-const nameSx = {
-  flex: 1,
-  minWidth: 0,
-  mb: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap"
-} as const;
 
 const ProjectDocumentCard = ({
   document,
@@ -118,29 +94,22 @@ const ProjectDocumentCard = ({
         onClick={handleOpen}
         onContextMenu={handleContextMenu}
         aria-label={editing ? undefined : document.name}
-        sx={{
-          overflow: "hidden",
-          minWidth: 0,
-          borderRadius: BORDER_RADIUS.md,
-          // On the start page the card wears the same large radius and lift
-          // as the project and example cards beside it.
-          ...(compact && {
-            borderRadius: BORDER_RADIUS.lg,
-            boxShadow: (theme: Theme) => SHADOW(theme).sm,
-            "& > :first-child": { height: "auto", aspectRatio: "3 / 1" }
-          })
-        }}
+        className={
+          compact
+            ? "nt-project-doc-card nt-project-doc-card--compact"
+            : "nt-project-doc-card"
+        }
       >
         <ProjectDocumentPreview document={document} />
         <FlexColumn
           gap={SPACING.sm}
-          sx={{ p: compact ? SPACING.md : SPACING.lg }}
+          padding={compact ? SPACING.md : SPACING.lg}
         >
-          <FlexRow align="center" gap={SPACING.md} sx={{ minWidth: 0 }}>
+          <FlexRow align="center" gap={SPACING.md} className="nt-web-project-document-card-091b4a-sx-1">
             <Box
               component="span"
               aria-hidden
-              sx={{ color: TYPE_COLOR[document.type] }}
+              style={{ color: TYPE_COLOR[document.type] }}
             >
               {TYPE_GLYPH[document.type]}
             </Box>
@@ -151,10 +120,10 @@ const ProjectDocumentCard = ({
                 editing
                 onEditingChange={setEditing}
                 onCommit={handleCommitRename}
-                sx={{ ...TYPOGRAPHY.sans.label, flex: 1 }}
+                className="nt-web-project-document-card-091b4a-sx-2"
               />
             ) : (
-              <Label title={document.name} sx={nameSx}>
+              <Label title={document.name} className="nt-project-doc-card-name">
                 {document.name}
               </Label>
             )}
@@ -162,7 +131,7 @@ const ProjectDocumentCard = ({
               <StatusPill
                 tone={progress.tone}
                 accent={TYPE_COLOR[document.type]}
-                sx={{ borderRadius: BORDER_RADIUS.xs }}
+                className="nt-web-project-document-card-091b4a-sx-3"
               >
                 {progress.label}
               </StatusPill>
@@ -171,7 +140,7 @@ const ProjectDocumentCard = ({
               <Caption
                 color="secondary"
                 title={editedLine}
-                sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                className="nt-web-project-document-card-091b4a-sx-4"
               >
                 {relativeTime(document.updatedAt)}
               </Caption>
@@ -181,20 +150,14 @@ const ProjectDocumentCard = ({
             <FlexRow align="baseline" gap={SPACING.md}>
               <Caption
                 color="secondary"
-                sx={{
-                  flex: 1,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap"
-                }}
+                className="nt-web-project-document-card-091b4a-sx-5"
               >
                 {metaLine}
               </Caption>
               {!compact && (
                 <Box
                   component="span"
-                  sx={{ ...TYPOGRAPHY.mono.caption, color: "text.secondary" }}
+                  className="nt-web-project-document-card-091b4a-sx-6"
                 >
                   {formatDocumentSpend(document)}
                 </Box>
@@ -211,7 +174,7 @@ const ProjectDocumentCard = ({
             <FlexRow
               gap={SPACING.xs}
               onClick={(event) => event.stopPropagation()}
-              sx={{ pt: SPACING.xs }}
+              className="nt-web-project-document-card-091b4a-sx-7"
             >
               {actions}
             </FlexRow>

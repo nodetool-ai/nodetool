@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-home-setup-menu-trigger {
+    background-color: var(--nt-color-surface);
+    border-color: var(--nt-color-divider);
+    color: var(--nt-color-text);
+  }
+
+  .nt-home-setup-menu-trigger:hover {
+    background-color: var(--nt-color-action-hover);
+    border-color: var(--nt-color-text-disabled);
+  }
+
+  .nt-home-setup-menu-paper {
+    width: calc(100vw - var(--nt-space-xxxl));
+    max-width: calc(100vw - var(--nt-space-xxxl));
+  }
+
+  @media (min-width: 600px) {
+    .nt-home-setup-menu-paper {
+      width: 320px;
+      max-width: 340px;
+    }
+  }
+}

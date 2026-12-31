@@ -5,10 +5,10 @@
  * Tests cover error catching, rendering, retry functionality, and logging.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@emotion/react";
 import mockTheme from "../../__mocks__/themeMock";
 import SearchErrorBoundary from "../SearchErrorBoundary";
 
@@ -32,7 +32,7 @@ afterEach(() => {
 
 // Wrapper with Emotion theme (required by SearchErrorBoundary)
 const WithTheme: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  return <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>;
+  return <ThemeRoot>{children}</ThemeRoot>;
 };
 
 describe("SearchErrorBoundary", () => {

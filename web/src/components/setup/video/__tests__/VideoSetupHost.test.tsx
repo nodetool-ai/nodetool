@@ -7,12 +7,11 @@
  * `onFinish` (V1). While the clips are being sent the document reads `done`,
  * which no step answers for, so the host covers that wait (V9).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { VideoSetupFlowOptions } from "../useVideoSetupFlow";
-import type { TimelineStoreApi } from "../../../../stores/timeline/TimelineStore";
+import type { TimelineStoreApi } from "../../../../editor_host/timeline/TimelineStore";
 
 const mockFlush = jest.fn();
 const mockSetData = jest.fn();
@@ -22,6 +21,7 @@ let mockOptions: VideoSetupFlowOptions = {};
 let mockStore: TimelineStoreApi | null = null;
 
 jest.mock("../../../../trpc/client", () => ({
+  trpcClient: { documents: {} },
   trpc: {
     timeline: {
       get: {
@@ -31,16 +31,17 @@ jest.mock("../../../../trpc/client", () => ({
     useUtils: () => ({ timeline: { get: { setData: mockSetData } } })
   }
 }));
-jest.mock("../../../../hooks/timeline/useTimelineAutosave", () => ({
+jest.mock("@nodetool-ai/timeline-editor/hooks", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/hooks"),
   useTimelineAutosave: () => ({ flush: mockFlush }),
   markTimelineLoadMigrated: () => undefined
 }));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
+jest.mock("../../../../editor_host/timeline/useTimelineAgentBridge", () => ({
   useTimelineAgentBridge: () => undefined
 }));
 jest.mock("../useVideoSetupFlow", () => {
   const { useTimelineStoreApi } = jest.requireActual(
-    "../../../../stores/timeline/TimelineStore"
+    "../../../../editor_host/timeline/TimelineStore"
   );
   return {
     useVideoSetupFlow: (options: VideoSetupFlowOptions) => {
@@ -81,9 +82,9 @@ const sequence = (setup: Record<string, unknown>) => ({
 
 const renderHost = (onFinish: () => void | Promise<void>) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoSetupHost sequenceId={SEQUENCE_ID} onFinish={onFinish} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

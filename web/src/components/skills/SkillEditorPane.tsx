@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import {
   useCallback,
   useEffect,
@@ -7,9 +5,7 @@ import {
   useState,
   type ChangeEvent
 } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "@mui/material/styles";
 
 import { trpc, trpcClient } from "../../trpc/client";
 import type { SkillResponse } from "@nodetool-ai/protocol/api-schemas/skills.js";
@@ -20,19 +16,7 @@ import ReportBugButton from "../support/ReportBugButton";
 import ErrorBanner from "../support/ErrorBanner";
 import MonacoPane from "../workspace/MonacoPane";
 import EditorToolbar from "../textEditor/EditorToolbar";
-import {
-  Caption,
-  DocumentBar,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  SaveStatus,
-  TextInput,
-  FormField,
-  SPACING,
-  UndoRedoButtons,
-  getSpacingPx
-} from "../ui_primitives";
+import { Caption, DocumentBar, FlexColumn, FlexRow, LoadingSpinner, SaveStatus, TextInput, FormField, SPACING, UndoRedoButtons } from "../ui_primitives";
 import type { DocumentBarRender, SaveStatusValue } from "../ui_primitives";
 import { useMonacoEditor } from "../../hooks/editor/useMonacoEditor";
 import type * as monaco from "monaco-editor";
@@ -40,6 +24,7 @@ import {
   preserveEditAfterSubmit,
   shouldApplyServerSkill
 } from "./skillEditorState";
+import "./SkillEditorPane.css";
 
 interface SkillEditorPaneProps {
   skillId: string;
@@ -47,29 +32,6 @@ interface SkillEditorPaneProps {
   /** Draws the document bar. Defaults to a bar titled with the skill name. */
   documentBar?: DocumentBarRender;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    backgroundColor: theme.vars.palette.background.default,
-    ".editor-toolbar-row": {
-      flex: "0 0 auto",
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    ".meta-row": {
-      padding: getSpacingPx(SPACING.lg),
-      gap: getSpacingPx(SPACING.lg),
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    ".editor-host": {
-      flex: 1,
-      minHeight: 0,
-      position: "relative"
-    }
-  });
 
 /**
  * The skill editor. It autosaves, so its document bar carries only the save
@@ -81,8 +43,6 @@ const SkillEditorPane = ({
   documentBar
 }: SkillEditorPaneProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const editorStyles = styles(theme);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
 
   const { data: skill, isLoading, error } = useSkill(skillId);
@@ -483,7 +443,7 @@ const SkillEditorPane = ({
       <FlexColumn
         fullWidth
         fullHeight
-        sx={{ alignItems: "center", justifyContent: "center" }}
+        align="center" justify="center"
       >
         <ErrorBanner
           report={{
@@ -503,7 +463,7 @@ const SkillEditorPane = ({
       <FlexColumn
         fullWidth
         fullHeight
-        sx={{ alignItems: "center", justifyContent: "center" }}
+        align="center" justify="center"
       >
         <LoadingSpinner />
       </FlexColumn>
@@ -511,7 +471,7 @@ const SkillEditorPane = ({
   }
 
   return (
-    <FlexColumn fullWidth fullHeight gap={SPACING.none} css={editorStyles}>
+    <FlexColumn fullWidth fullHeight gap={SPACING.none} className="nt-web-skill-editor-pane-fa7408-styles">
       {bar}
       <FlexRow className="editor-toolbar-row" align="center">
         <EditorToolbar
@@ -556,7 +516,7 @@ const SkillEditorPane = ({
             onEditorMount={handleEditorMount}
           />
         ) : monacoLoadError ? (
-          <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.md }}>
+          <FlexColumn gap={SPACING.xs} padding={SPACING.md}>
             <ErrorBanner
               report={{
                 source: "panel-crash",
@@ -571,7 +531,7 @@ const SkillEditorPane = ({
           <FlexColumn
             fullWidth
             fullHeight
-            sx={{ alignItems: "center", justifyContent: "center" }}
+            align="center" justify="center"
           >
             <LoadingSpinner />
           </FlexColumn>
@@ -579,7 +539,7 @@ const SkillEditorPane = ({
           <FlexColumn
             fullWidth
             fullHeight
-            sx={{ p: SPACING.md, overflow: "auto" }}
+            className="nt-web-skill-editor-pane-fa7408-sx-1"
           >
             <Caption>{content}</Caption>
           </FlexColumn>

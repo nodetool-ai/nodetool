@@ -11,7 +11,7 @@ import {
   setTimelineAgentHandler,
   listOpenTimelineSequenceIds,
   type TimelineAgentHandler
-} from "../../../components/timeline/timelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
 import "../builtin/timeline";
 
 const SEQ_ID = "seq-1";

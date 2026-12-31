@@ -4,34 +4,9 @@ import type { RouterOutputs } from "../../trpc/client";
 import { trpc } from "../../trpc/client";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useAssets from "../../serverState/useAssets";
-import {
-  AlertBanner,
-  AudioPlayback,
-  AutoGrid,
-  Box,
-  Caption,
-  Checkbox,
-  Dialog,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  ResponsiveImage,
-  ScrollArea,
-  SearchInput,
-  SelectField,
-  SPACING,
-  TextLink,
-  ToggleGroup,
-  ToggleOption,
-  TruncatedText,
-  TYPOGRAPHY,
-  selectableTileStyles,
-  Tooltip,
-  type SelectOption
-} from "../ui_primitives";
+import { AlertBanner, AudioPlayback, AutoGrid, Box, Caption, Checkbox, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ResponsiveImage, ScrollArea, SearchInput, SelectField, SPACING, TextLink, ToggleGroup, ToggleOption, TruncatedText, Tooltip, type SelectOption } from "../ui_primitives";
 import { openverseLicenseLabel } from "../../utils/openverseLicense";
+import "./OpenverseDialog.css";
 
 type MediaType = "images" | "audio";
 type LicenseType = "all" | "commercial" | "modification";
@@ -83,8 +58,8 @@ interface ResultCreditProps {
 const ResultCredit: React.FC<ResultCreditProps> = ({ result }) => {
   const { t } = useTranslation();
   return (
-    <FlexColumn sx={{ minWidth: 0 }}>
-      <Box sx={{ ...TYPOGRAPHY.sans.label, minWidth: 0 }}>
+    <FlexColumn className="nt-web-openverse-dialog-0e13c2-sx-1">
+      <Box className="nt-web-openverse-dialog-0e13c2-sx-2">
         <TruncatedText variant="inherit">
           {result.title || t("i18n-next1.openverse.untitled")}
         </TruncatedText>
@@ -280,16 +255,7 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
                   })}
                   onClick={() => toggle(result.id)}
                   gap={SPACING.xs}
-                  sx={(theme) => ({
-                    ...selectableTileStyles(theme, { selected: isSelected }),
-                    minWidth: 0,
-                    p: SPACING.xs,
-                    bgcolor: "transparent",
-                    color: "text.primary",
-                    font: "inherit",
-                    textAlign: "left",
-                    cursor: "pointer"
-                  })}
+                  className={`openverse-tile openverse-image-tile${isSelected ? " is-selected" : ""}`}
                 >
                   <ResponsiveImage
                     locator={result.thumbnail || result.url}
@@ -319,12 +285,7 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
             role="listitem"
             align="center"
             gap={SPACING.sm}
-            sx={(theme) => ({
-              ...selectableTileStyles(theme, {
-                selected: selected.has(result.id)
-              }),
-              p: SPACING.xs
-            })}
+            className={`openverse-tile openverse-audio-tile${selected.has(result.id) ? " is-selected" : ""}`}
           >
             <Checkbox
               checked={selected.has(result.id)}
@@ -335,13 +296,13 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
                 })
               }}
             />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box className="nt-web-openverse-dialog-0e13c2-sx-3">
               <ResultCredit result={result} />
             </Box>
             {formatDuration(result.duration_seconds) && (
               <Caption>{formatDuration(result.duration_seconds)}</Caption>
             )}
-            <Box sx={{ width: 240, flexShrink: 0 }}>
+            <Box className="nt-web-openverse-dialog-0e13c2-sx-4">
               <AudioPlayback locator={result.url} label={result.title} />
             </Box>
           </FlexRow>
@@ -351,8 +312,8 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
   })();
 
   const actions = (
-    <FlexRow align="center" gap={SPACING.sm} sx={{ width: "100%" }}>
-      <Caption sx={{ flex: 1 }}>
+    <FlexRow align="center" gap={SPACING.sm} fullWidth>
+      <Caption className="nt-web-openverse-dialog-0e13c2-sx-5">
         {t("i18n-next1.openverse.licenseNotice")}
       </Caption>
       {pageCount > 1 && (
@@ -408,7 +369,7 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
       fullWidth
       actions={actions}
     >
-      <FlexColumn gap={SPACING.md} sx={{ minHeight: 0 }}>
+      <FlexColumn gap={SPACING.md} className="nt-web-openverse-dialog-0e13c2-sx-6">
         <FlexRow align="center" gap={SPACING.sm} wrap>
           <ToggleGroup
             exclusive
@@ -430,7 +391,7 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
               {t("i18n-next1.openverse.audio")}
             </ToggleOption>
           </ToggleGroup>
-          <Box sx={{ flex: 1, minWidth: 200 }}>
+          <Box className="nt-web-openverse-dialog-0e13c2-sx-7">
             <SearchInput
               value={draft}
               onChange={setDraft}
@@ -480,7 +441,7 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
               : ""}
           </Caption>
         )}
-        <ScrollArea sx={{ maxHeight: "60vh" }}>{body}</ScrollArea>
+        <ScrollArea className="nt-web-openverse-dialog-0e13c2-sx-8">{body}</ScrollArea>
       </FlexColumn>
     </Dialog>
   );

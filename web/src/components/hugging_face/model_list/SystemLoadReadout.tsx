@@ -2,6 +2,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Caption } from "../../ui_primitives";
 import { useSystemStatsStore } from "../../../stores/systemStatsHandler";
+import "./SystemLoadReadout.css";
 
 /**
  * This computer's processor and memory load, beside the local models it
@@ -21,8 +22,8 @@ const SystemLoadReadout: React.FC = () => {
   return (
     <Caption
       color="muted"
-      className="system-load-readout"
-      sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+      className="system-load-readout nt-web-system-load-readout-06729b-sx-1"
+     
     >
       {t("i18n-next29.page.systemLoad", {
         cpu: Math.round(stats.cpu_percent),

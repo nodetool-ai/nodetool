@@ -2,15 +2,14 @@
  * The `ImageCompare` widget: two read bindings under one wipe handle, each
  * resolved before it reaches an `<img>`.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   DEFAULT_OPERATION_ID,
   type AppInstanceState
 } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { ImageComparerWidget } from "../ImageComparerWidget";
 
@@ -66,9 +65,9 @@ const renderWidget = (
 ) => {
   const { wrapper: Wrapper } = makeTestRuntime(initial, SCOPED);
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>{element}</Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

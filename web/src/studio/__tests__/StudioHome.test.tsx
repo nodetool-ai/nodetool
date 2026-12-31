@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../__mocks__/themeMock";
 
 const navigate = jest.fn();
 const createStoryboard = jest.fn(async () => ({ id: "b9" }));
@@ -37,22 +36,22 @@ jest.mock("../StudioShell", () => ({
   )
 }));
 
-jest.mock("../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboards", () => ({
   __esModule: true,
   useCreateStoryboard: () => ({ mutateAsync: createStoryboard })
 }));
 
-jest.mock("../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboardServerSync", () => ({
   __esModule: true,
   useStoryboardServerSync: () => mockSyncState
 }));
 
-jest.mock("../../stores/storyboard/StoryboardGenerationStore", () => ({
+jest.mock("../../editor_host/storyboard/StoryboardGenerationStore", () => ({
   __esModule: true,
   useStoryboardGenerationSubscriptions: () => undefined
 }));
 
-jest.mock("../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../editor_host/storyboard/useGenerateShot", () => ({
   __esModule: true,
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(async () => undefined)
@@ -64,7 +63,7 @@ jest.mock("../../serverState/useEntities", () => ({
   useEntities: () => ({ data: [] })
 }));
 
-jest.mock("../../hooks/storyboard/useDirectScreenplay", () => ({
+jest.mock("../../editor_host/storyboard/useDirectScreenplay", () => ({
   __esModule: true,
   useDirectScreenplay: () => ({
     direct: directScreenplay,
@@ -73,7 +72,7 @@ jest.mock("../../hooks/storyboard/useDirectScreenplay", () => ({
   })
 }));
 
-jest.mock("../../hooks/storyboard/useAssembleTimeline", () => ({
+jest.mock("../../editor_host/storyboard/useAssembleTimeline", () => ({
   __esModule: true,
   useAssembleTimeline: () => ({
     assemble: assembleTimeline,
@@ -82,7 +81,7 @@ jest.mock("../../hooks/storyboard/useAssembleTimeline", () => ({
   })
 }));
 
-jest.mock("../../hooks/script/useScripts", () => ({
+jest.mock("../../editor_host/script/useScripts", () => ({
   __esModule: true,
   useCreateScript: () => ({ mutateAsync: createScript })
 }));
@@ -103,7 +102,7 @@ jest.mock("../../serverState/useAssetUpload", () => ({
 
 import StudioHome from "../StudioHome";
 import { useStudioMakeStore } from "../StudioMakeStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 
 const renderHome = () => {
   const queryClient = new QueryClient({
@@ -111,9 +110,9 @@ const renderHome = () => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StudioHome />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -172,9 +171,9 @@ describe("StudioHome", () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <StudioHome />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

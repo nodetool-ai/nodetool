@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .lazy-model-3d-fallback {
+    height: 300px;
+    min-height: 300px;
+  }
+
+  .lazy-model-3d-fallback[data-compact="true"] {
+    height: 100%;
+    min-height: 60px;
+  }
+}

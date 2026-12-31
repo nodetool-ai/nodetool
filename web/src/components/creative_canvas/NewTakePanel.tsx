@@ -12,17 +12,15 @@ import {
   type Shot
 } from "@nodetool-ai/protocol";
 
+import { markedFrameDataUrl } from "@nodetool-ai/storyboard-editor/clipEditView";
+import { captureFrameAt } from "@nodetool-ai/storyboard-editor/lastFrame";
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import { useCreativeCanvasHost } from "./creativeCanvasHost";
 import { addRenderingTake } from "./takes";
 import type { TakeItem } from "./types";
 import { useRevealCards } from "./useShowTakes";
-import { useRenderTake } from "../../hooks/storyboard/useRenderTake";
-import { useStoryboardGenerationStore } from "../../stores/storyboard/StoryboardGenerationStore";
-import { writeTakeDirection } from "../../stores/storyboard/takeActions";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
-import { markedFrameDataUrl } from "../storyboard/clipEdit/clipEditView";
-import { captureFrameAt } from "../storyboard/lastFrame";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   Caption,
@@ -33,6 +31,7 @@ import {
   Text,
   TextInput
 } from "../ui_primitives";
+import "./NewTakePanel.css";
 
 export interface NewTakePanelProps {
   item: TakeItem;
@@ -56,7 +55,7 @@ const notePictures = async (
     return pictures;
   }
   const color = getComputedStyle(document.documentElement)
-    .getPropertyValue("--palette-warning-main")
+    .getPropertyValue("--nt-color-warning")
     .trim();
   for (const note of takeNotesOf(shot, takeAssetId)) {
     try {
@@ -79,10 +78,12 @@ const NewTakePanelInner = ({
 }: NewTakePanelProps): React.ReactElement => {
   const { i18n } = useTranslation();
   const store = useCreativeCanvasStoreApi();
+  const { useRenderTake, useStoryboardGenerationSelector, writeTakeDirection } =
+    useCreativeCanvasHost();
   const reveal = useRevealCards();
   // A later take starts from the same still as the clip it repairs.
   const stillAssetId = item.stillAssetId ?? take?.take?.still_asset_id;
-  const busy = useStoryboardGenerationStore((state) => {
+  const busy = useStoryboardGenerationSelector((state) => {
     const status = state.shotJobs[shot.id]?.status;
     return status === "queued" || status === "running";
   });
@@ -98,7 +99,14 @@ const NewTakePanelInner = ({
 
   // The direction is written once, from the notes as they were on opening. A
   // later change of the notes must not replace words the creator edited.
-  const opened = useRef({ shot, take, videoUrl, clipSeconds, prompt });
+  const opened = useRef({
+    shot,
+    take,
+    videoUrl,
+    clipSeconds,
+    prompt,
+    writeTakeDirection
+  });
   useEffect(() => {
     const controller = new AbortController();
     const from = opened.current;
@@ -113,7 +121,7 @@ const NewTakePanelInner = ({
           from.shot,
           watched.asset_id ?? ""
         );
-        const result = await writeTakeDirection(
+        const result = await from.writeTakeDirection(
           { boardId: item.storyboardId, shotId: item.shotId },
           watched,
           { prompt: from.prompt, clipSeconds: from.clipSeconds, pictures },
@@ -172,7 +180,7 @@ const NewTakePanelInner = ({
   return (
     <FlexColumn gap={SPACING.md} data-testid="new-take-panel">
       {direction === null ? (
-        <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
+        <FlexRow align="center" gap={SPACING.sm}>
           <LoadingSpinner size="small" />
           <Text size="small" color="secondary">
             Writing the direction from your notes…
@@ -220,8 +228,8 @@ const NewTakePanelInner = ({
         </Caption>
       )}
       {blocker && <Caption color="warning">{blocker}</Caption>}
-      <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
-        <Caption color="secondary" sx={{ flex: 1 }}>
+      <FlexRow align="center" gap={SPACING.sm}>
+        <Caption color="secondary" className="nt-web-new-take-panel-b21a91-sx-1">
           {[modelName, `${length} s`, price ? null : "price unknown"]
             .filter(Boolean)
             .join(" · ")}

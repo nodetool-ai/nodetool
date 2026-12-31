@@ -7,9 +7,7 @@ import {
   Text
 } from "../../../ui_primitives";
 import type { SearchResultItem } from "./parseSearchResults";
-
-/** Edge of the preview an image search result renders, in px. */
-const THUMBNAIL_SIZE = 56;
+import "./SearchResults.css";
 
 interface SearchResultsProps {
   items: SearchResultItem[];
@@ -22,20 +20,14 @@ const SearchResultsBase: React.FC<SearchResultsProps> = ({ items }) => (
         key={`${index}-${item.url ?? item.title}`}
         gap={1}
         align="flex-start"
-        className="tool-search-result"
-        sx={{ minWidth: 0 }}
+        className="tool-search-result nt-web-search-results-ecfd98-sx-1"
+       
       >
         <Text
           component="span"
           size="small"
-          className="tool-search-index"
-          sx={{
-            color: "text.disabled",
-            fontVariantNumeric: "tabular-nums",
-            flexShrink: 0,
-            minWidth: "1.4em",
-            textAlign: "right"
-          }}
+          className="tool-search-index nt-web-search-results-ecfd98-sx-2"
+         
         >
           {String(index + 1).padStart(2, "0")}
         </Text>
@@ -46,23 +38,22 @@ const SearchResultsBase: React.FC<SearchResultsProps> = ({ items }) => (
             aspectRatio="1/1"
             fit="cover"
             borderRadius={BORDER_RADIUS.sm}
-            className="tool-search-thumbnail"
-            sx={{ width: THUMBNAIL_SIZE, flexShrink: 0 }}
+            className="tool-search-thumbnail nt-web-search-results-ecfd98-sx-3"
           />
         )}
-        <FlexColumn gap={0.5} sx={{ minWidth: 0, flex: 1 }}>
-          <FlexRow gap={1} justify="space-between" align="baseline" sx={{ minWidth: 0 }}>
+        <FlexColumn gap={0.5} className="nt-web-search-results-ecfd98-sx-4">
+          <FlexRow gap={1} justify="space-between" align="baseline" className="nt-web-search-results-ecfd98-sx-1">
             {item.url ? (
               <Text
                 component="a"
                 size="small"
                 weight={500}
                 truncate
-                className="tool-search-title"
+                className="tool-search-title nt-web-search-results-ecfd98-sx-5"
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                sx={{ color: "text.primary", textDecoration: "none", minWidth: 0 }}
+               
               >
                 {item.title}
               </Text>
@@ -72,8 +63,8 @@ const SearchResultsBase: React.FC<SearchResultsProps> = ({ items }) => (
                 size="small"
                 weight={500}
                 truncate
-                className="tool-search-title"
-                sx={{ color: "text.primary", minWidth: 0 }}
+                className="tool-search-title nt-web-search-results-ecfd98-sx-6"
+               
               >
                 {item.title}
               </Text>
@@ -83,8 +74,8 @@ const SearchResultsBase: React.FC<SearchResultsProps> = ({ items }) => (
                 component="span"
                 size="small"
                 truncate
-                className="tool-search-source"
-                sx={{ color: "text.disabled", flexShrink: 0, maxWidth: "40%" }}
+                className="tool-search-source nt-web-search-results-ecfd98-sx-7"
+               
               >
                 {item.source}
               </Text>
@@ -94,8 +85,8 @@ const SearchResultsBase: React.FC<SearchResultsProps> = ({ items }) => (
             <Text
               component="span"
               size="small"
-              className="tool-search-snippet"
-              sx={{ color: "text.secondary" }}
+              className="tool-search-snippet nt-web-search-results-ecfd98-sx-8"
+             
             >
               {item.snippet}
             </Text>

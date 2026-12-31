@@ -1,0 +1,133 @@
+@layer nt.editors {
+  .nt-thread-message-list {
+    max-height: 500px;
+    width: 100%;
+    overflow: auto;
+  }
+
+  .nt-thread-message-list .messages {
+    list-style-type: none;
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-thread-message-list .messages li .tool-calls {
+    margin: var(--nt-space-xl) var(--nt-space-none);
+    display: grid;
+    gap: var(--nt-space-lg);
+  }
+
+  .nt-thread-message-list .messages li .tool-call {
+    font-family: var(--nt-font-mono);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--nt-color-primary) 35%, transparent) 0%,
+      color-mix(in srgb, var(--nt-color-primary) 12%, transparent) 100%
+    );
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary) 35%, transparent);
+    border-radius: var(--nt-radius-xl);
+    padding: var(--nt-space-xl);
+    box-shadow: var(--nt-shadow-md);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .nt-thread-message-list .messages li .tool-call::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--nt-color-primary) 20%, transparent) 0%,
+      transparent 60%
+    );
+    pointer-events: none;
+  }
+
+  .nt-thread-message-list .messages li .tool-call__header {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .nt-thread-message-list .messages li .tool-call__badge {
+    font-size: var(--nt-font-size-caption);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 15%, transparent);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-radius: var(--nt-radius-pill);
+  }
+
+  .nt-thread-message-list .messages li .tool-call__name {
+    color: var(--nt-color-text);
+    font-weight: var(--nt-font-weight-semibold);
+    font-size: var(--nt-font-size-label);
+    letter-spacing: 0.01em;
+  }
+
+  .nt-thread-message-list .messages li .tool-call__message {
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-label);
+    line-height: 1.6;
+    position: relative;
+    z-index: var(--nt-z-raised);
+  }
+
+  .nt-thread-message-list .messages li .tool-call__message pre {
+    background-color: var(--nt-color-scrim-soft);
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-lg);
+    margin-top: var(--nt-space-lg);
+    overflow-x: auto;
+  }
+
+  .nt-thread-message-list .messages li .tool-call__message code {
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-thread-message-list .messages li.chat-message {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    list-style-type: none;
+  }
+
+  .nt-thread-message-list .messages li.chat-message p {
+    margin: var(--nt-space-xs) var(--nt-space-none);
+    line-height: 1.5em;
+    font-weight: var(--nt-font-weight-normal);
+  }
+
+  .nt-thread-message-list .messages li.user {
+    color: var(--nt-color-text-secondary);
+    border-bottom: 1px solid var(--nt-color-divider);
+    padding: var(--nt-space-micro) var(--nt-space-xs) var(--nt-space-none);
+    margin: var(--nt-space-xxxl) var(--nt-space-none) var(--nt-space-xl) var(--nt-space-none);
+  }
+
+  .nt-thread-message-list .messages li.assistant {
+    color: var(--nt-color-text);
+  }
+
+  .nt-thread-message-list .messages li pre {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    background-color: var(--nt-color-bg);
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-thread-message-list .messages li pre code {
+    font-family: var(--nt-font-mono);
+    color: var(--nt-color-text);
+  }
+
+  .nt-thread-message-list .messages li a {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-thread-message-list .messages li a:hover {
+    color: var(--nt-color-text-secondary);
+  }
+}

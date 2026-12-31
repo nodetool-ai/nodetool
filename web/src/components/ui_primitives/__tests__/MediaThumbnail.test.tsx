@@ -1,8 +1,6 @@
+import { ThemeRoot, HoverVideoPreview } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { HoverVideoPreview } from "../HoverVideoPreview";
 import {
   MediaThumbnail,
   mediaKindFromContentType
@@ -34,7 +32,7 @@ jest.mock("../../../hooks/useResolvedMediaUri", () => ({
 }));
 
 const wrap = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("mediaKindFromContentType", () => {
   it("maps MIME prefixes to a renderer family", () => {
@@ -118,13 +116,13 @@ describe("MediaThumbnail", () => {
     );
     expect(container.querySelector("audio")).toBeNull();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaThumbnail
           interactive
           alt="Take"
           asset={{ content_type: "audio/wav", get_url: "https://x/a.wav" }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(container.querySelector("audio")).toHaveAttribute(
       "src",
@@ -149,9 +147,9 @@ describe("MediaThumbnail", () => {
     expect(container.querySelector("audio")).toBeNull();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaThumbnail interactive alt="Take" asset={audioAsset} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByAltText("Take")).toHaveAttribute(
       "src",
@@ -381,7 +379,7 @@ describe("MediaThumbnail", () => {
         matches: false
       })) as unknown as typeof window.matchMedia;
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <MediaThumbnail
             alt="Clip"
             playVideoOnHover
@@ -393,7 +391,7 @@ describe("MediaThumbnail", () => {
               offline: true
             }}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       );
       fireEvent.mouseEnter(container.firstElementChild as HTMLElement);
       expect(container.querySelector("video")).toBeNull();
@@ -458,18 +456,17 @@ describe("MediaThumbnail", () => {
     expect(badgeStyle.backgroundColor).not.toContain("undefined");
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaThumbnail
           alt="Unprocessed clip"
           asset={{ content_type: "video/mp4" }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const fallback = screen.getByRole("img", { name: "Unprocessed clip" });
     expect(fallback.firstElementChild).not.toBeNull();
-    const fallbackStyle = getComputedStyle(fallback);
-    expect(fallbackStyle.backgroundImage).toContain("linear-gradient");
-    expect(fallbackStyle.borderStyle).not.toBe("none");
+    expect(fallback).toHaveClass("nt-media-thumbnail-icon-tile", "nt-media-thumbnail-icon-tile--video");
+    expect(fallback.firstElementChild).toHaveClass("nt-media-thumbnail-video-badge");
   });
 
   it("renders a deterministic SVG waveform silhouette for audio tiles without a stored waveform thumbnail", () => {
@@ -498,7 +495,7 @@ describe("MediaThumbnail", () => {
 
     // Different asset seed generates a distinct waveform contour.
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaThumbnail
           alt="voiceover_intro.mp3"
           interactive
@@ -509,7 +506,7 @@ describe("MediaThumbnail", () => {
             thumb_url: null
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const svgB = screen.getByTestId("audio-waveform-fallback");
     const rectsB = Array.from(svgB.querySelectorAll("rect")).map((el) =>
@@ -519,13 +516,13 @@ describe("MediaThumbnail", () => {
 
     // An explicit icon override (such as an error icon on a failed take) still renders instead of the silhouette.
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaThumbnail
           alt="Failed take"
           asset={{ id: "asset-audio-3", content_type: "audio/mpeg", thumb_url: null }}
           icon={<span data-testid="custom-audio-icon">!</span>}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByTestId("audio-waveform-fallback")).toBeNull();
     expect(screen.getByTestId("custom-audio-icon")).toBeInTheDocument();

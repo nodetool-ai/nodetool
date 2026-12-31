@@ -1,3 +1,4 @@
+@layer app {
 /* NODE RESIZER STYLES */
 
 /* --------------------------------------------- */
@@ -16,7 +17,7 @@
   opacity: 0;
   border-width: 1px;
   border-color: var(--c-gray2);
-  transition: all var(--motion-fast) ease-in-out;
+  transition: all var(--nt-motion-fast) ease-in-out;
 }
 
 .base-node .node-resizer .react-flow__resize-control.line:hover {
@@ -61,4 +62,5 @@
   .react-flow__node .media-aspect-resize-handle .resize-grip {
     opacity: 0.6;
   }
+}
 }

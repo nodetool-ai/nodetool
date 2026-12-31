@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-dashboard-example-models-a91c85-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-dashboard-example-models-a91c85-sx-2 {
+    align-self: flex-start;
+    margin-top: auto;
+  }
+
+  .nt-example-model-title {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+  }
+}

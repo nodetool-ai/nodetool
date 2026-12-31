@@ -1,0 +1,129 @@
+@layer nt.editors {
+  .nt-columns-manager {
+    display: flex;
+    flex-direction: row;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-none);
+    background-color: transparent;
+  }
+
+  .nt-columns-manager .labels {
+    display: flex;
+    flex-direction: row;
+    gap: var(--nt-space-md);
+    width: 100%;
+    padding: var(--nt-space-none) var(--nt-space-none) var(--nt-space-micro) var(--nt-space-none);
+    margin: var(--nt-space-none);
+    align-items: center;
+  }
+
+  .nt-columns-manager .label-name {
+    flex-grow: 1;
+    flex-basis: 0;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-columns-manager .label-description {
+    flex-grow: 1;
+    flex-basis: 0;
+  }
+
+  .nt-columns-manager .label-datatype {
+    width: auto;
+    min-width: 70px;
+    flex-grow: 0;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    margin-right: var(--nt-space-xxl);
+  }
+
+  .nt-columns-manager .column {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-none);
+    margin: var(--nt-space-none) var(--nt-space-none) var(--nt-space-micro) var(--nt-space-none);
+    width: 100%;
+  }
+
+  .nt-columns-manager .item-name,
+  .nt-columns-manager .item-description {
+    flex-grow: 1;
+    flex-basis: 0;
+  }
+
+  .nt-columns-manager .item-datatype {
+    flex-grow: 0;
+    width: auto;
+    min-width: 70px;
+    display: flex;
+    flex-direction: row;
+    gap: var(--nt-space-xs);
+    align-items: center;
+  }
+
+  .nt-columns-manager .textfield {
+    margin: var(--nt-space-none);
+    padding: var(--nt-space-none);
+    height: 1.75em;
+  }
+
+  .nt-columns-manager .textfield input {
+    margin: var(--nt-space-none);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    height: 1.25em;
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-columns-manager .select {
+    margin: var(--nt-space-none);
+    padding: var(--nt-space-none);
+    border: 0;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-columns-manager .select svg {
+    right: 0;
+  }
+
+  .nt-columns-manager .delete {
+    margin: var(--nt-space-none);
+    padding: var(--nt-space-none);
+    width: 1em;
+    min-width: 1em;
+    height: 1em;
+    border-radius: var(--nt-radius-sm);
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-columns-manager .delete:hover {
+    background-color: var(--nt-color-overlay-strong);
+    color: var(--nt-color-error);
+  }
+
+  .nt-columns-manager .delete svg {
+    width: 0.7em;
+    height: 0.7em;
+    --nt-icon-size: 0.7em;
+  }
+
+  .nt-columns-manager .delete-button {
+    padding: var(--nt-space-micro);
+    font-size: var(--nt-font-size-body);
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .nt-columns-manager .delete-button svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-columns-manager .delete-button:hover {
+    color: var(--nt-color-error);
+    background-color: transparent;
+  }
+}

@@ -4,15 +4,6 @@
 
 import { groupByDate } from '../groupByDate';
 
-// Mock the relativeTime function
-jest.mock('../formatDateAndTime', () => ({
-  relativeTime: jest.fn((_) => {
-    // For testing purposes, return a simple string based on the date
-    // This is called when 7+ days have passed
-    return '1 week ago';
-  }),
-}));
-
 describe('groupByDate', () => {
   const mockNow = new Date('2024-01-15T12:00:00Z');
 
@@ -61,10 +52,10 @@ describe('groupByDate', () => {
       expect(groupByDate(sevenDaysAgo, mockNow)).toBe('1 week ago');
       
       const twoWeeksAgo = new Date('2024-01-01T12:00:00Z');
-      expect(groupByDate(twoWeeksAgo, mockNow)).toBe('1 week ago'); // Mock always returns '1 week ago'
+      expect(groupByDate(twoWeeksAgo, mockNow)).toBe('2 weeks ago');
       
       const oneMonthAgo = new Date('2023-12-15T12:00:00Z');
-      expect(groupByDate(oneMonthAgo, mockNow)).toBe('1 week ago'); // Mock always returns '1 week ago'
+      expect(groupByDate(oneMonthAgo, mockNow)).toBe('1 month ago');
     });
 
     it('should handle future dates', () => {
@@ -163,7 +154,7 @@ describe('groupByDate', () => {
     it('should handle very old dates', () => {
       const veryOld = new Date('1990-01-01T12:00:00Z');
       const result = groupByDate(veryOld, mockNow);
-      expect(result).toBe('1 week ago'); // Mock always returns '1 week ago' for 7+ days
+      expect(result).toBe('34 years ago');
     });
 
     it('should handle dates with different timezones', () => {

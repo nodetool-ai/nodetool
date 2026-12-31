@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .storyboard-preview--empty {
+    width: 100%;
+    border: 1px dashed var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    padding: var(--nt-space-xl);
+    text-align: center;
+  }
+
+  .nt-web-storyboard-preview-0023e0-sx-1 {
+    width: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+}

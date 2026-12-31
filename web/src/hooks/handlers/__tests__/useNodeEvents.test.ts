@@ -41,8 +41,12 @@ describe("useNodeEvents", () => {
       }
       return { onNodesChange: mockOnNodesChange };
     });
-    mockedUseSelect.mockReturnValue({
-      close: mockCloseSelect
+    mockedUseSelect.mockImplementation((selector) => {
+      const state = { close: mockCloseSelect };
+      if (mockIsFunction(selector)) {
+        return selector(state);
+      }
+      return state;
     });
   });
 

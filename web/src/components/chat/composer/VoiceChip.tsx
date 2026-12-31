@@ -5,17 +5,11 @@
  */
 import React, { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
+import { RecordVoiceOverIcon } from "@nodetool-ai/ui/icons";
 
 import MediaControlChip from "./MediaControlChip";
-import {
-  Box,
-  ContextMenu,
-  ListSubheader,
-  MenuItemPrimitive,
-  PADDING,
-  TextInput
-} from "../../ui_primitives";
+import { Box, ContextMenu, MenuItemPrimitive, TextInput } from "../../ui_primitives";
+import "./VoiceChip.css";
 
 interface VoiceChipProps {
   /** The chosen voice: a preset or a typed voice id. Empty for none. */
@@ -84,7 +78,7 @@ function VoiceChipInternal({
         transformOrigin={{ vertical: "bottom", horizontal: "center" }}
         minWidth={240}
       >
-        <ListSubheader>{header}</ListSubheader>
+        <li className="nt-menu-group-header" role="presentation">{header}</li>
         {voices.map((voice) => (
           <MenuItemPrimitive
             key={voice}
@@ -97,7 +91,7 @@ function VoiceChipInternal({
             }}
           />
         ))}
-        <Box sx={{ px: PADDING.normal, py: PADDING.compact }}>
+        <Box className="nt-web-voice-chip-28800c-sx-1">
           <TextInput
             size="small"
             compact

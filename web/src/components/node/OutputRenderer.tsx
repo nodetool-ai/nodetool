@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, {
   useMemo,
   useCallback,
@@ -26,14 +25,15 @@ import ThreadMessageList from "./ThreadMessageList";
 import CalendarEventView from "./CalendarEventView";
 
 import {
-  Box,
   Container,
   EmptyState,
   LoadingSpinner,
-  BORDER_RADIUS,
   ListGroup,
-  ListItemRow, getSpacingPx, SPACING
+  ListItemRow,
+  getSpacingPx,
+  SPACING
 } from "../ui_primitives";
+import "./OutputRenderer.css";
 import ListTable from "./DataTable/ListTable";
 import ImageView from "./ImageView";
 import AssetViewer from "../assets/AssetViewer";
@@ -57,7 +57,7 @@ import {
   isNumber,
   isString
 } from "../../utils/typePredicates";
-import SketchRenderer from "../sketch/SketchRenderer";
+import SketchRenderer from "../../editor_host/sketch/components/SketchRenderer";
 
 /** In-flight raw straight-alpha RGBA image format (see protocol RAW_RGBA_MIME). */
 const RAW_RGBA_MIME = "image/x-raw-rgba";
@@ -82,39 +82,6 @@ const SCROLL_CONTAINER_STYLE: React.CSSProperties = {
   cursor: "grab",
   userSelect: "none"
 };
-const TRUNCATION_STYLE: React.CSSProperties = {
-  margin: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-  padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-  borderRadius: BORDER_RADIUS.lg,
-  background: "rgba(var(--palette-warning-mainChannel) / 0.12)",
-  border: "1px solid rgba(var(--palette-warning-mainChannel) / 0.35)",
-  color: "var(--palette-text-primary)",
-  fontSize: "0.85em"
-};
-
-const LIST_ITEM_SX = {
-  borderRadius: BORDER_RADIUS.sm,
-  bgcolor: "background.paper",
-  boxShadow: 1,
-  mb: 1,
-  px: 2
-} as const;
-const AUDIO_CHUNK_ITEM_SX = {
-  alignItems: "flex-start",
-  borderRadius: BORDER_RADIUS.sm,
-  bgcolor: "background.paper",
-  boxShadow: 1,
-  mb: 1,
-  px: 2,
-  display: "block"
-} as const;
-const LIST_WRAPPER_SX = { p: 1 } as const;
-const MONOSPACE_SX = {
-  fontFamily: "var(--fontFamily2)",
-  fontSize: "var(--fontSizeNormal)"
-} as const;
-const PRE_WRAP_SX = { whiteSpace: "pre-wrap", color: "text.primary" } as const;
-const PRE_WRAP_PRIMARY_SX = { whiteSpace: "pre-wrap" } as const;
 
 import { isBitmapImage } from "@nodetool-ai/protocol";
 
@@ -163,7 +130,7 @@ import { resolveInlineMediaSource } from "../../utils/resolveMediaUri";
 import { extractTextValue } from "../../utils/extractTextValue";
 import type { ResolvedMediaUrl } from "../../utils/resolveMediaUri";
 
-const LazyTimelineRenderer = React.lazy(() => import("../timeline/TimelineRenderer"));
+const LazyTimelineRenderer = React.lazy(() => import("../../editor_host/timeline/components/TimelineRenderer"));
 const LazyAudioPlayer = React.lazy(() => import("../audio/AudioPlayer"));
 
 const useDraggableScroll = () => {
@@ -615,18 +582,18 @@ const OutputRenderer: React.FC<OutputRendererProps> = ({
                 className="nodrag"
                 style={SCROLL_CONTAINER_STYLE}
               >
-                <ListGroup sx={LIST_WRAPPER_SX}>
+                <ListGroup className="nt-output-list-group">
                   {arr.map((item) => (
                     <ListItemRow
                       key={withOccurrenceSuffix(
                         stableKeyForOutputValue(item),
                         seen
                       )}
-                      sx={LIST_ITEM_SX}
+                      className="nt-output-list-item"
                       primary={
-                        <Box component="span" sx={PRE_WRAP_PRIMARY_SX}>
+                        <span className="nt-output-pre-wrap">
                           {item}
-                        </Box>
+                        </span>
                       }
                     />
                   ))}
@@ -649,7 +616,7 @@ const OutputRenderer: React.FC<OutputRendererProps> = ({
                   className="nodrag"
                   style={SCROLL_CONTAINER_STYLE}
                 >
-                  <ListGroup sx={LIST_WRAPPER_SX}>
+                  <ListGroup className="nt-output-list-group">
                     {arr.map((chunk) => {
                       const key = withOccurrenceSuffix(
                         `audio-chunk:${chunk.timestamp[0]}:${chunk.timestamp[1]}:${hashStringBounded(chunk.text)}`,
@@ -658,16 +625,16 @@ const OutputRenderer: React.FC<OutputRendererProps> = ({
                       return (
                         <ListItemRow
                           key={key}
-                          sx={AUDIO_CHUNK_ITEM_SX}
+                          className="nt-output-audio-chunk-item"
                           primary={
-                            <Box component="span" sx={MONOSPACE_SX}>
+                            <span className="nt-output-monospace">
                               {`${formatAudioChunkTimestamp(chunk.timestamp[0])} → ${formatAudioChunkTimestamp(chunk.timestamp[1])}`}
-                            </Box>
+                            </span>
                           }
                           secondary={
-                            <Box component="span" sx={PRE_WRAP_SX}>
+                            <span className="nt-output-pre-wrap-primary">
                               {chunk.text}
-                            </Box>
+                            </span>
                           }
                         />
                       );
@@ -704,7 +671,7 @@ const OutputRenderer: React.FC<OutputRendererProps> = ({
                       return (
                         <div key={`text:${idx}:${hashStringBounded(text)}`}>
                           {truncated && (
-                            <div style={TRUNCATION_STYLE}>
+                            <div className="nt-output-truncation">
                               Output truncated (showing first{" "}
                               {MAX_RENDERED_TEXT_CHARS.toLocaleString()} chars
                               of {totalChunks.toLocaleString()} chunks).

@@ -1,10 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { findInstrumentPreset, type MidiInstrument } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
-import FableSynthInstrumentEditor, { InstrumentKeyboard } from "../FableSynthInstrumentEditors";
+import {
+  FableSynthInstrumentEditor,
+  InstrumentKeyboard
+} from "@nodetool-ai/timeline-editor/daw";
 
 function setup(id: string) {
   const onChange = jest.fn();
@@ -17,14 +20,14 @@ function setup(id: string) {
       onChange(next, pitch);
     }} />;
   }
-  render(<ThemeProvider theme={mockTheme}><Editor /></ThemeProvider>);
+  render(<ThemeRoot><Editor /></ThemeRoot>);
   return onChange;
 }
 
 it("auditions chromatic pitches from the labelled keyboard", async () => {
   const user = userEvent.setup();
   const onChange = jest.fn();
-  render(<ThemeProvider theme={mockTheme}><InstrumentKeyboard start={48} onPlay={onChange} /></ThemeProvider>);
+  render(<ThemeRoot><InstrumentKeyboard start={48} onPlay={onChange} /></ThemeRoot>);
   for (const [key, pitch] of [["C3", 48], ["C♯3", 49], ["B3", 59], ["C5", 72]] as const) {
     await user.click(screen.getByRole("button", {name: `Play ${key}`}));
     expect(onChange).toHaveBeenLastCalledWith(pitch);

@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 let boundValue: unknown = null;
 
@@ -10,11 +9,11 @@ jest.mock("../useWidgetRuntime", () => ({
   useWidgetRuntime: () => ({ value: boundValue, designMode: false })
 }));
 
-jest.mock("../../../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboardServerSync", () => ({
   useStoryboardServerSync: () => "ready"
 }));
 
-jest.mock("../../../storyboard/StoryboardBoard", () => ({
+jest.mock("../../../../editor_host/storyboard/StoryboardBoard", () => ({
   __esModule: true,
   default: ({ boardId, readOnly }: { boardId: string; readOnly?: boolean }) => (
     <div data-testid="board">{`${boardId}:${String(readOnly)}`}</div>
@@ -26,9 +25,9 @@ import { StoryboardWidget, getStoryboardId } from "../StoryboardWidget";
 const renderWidget = () =>
   render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardWidget id="output-storyboardId" binding="var:storyboardId" />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 

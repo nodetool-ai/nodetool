@@ -1,8 +1,5 @@
-/** @jsxImportSource @emotion/react */
-// Ensure global MUI/Emotion type augmentations are loaded in the TS program
+// Ensure global type augmentations are loaded in the TS program
 import type {} from "./theme";
-import type {} from "./emotion";
-import type {} from "./material-ui";
 import type {} from "./window";
 
 // Early polyfills / globals must come before other imports.
@@ -19,6 +16,7 @@ import "./lib/staleDeployPrompt";
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { WebEditorHostProvider } from "./editor_host/webEditorHost";
 import { useMenuHandler } from "./hooks/useIpcRenderer";
 import type { CloudDocumentRef, MenuEventData } from "./window";
 import ReactDOM from "react-dom/client";
@@ -32,17 +30,12 @@ import {
 
 import ErrorBoundary from "./ErrorBoundary";
 
-import { LoadingSpinner } from "./components/ui_primitives";
+import { EditorButton, LoadingSpinner } from "./components/ui_primitives";
 import AppThemeRoot from "./components/themes/AppThemeRoot";
 
-import "@xyflow/react/dist/style.css";
-import "@xyflow/react/dist/base.css";
-import "./styles/vars.css";
-import "./styles/index.css";
-import "./styles/microtip.css";
-import "./styles/command_menu.css";
-import "./styles/mobile.css";
-import "./lib/dragdrop/dragdrop.css";
+// Canonical cascade layer order and --nt-* tokens must load before any other stylesheet.
+import "./styles/bootstrap.css";
+import "./index.css";
 import { queryClient } from "./queryClient";
 import { TRPCProvider } from "./trpc/Provider";
 import { useAssetStore } from "./stores/AssetStore";
@@ -100,7 +93,7 @@ const AppUpdateHost = React.lazy(
 );
 import GitHubStarPrompt from "./components/onboarding/GitHubStarPrompt";
 import HelpDialogHost from "./components/content/Help/HelpDialogHost";
-import GoogleDocImportDialog from "./components/documentEditor/GoogleDocImportDialog";
+import GoogleDocImportDialog from "./editor_host/document/GoogleDocImportDialog";
 import BugReportDialogHost from "./components/support/BugReportDialogHost";
 import AnalyticsConsentPrompt from "./components/privacy/AnalyticsConsentPrompt";
 import CommandMenuHost from "./components/menus/CommandMenuHost";
@@ -123,7 +116,7 @@ const AcceptDocumentSharePage = React.lazy(
   () => import("./components/sharing/AcceptDocumentSharePage")
 );
 const StoryboardReviewPage = React.lazy(
-  () => import("./components/storyboard/StoryboardReviewPage")
+  () => import("./editor_host/storyboard/StoryboardReviewPage")
 );
 const PublicWorkflowPage = React.lazy(
   () => import("./components/workflows/PublicWorkflowPage")
@@ -165,13 +158,13 @@ const ComponentPreview = React.lazy(
   () => import("./components/preview/ComponentPreview")
 );
 const TimelineRoute = React.lazy(
-  () => import("./components/timeline/TimelineRoute")
+  () => import("./editor_host/timeline/components/TimelineRoute")
 );
 const SketchEditorPage = React.lazy(
-  () => import("./components/sketch/SketchEditorPage")
+  () => import("./editor_host/sketch/components/SketchEditorPage")
 );
 const CreativeCanvasPage = React.lazy(
-  () => import("./components/creative_canvas/CreativeCanvasPage")
+  () => import("./components/workspace/CreativeCanvasRoute")
 );
 const WorkspaceShell = React.lazy(
   () => import("./components/workspace/WorkspaceShell")
@@ -216,7 +209,6 @@ const registerFrontendTools = () => {
 };
 import { useModelDownloadStore } from "./stores/ModelDownloadStore";
 
-import { BORDER_RADIUS, SPACING, getSpacingPx } from "./components/ui_primitives";
 installIpcLogBridge();
 
 if (isLocalhost && !isGuestPage()) {
@@ -286,14 +278,7 @@ function getRoutes() {
       path: "/costs",
       element: (
         <ProtectedRoute>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="nt-app-route-shell">
             <React.Suspense fallback={<LoadingSpinner />}>
               <CostsDashboard />
             </React.Suspense>
@@ -431,14 +416,7 @@ function getRoutes() {
       path: "tutorials",
       element: (
         <ProtectedRoute>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="nt-app-route-shell">
             <React.Suspense fallback={<LoadingSpinner />}>
               <TutorialsPage />
             </React.Suspense>
@@ -488,15 +466,7 @@ function getRoutes() {
       path: "chain/:workflowId?",
       element: (
         <ProtectedRoute>
-          <div
-            className="page-enter"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="page-enter nt-app-route-shell">
             <SkipLinks />
             <ChainEditorPage />
           </div>
@@ -507,14 +477,7 @@ function getRoutes() {
       path: "/timeline/:sequenceId",
       element: (
         <ProtectedRoute>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="nt-app-route-shell">
             <SkipLinks />
             <React.Suspense fallback={<LoadingSpinner />}>
               <TimelineRoute />
@@ -527,14 +490,7 @@ function getRoutes() {
       path: "/sketch/:documentId",
       element: (
         <ProtectedRoute>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="nt-app-route-shell">
             <SkipLinks />
             <React.Suspense fallback={<LoadingSpinner />}>
               <SketchEditorPage />
@@ -548,14 +504,7 @@ function getRoutes() {
       path: "/canvas/:canvasId",
       element: (
         <ProtectedRoute>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="nt-app-route-shell">
             <SkipLinks />
             <React.Suspense fallback={<LoadingSpinner />}>
               <CreativeCanvasPage />
@@ -579,14 +528,7 @@ function getRoutes() {
       path,
       element: (
         <ProtectedRoute>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="nt-app-route-shell">
             <SkipLinks />
             <React.Suspense fallback={<LoadingSpinner />}>{el}</React.Suspense>
           </div>
@@ -621,15 +563,7 @@ function getRoutes() {
       path: "/workspace",
       element: (
         <ProtectedRoute>
-          <div
-            className="page-enter"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "100%",
-              height: "100%"
-            }}
-          >
+          <div className="page-enter nt-app-route-shell">
             <SkipLinks />
             <React.Suspense fallback={<LoadingSpinner />}>
               <WorkspaceShell />
@@ -856,61 +790,28 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                     <div
                       role="status"
                       aria-label={t("i18n-next117.bootstrap.loadingNodeTool")}
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "center",
-                        alignItems: "center",
-                        height: "100vh",
-                        gap: getSpacingPx(SPACING.xl)
-                      }}
+                      className="nt-app-boot-status"
                     >
                       <LoadingSpinner size="large" />
-                      <span
-                        style={{
-                          color: "var(--palette-text-secondary)",
-                          fontSize: "var(--fontSizeNormal)"
-                        }}
-                      >
+                      <span className="nt-app-boot-message">
                         {t("i18n-next117.bootstrap.loadingNodeTool")}
                       </span>
                     </div>
                   )}
                   {status === "error" && !isDevTestRoute && (
-                    <div
-                      role="alert"
-                      style={{
-                        display: "flex",
-                        justifyContent: "center",
-                        alignItems: "center",
-                        height: "100vh",
-                        flexDirection: "column",
-                        gap: getSpacingPx(SPACING.lg)
-                      }}
-                    >
-                      <span
-                        style={{
-                          color: "var(--palette-text-primary)",
-                          fontSize: "var(--fontSizeNormal)"
-                        }}
-                      >
+                    <div role="alert" className="nt-app-boot-error">
+                      <span className="nt-app-boot-error-message">
                         {t("i18n-next117.bootstrap.metadataError")}
                       </span>
-                      <button
-                        type="button"
+                      <EditorButton
+                        variant="outlined"
+                        color="inherit"
+                        density="normal"
+                        className="nt-app-boot-refresh"
                         onClick={() => window.location.reload()}
-                        style={{
-                          padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-                          borderRadius: BORDER_RADIUS.md,
-                          border: "1px solid var(--palette-divider)",
-                          backgroundColor: "transparent",
-                          color: "var(--palette-text-primary)",
-                          cursor: "pointer",
-                          fontSize: "var(--fontSizeNormal)"
-                        }}
                       >
                         {t("i18n-next117.bootstrap.refreshPage")}
-                      </button>
+                      </EditorButton>
                       <ReportBugButton
                         variant="outlined"
                         label={t("i18n-next117.bootstrap.reportBug")}
@@ -930,29 +831,16 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                           <div
                             role="status"
                             aria-label={t("i18n-next117.bootstrap.loading")}
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              justifyContent: "center",
-                              alignItems: "center",
-                              height: "100vh",
-                              width: "100%",
-                              gap: getSpacingPx(SPACING.xl)
-                            }}
+                            className="nt-app-boot-status"
                           >
                             <LoadingSpinner size="large" />
-                            <span
-                              style={{
-                                color: "var(--palette-text-secondary)",
-                                fontSize: "var(--fontSizeNormal)"
-                              }}
-                            >
+                            <span className="nt-app-boot-message">
                               {t("i18n-next117.bootstrap.preparingWorkspace")}
                             </span>
                           </div>
                         }
                       >
-                        <RouterProvider router={router} />
+                        <WebEditorHostProvider><RouterProvider router={router} /></WebEditorHostProvider>
                       </Suspense>
                       <FallbackAlertHost />
                       <DownloadManagerDialog />
@@ -1017,6 +905,11 @@ const configReady = loadRuntimeConfig().then((config) => {
   initProductAnalytics();
   startSurfaceAnalytics();
   startFunnelAnalytics();
+  // Wire live editor-host services for imperative creative-canvas callers
+  // (e.g. openStoryboardOnCanvas, drawCanvasPicture) without delaying boot.
+  void import("./components/workspace/creativeCanvasHostBridge").then((bridge) =>
+    bridge.registerWebCreativeCanvasHost()
+  );
   return config;
 });
 configReady.catch((err) => console.error(err));

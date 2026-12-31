@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-doc-widget-frame {
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--nt-radius-md);
+  }
+}

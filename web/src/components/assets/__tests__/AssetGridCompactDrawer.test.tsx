@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import type { Asset } from "../../../stores/ApiTypes";
@@ -42,7 +41,12 @@ jest.mock("../../../serverState/useAssets", () => {
   return { __esModule: true, default: hook, useAssets: hook };
 });
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: mockUploadAsset, isUploading: false })
+  useAssetUpload: (
+    selector?: (state: { uploadAsset: typeof mockUploadAsset; isUploading: boolean }) => unknown
+  ) => {
+    const state = { uploadAsset: mockUploadAsset, isUploading: false };
+    return selector ? selector(state) : state;
+  }
 }));
 jest.mock("../../../lib/websocket/openProjectSignal", () => ({
   useOpenProjectConnection: jest.fn()
@@ -188,9 +192,9 @@ describe("AssetGrid compactDrawer mode", () => {
     };
 
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetGrid compactDrawer maxItemSize={5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Search input, Upload button, and overflow button sit on Row 2.
@@ -240,9 +244,9 @@ describe("AssetGrid compactDrawer mode", () => {
     };
 
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetGrid compactDrawer maxItemSize={5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Inline Type selector appears once (in Row 2, not duplicated in AssetFilesPanel).
@@ -287,9 +291,9 @@ describe("AssetGrid compactDrawer mode", () => {
     useAssetGridStore.setState({ typeFilter: "image" });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetGrid compactDrawer maxItemSize={5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(
@@ -323,9 +327,9 @@ describe("AssetGrid compactDrawer mode", () => {
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetGrid compactDrawer maxItemSize={5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(

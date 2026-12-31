@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-canvas-tag-layer-cf838c-sx-1 {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    z-index: var(--nt-z-canvas-tag-overlay);
+    pointer-events: none;
+    padding-inline: var(--nt-space-xs);
+    border-radius: var(--nt-radius-xs);
+    box-sizing: border-box;
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-canvas-tag-layer-cf838c-sx-1[data-selected="true"] {
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+    border-color: var(--nt-color-primary);
+  }
+}

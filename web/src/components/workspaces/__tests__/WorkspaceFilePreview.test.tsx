@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import WorkspaceFilePreview, { mediaKindOf } from "../WorkspaceFilePreview";
 
 const assetsList = jest.fn();
@@ -57,9 +56,9 @@ jest.mock("../../projects/ProjectDocumentPreview", () => ({
 const renderPreview = (path: string) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceFilePreview projectId="p1" path={path} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

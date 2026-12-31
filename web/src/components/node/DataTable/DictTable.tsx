@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-
 import { useState, useMemo, useRef, useCallback, useEffect, memo } from "react";
 import isEqual from "../../../utils/isEqual";
 import {
@@ -9,14 +7,12 @@ import {
   StandardValidatorType,
   RowComponent
 } from "tabulator-tables";
-import "tabulator-tables/dist/css/tabulator.min.css";
-import "tabulator-tables/dist/css/tabulator_midnight.css";
+import "../../../styles/vendor/tabulator.css";
 import { datetimeEditor, floatEditor, integerEditor } from "./DataTableEditors";
 import { SELECT_COLUMN } from "./selectColumn";
 import TableActions from "./TableActions";
-import { tableStyles } from "../../../styles/TableStyles";
-import { useTheme } from "@mui/material/styles";
 import type { TableData } from "./TableActions";
+import "./DataTable.css";
 
 export type DictDataType = "int" | "string" | "datetime" | "float";
 
@@ -165,10 +161,8 @@ const DictTable: React.FC<DictTableProps> = ({
     };
   }, [tableData, columns, onCellEdited]);
 
-  const theme = useTheme();
-  const cssStyles = useMemo(() => tableStyles(theme), [theme]);
   return (
-    <div className="dicttable nowheel nodrag" css={cssStyles}>
+    <div className="nt-data-table dicttable nowheel nodrag">
       <TableActions
         tabulator={tabulator}
         data={data}

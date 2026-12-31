@@ -3,12 +3,11 @@
  * 15: duplicate, delete, download, and an upload that adds
  * a still without replacing the one already selected.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ImageRef, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Media sources resolve through TanStack Query; this suite renders no
 // QueryClientProvider, so use the manual mock.
@@ -40,7 +39,7 @@ jest.mock("../../../serverState/useAssetUpload", () => ({
     selector({ uploadAsset: mockUploadAsset })
 }));
 
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(async () => undefined),
     generateClip: jest.fn(async () => undefined),
@@ -49,8 +48,8 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import ShotCard from "../ShotCard";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotCard from "../../../editor_host/storyboard/ShotCard";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-actions";
 
@@ -87,9 +86,9 @@ const renderCard = (
   props: Partial<React.ComponentProps<typeof ShotCard>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotCard boardId={BOARD} shot={shot} onEdit={onEdit} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const onEdit = jest.fn();

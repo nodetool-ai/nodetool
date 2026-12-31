@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-document-constant-property-6d37c2-sx-1 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-document-constant-property-6d37c2-sx-2 {
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+}

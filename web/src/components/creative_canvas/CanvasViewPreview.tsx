@@ -4,33 +4,21 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useTheme } from "@mui/material/styles";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
-import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
+import { VisibilityOutlinedIcon, VisibilityOffOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { buildAgentView } from "./agentView";
 import { captureBoard, itemRegion, toJpeg, visibleRegion } from "./canvasCapture";
 import { collectRemarks, itemsInRegion, remarksSummary } from "./canvasRemarks";
 import type { NoteItem } from "./types";
-import {
-  BORDER_RADIUS,
-  Box,
-  Dialog,
-  FlexColumn,
-  FlexRow,
-  ResponsiveImage,
-  SPACING,
-  Text,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { Box, Dialog, FlexColumn, FlexRow, ResponsiveImage, SPACING, Text, ToolbarIconButton } from "../ui_primitives";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
+import "./CanvasViewPreview.css";
 
 const THUMBNAIL_EDGE = 320;
 const REDRAW_MS = 250;
 
 export const CanvasViewPreview = (): React.ReactElement => {
-  const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
   const relationships = useCreativeCanvas((state) => state.relationships);
@@ -97,7 +85,7 @@ export const CanvasViewPreview = (): React.ReactElement => {
 
   return (
     <FlexRow
-      sx={{ alignItems: "center", gap: SPACING.md }}
+      align="center" gap={SPACING.md}
       // A click here must not take the keyboard from the request being written.
       onMouseDown={(event: React.MouseEvent) => event.preventDefault()}
     >
@@ -107,27 +95,17 @@ export const CanvasViewPreview = (): React.ReactElement => {
           type="button"
           aria-label="Show what the agent gets"
           onClick={openFull}
-          sx={{
-            p: 0,
-            width: 96,
-            height: 54,
-            flexShrink: 0,
-            overflow: "hidden",
-            cursor: "zoom-in",
-            bgcolor: "transparent",
-            border: `1px solid ${theme.vars.palette.divider}`,
-            borderRadius: BORDER_RADIUS.sm
-          }}
+          className="nt-web-canvas-view-preview-6a72c0-sx-1"
         >
           <ResponsiveImage
             src={asResolvedMediaUrl(thumbnail) ?? ""}
             alt="The canvas as the agent gets it"
             fit="cover"
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-web-canvas-view-preview-6a72c0-sx-2"
           />
         </Box>
       )}
-      <Text size="smaller" color="secondary" sx={{ flex: 1, minWidth: 0 }}>
+      <Text size="smaller" color="secondary" className="nt-web-canvas-view-preview-6a72c0-sx-3">
         {[sendPicture ? "Agent sees this view" : "Agent gets words only", summary]
           .filter(Boolean)
           .join(" · ")}
@@ -144,14 +122,14 @@ export const CanvasViewPreview = (): React.ReactElement => {
         maxWidth="lg"
         fullWidth
       >
-        <FlexColumn sx={{ gap: SPACING.lg }}>
+        <FlexColumn gap={SPACING.lg}>
           {(fullViews ?? []).map((view, index) => (
             <ResponsiveImage
               key={index}
               src={asResolvedMediaUrl(view) ?? ""}
               alt={index === 0 ? "The visible canvas" : "Close view of a selected item"}
               fit="contain"
-              sx={{ width: "100%", height: "auto" }}
+              className="nt-web-canvas-view-preview-6a72c0-sx-4"
             />
           ))}
         </FlexColumn>

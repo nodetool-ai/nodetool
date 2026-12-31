@@ -1,18 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { memo, useCallback, useEffect, useMemo } from "react";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { EditorMenu } from "../ui_primitives";
-import { CountBadge, Tooltip, ToolbarIconButton, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, menuPaperStyles, reducedMotion } from "../ui_primitives";
-import AddCircleIcon from "@mui/icons-material/AddCircle";
-import PlayArrow from "@mui/icons-material/PlayArrow";
-import StopIcon from "@mui/icons-material/Stop";
-import BoltIcon from "@mui/icons-material/Bolt";
-import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
-import LayoutIcon from "@mui/icons-material/AutoFixHigh";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { CountBadge, Tooltip, ToolbarIconButton } from "../ui_primitives";
+import { AddCircleIcon, PlayArrowIcon as PlayArrow, StopIcon, BoltIcon, MoreHorizIcon, AutoFixHighIcon as LayoutIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -40,6 +30,7 @@ import CanvasChatWindow from "./CanvasChatWindow";
 import TriggerActivationButton from "./TriggerActivationButton";
 import ComfyTargetSelector from "./ComfyTargetSelector";
 import RunReadinessHint from "./RunReadinessHint";
+import "./FloatingToolBar.css";
 
 const MOBILE_DOCK_LAYER_STYLE: React.CSSProperties = {
   bottom: "calc(8px + env(safe-area-inset-bottom, 0px))"
@@ -47,64 +38,26 @@ const MOBILE_DOCK_LAYER_STYLE: React.CSSProperties = {
 
 const RUNNING_TIME_STYLE: React.CSSProperties = {
   fontWeight: 600,
-  fontFamily: "var(--fontFamily2)",
+  fontFamily: "var(--nt-font-mono)",
+  fontSize: "var(--nt-font-size-caption)",
   letterSpacing: "-0.5px"
 };
 
 /** Live elapsed-time readout shown inside the Run button while a run is active. */
 const RunningTime: React.FC<{ isRunning: boolean; timerKey?: string }> = memo(
   function RunningTime({ isRunning, timerKey }) {
-    const theme = useTheme();
     const elapsedSeconds = useRunningTime(isRunning, timerKey);
     const { text } = formatRunningTime(elapsedSeconds);
-    return (
-      <span
-        style={{
-          ...RUNNING_TIME_STYLE,
-          fontSize: theme.fontSizeSmaller
-        }}
-      >
-        {text}
-      </span>
-    );
+    return <span style={RUNNING_TIME_STYLE}>{text}</span>;
   }
 );
 
 // The workflow toolbar floats at the bottom centre of the canvas. This layer
 // centres it and lets clicks fall through to the canvas everywhere the
 // toolbar isn't. The chat lives in its own window (CanvasChatWindow).
-const dockLayerStyles = (theme: Theme) =>
-  css({
-    position: "fixed",
-    left: 0,
-    right: 0,
-    bottom: "20px",
-    zIndex: theme.zIndex.drawer,
-    display: "flex",
-    justifyContent: "center",
-    pointerEvents: "none"
-  });
-
 const shortcutTooltip = (label: string, shortcut: string): React.ReactElement => (
   <span>{label} · {getShortcutTooltip(shortcut, undefined, "combo")}</span>
 );
-
-const dockStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    pointerEvents: "auto",
-    minWidth: 0,
-    maxWidth: `calc(100% - ${getSpacingPx(SPACING.xl)})`,
-    // The floating-bar surface shared with FloatingToolbar and menus.
-    ...menuPaperStyles(theme),
-    backdropFilter: "none",
-    padding: getSpacingPx(SPACING.xs),
-    [theme.breakpoints.down("sm")]: {
-      ".composer-run-label": {
-        display: "none"
-      }
-    }
-  });
 
 // Gap (px) between the canvas edges, the chat window and the toolbar.
 const CHAT_WINDOW_GAP = 16;
@@ -113,59 +66,11 @@ const TOOLBAR_CLEARANCE = 64;
 
 // The workflow toolbar: canvas tools on the left, then Stop (while
 // running), Run, and the ⋮ menu on the right.
-const actionStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: getSpacingPx(SPACING.md),
-
-    ".composer-tools, .composer-run-group": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      minWidth: 0
-    },
-
-    ".composer-run": {
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      border: "none",
-      cursor: "pointer",
-      borderRadius: BORDER_RADIUS.pill,
-      transition: `${MOTION.background}, color ${MOTION.fast}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: 2
-      },
-      position: "relative",
-      minWidth: "36px",
-      height: "36px",
-      padding: `0 ${getSpacingPx(SPACING.lg)}`, // was 0 10px
-      gap: getSpacingPx(SPACING.xs),
-      backgroundColor: theme.vars.palette.primary.main,
-      color: theme.vars.palette.primary.contrastText,
-      "& svg": { fontSize: "var(--fontSizeBig)" },
-      "&:hover": { backgroundColor: theme.vars.palette.primary.light },
-      "&.running": {
-        backgroundColor: theme.vars.palette.background.paper,
-        color: theme.vars.palette.grey[100]
-      }
-    },
-
-    ".composer-stop:hover": {
-      color: theme.vars.palette.warning.main
-    }
-  });
-
 const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
   const { t } = useTranslation();
-  const theme = useTheme();
   const location = useLocation();
   const path = location.pathname;
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
 
   const {
     paneMenuOpen,
@@ -349,7 +254,7 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
   // The workflow toolbar: the composer's second row. Canvas tools sit on the
   // left after the drag handle, and the run controls on the right.
   const workflowActions = (
-    <div css={actionStyles(theme)} className="composer-workflow-actions">
+    <div className="composer-workflow-actions nt-web-floating-tool-bar-0d564e-action-styles">
       <span className="composer-tools">
         {editorViewMode === "graph" && (
           <ToolbarIconButton
@@ -419,13 +324,7 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
                 color="primary"
                 size="small"
                 max={Infinity}
-                sx={{
-                  position: "absolute",
-                  top: `-${getSpacingPx(SPACING.micro)}`,
-                  right: `-${getSpacingPx(SPACING.micro)}`,
-                  border: "2px solid",
-                  borderColor: "grey.900"
-                }}
+                className="nt-web-floating-tool-bar-0d564e-sx-1"
               />
             )}
           </button>
@@ -451,14 +350,14 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
   return (
     <>
       <div
-        css={dockLayerStyles(theme)}
+        className="nt-web-floating-tool-bar-0d564e-dock-layer-styles"
         style={isMobile ? MOBILE_DOCK_LAYER_STYLE : {
           ...toolbarPosition,
           right: inspectorWidth,
           left: leftPanelWidth
         }}
       >
-        <div css={dockStyles(theme)} className="floating-toolbar canvas-chat-dock">
+        <div className="floating-toolbar canvas-chat-dock">
           {workflowActions}
         </div>
       </div>
@@ -476,7 +375,7 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
         onClose={handleCloseActionsMenu}
         anchorOrigin={{ vertical: "top", horizontal: "right" }}
         transformOrigin={{ vertical: "bottom", horizontal: "right" }}
-        paperSx={{ minWidth: 220, maxWidth: 280 }}
+        slotProps={{ paper: { style: { minWidth: 220, maxWidth: 280 } } }}
       >
         <MenuItemPrimitive
           label={t("i18n-cont-panels-12.toolbar.instantUpdate")}

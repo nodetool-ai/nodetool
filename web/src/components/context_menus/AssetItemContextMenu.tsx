@@ -3,21 +3,9 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useMemo, useState, memo } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { Divider, ContextMenu, ListSubheader } from "../ui_primitives";
+import { Divider, ContextMenu } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
-import RemoveCircleIcon from "@mui/icons-material/RemoveCircle";
-import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import CompareIcon from "@mui/icons-material/Compare";
-import TabIcon from "@mui/icons-material/Tab";
-import MovieEditIcon from "@mui/icons-material/Movie";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import StarIcon from "@mui/icons-material/Star";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
-import PersonAddAltOutlinedIcon from "@mui/icons-material/PersonAddAltOutlined";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import { RemoveCircleIcon, DriveFileRenameOutlineIcon, FileDownloadIcon, ContentCopyIcon, CompareIcon, TabIcon, MovieIcon as MovieEditIcon, AccountTreeOutlinedIcon, StarIcon, StarBorderIcon, PersonAddAltOutlinedIcon, AutoFixHighOutlinedIcon, DescriptionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
@@ -40,6 +28,7 @@ import { SendToWorkflowMenu } from "../workflows/SendToWorkflowMenu";
 import type { WorkflowMediaItem } from "../../hooks/handlers/useGenerationToCanvas";
 import { transformKindOfAsset } from "../assets/transformWorkflow";
 import { useShallow } from "zustand/react/shallow";
+import "./AssetItemContextMenu.css";
 
 const AssetItemContextMenu = () => {
   const { t } = useTranslation();
@@ -287,11 +276,11 @@ const AssetItemContextMenu = () => {
         onClose={closeContextMenu}
         onContextMenu={(event) => event.preventDefault()}
         position={menuPosition}
-        paperSx={singleAsset ? { display: "flex", overflow: "visible" } : undefined}
+        paperClassName={singleAsset ? "nt-asset-item-context-menu-paper" : undefined}
       >
-        <ListSubheader className="title">
+        <li className="nt-menu-group-header title" role="presentation">
           {t("screen_editor.selectedItems", { count: selectedAssetIds.length })}
-        </ListSubheader>
+        </li>
         {hasSelectedAssets && (
           <ContextMenuItem
             onClick={toggleFavorite}

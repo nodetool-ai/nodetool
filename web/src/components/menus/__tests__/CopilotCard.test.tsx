@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, type Query } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import "@testing-library/jest-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import CopilotCard from "../CopilotCard";
 
 function setup() {
@@ -11,9 +10,9 @@ function setup() {
   const invalidate = jest.spyOn(client, "invalidateQueries");
   render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CopilotCard />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { invalidate };

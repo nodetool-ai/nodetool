@@ -29,25 +29,13 @@ import type {
   VideoModelValue
 } from "../../../stores/ApiTypes";
 
-import {
-  AlertBanner,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  FormField,
-  FormSection,
-  GAP,
-  LoadingSpinner,
-  SPACING,
-  Text,
-  TextInput
-} from "../../ui_primitives";
+import { AlertBanner, Caption, EditorButton, FlexColumn, FlexRow, FormField, FormSection, GAP, LoadingSpinner, Text, TextInput } from "../../ui_primitives";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import ReportBugButton from "../../support/ReportBugButton";
 import { OptionCardGrid } from "../OptionCardGrid";
 import type { OptionCardItem } from "../OptionCardGrid";
 import { MODEL_ROLE_LABEL, MODEL_ROLE_ONBOARDING } from "./modelRoles";
+import "./SetupStep.css";
 
 /**
  * The three run modes, as cards (PRD § 11.3).
@@ -225,11 +213,7 @@ const BuildDisclosure: React.FC<{
       gap={GAP.tight}
       role="region"
       aria-label={t("pass3_15.setupStep.buildDisclosure.regionLabel")}
-      sx={{
-        borderTop: "1px solid",
-        borderColor: "divider",
-        paddingTop: SPACING.lg
-      }}
+      className="nt-web-setup-step-e9ddbd-sx-1"
     >
       <Text size="normal" weight={500}>
         {t("pass3_15.setupStep.buildDisclosure.title")}

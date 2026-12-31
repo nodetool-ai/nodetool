@@ -1,15 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import TuneIcon from "@mui/icons-material/Tune";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import FileUploadIcon from "@mui/icons-material/FileUpload";
-import FilterAltOffIcon from "@mui/icons-material/FilterAltOff";
-import StarIcon from "@mui/icons-material/Star";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
-import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
-import TravelExploreIcon from "@mui/icons-material/TravelExplore";
-import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
-import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
+import { TuneIcon, ArrowDropDownIcon, FileUploadIcon, FilterAltOffIcon, StarIcon, StarBorderIcon, SmartToyOutlinedIcon, TravelExploreIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@nodetool-ai/ui/icons";
 import AssetSearchInput from "./AssetSearchInput";
 import AssetActions from "./AssetActions";
 import AssetProjectFilter from "./AssetProjectFilter";
@@ -31,10 +22,10 @@ import {
   Chip,
   EditorButton,
   TruncatedText,
-  CONTROL,
   SPACING
 } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
+import "./AssetActionsMenu.css";
 
 interface AssetActionsMenuProps {
   maxItemSize: number;
@@ -181,9 +172,9 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
           tooltip={t("assets.filterByModel")}
           aria-haspopup="menu"
           onClick={(e) => setModelFilterAnchor(e.currentTarget)}
-          sx={{ maxWidth: 200 }}
+          className="nt-web-asset-actions-menu-11899c-sx-1"
         >
-          <TruncatedText component="span" sx={{ fontSize: "inherit" }}>
+          <TruncatedText component="span" className="nt-web-asset-actions-menu-11899c-sx-2">
             {modelFilterLabel}
           </TruncatedText>
         </EditorButton>
@@ -192,7 +183,7 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   );
 
   const createActions = isFullscreenAssets ? (
-    <FlexRow align="center" gap={SPACING.sm} sx={{ ml: "auto" }}>
+    <FlexRow align="center" gap={SPACING.sm} className="nt-web-asset-actions-menu-11899c-sx-3">
       <EditorButton
         variant="outlined"
         density="compact"
@@ -223,7 +214,7 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
     <FlexRow
       align="center"
       gap={SPACING.micro}
-      sx={{ ml: "auto", pl: SPACING.micro }}
+      className="nt-web-asset-actions-menu-11899c-sx-4"
     >
       <ToolbarDivider />
       {showCollapseAll && typeFilter === "all" && visibleGroups.length > 1 && (
@@ -267,23 +258,14 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   );
 
   return (
-    <Box
-      className="asset-menu"
-      sx={{
-        width: "100%",
-        // The compact Favorites chip is 24px tall, too small to hit with a finger.
-        "@media (pointer: coarse)": {
-          "& .MuiChip-root": { height: CONTROL.height.md }
-        }
-      }}
-    >
+    <Box className="asset-menu nt-web-asset-actions-menu-11899c-sx-5">
       {isFullscreenAssets ? (
         <FlexRow
-          className="asset-menu-toolbar"
+          className="asset-menu-toolbar nt-web-asset-actions-menu-11899c-sx-6"
           align="center"
           gap={SPACING.md}
           wrap
-          sx={{ px: SPACING.md, py: SPACING.sm }}
+         
         >
           {search}
           <AssetActions
@@ -296,14 +278,11 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
       ) : (
         <>
           <FlexRow
-            className="asset-menu-toolbar"
+            className="asset-menu-toolbar nt-web-asset-actions-menu-11899c-sx-7"
             align="center"
             gap={SPACING.xs}
             wrap
-            sx={{
-              px: SPACING.micro,
-              py: SPACING.micro
-            }}
+           
           >
             <ToolbarIconButton
               icon={<TuneIcon />}
@@ -376,19 +355,11 @@ const SidebarOptionsRow: React.FC<{ children: React.ReactNode }> = ({
   children
 }) => (
   <FlexRow
-    className="asset-menu-with-global-search"
+    className="asset-menu-with-global-search nt-web-asset-actions-menu-11899c-sx-8"
     align="center"
     gap={SPACING.sm}
     wrap
-    sx={{
-      px: SPACING.micro,
-      py: SPACING.xs,
-      // On a phone-width grid the search gets its own full-width row instead
-      // of a 240px field with the view options squeezed beside it.
-      "@container (max-width: 520px)": {
-        "& .asset-search-input-container": { maxWidth: "none !important" }
-      }
-    }}
+   
   >
     {children}
   </FlexRow>

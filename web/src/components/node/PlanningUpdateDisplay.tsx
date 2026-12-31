@@ -1,63 +1,16 @@
-/** @jsxImportSource @emotion/react */
-import React, { useMemo } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import React from "react";
 import { PlanningUpdate } from "../../stores/ApiTypes";
-import { css } from "@emotion/react";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import AutorenewIcon from "@mui/icons-material/Autorenew";
+import { CheckCircleOutlineIcon, AutorenewIcon } from "@nodetool-ai/ui/icons";
 import { LoadingSpinner, SPACING } from "../ui_primitives";
+import "./PlanningUpdateDisplay.css";
 
 interface PlanningUpdateDisplayProps {
   planningUpdate: PlanningUpdate;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&.planning-item": {
-      display: "flex",
-      alignItems: "flex-start",
-      gap: theme.spacing(SPACING.md),
-      width: "100%",
-      padding: `${theme.spacing(SPACING.micro)} 0`
-    },
-
-    ".planning-icon": {
-      display: "flex",
-      alignItems: "center",
-      flexShrink: 0,
-      marginTop: theme.spacing(SPACING.micro),
-      color: theme.vars.palette.success.main,
-      "& > svg": { fontSize: "var(--fontSizeNormal)" }
-    },
-
-    ".planning-name": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      color: theme.vars.palette.text.secondary,
-      textTransform: "capitalize",
-      minWidth: "5rem"
-    },
-
-    ".planning-message": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 400,
-      color: theme.vars.palette.text.disabled,
-      lineHeight: "1.4",
-      minWidth: 0,
-      flex: 1,
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical",
-      overflow: "hidden"
-    }
-  });
-
 const PlanningUpdateDisplay: React.FC<PlanningUpdateDisplayProps> = ({
   planningUpdate
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const trimmedContent = planningUpdate?.content?.trim() || "";
 
   const isComplete =
@@ -66,7 +19,7 @@ const PlanningUpdateDisplay: React.FC<PlanningUpdateDisplayProps> = ({
   const isActive = !isComplete && planningUpdate.status !== "Failed";
 
   return (
-    <div className="planning-item" css={cssStyles}>
+    <div className="planning-item nt-web-planning-update-display-bac8eb-styles">
       <span className="planning-icon">
         {isComplete ? (
           <CheckCircleOutlineIcon />

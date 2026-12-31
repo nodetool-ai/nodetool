@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-plan-approval-card-eceb13-styles .plan-approval-fallback {
+    padding: var(--nt-space-md) var(--nt-space-lg);
+  }
+  .nt-web-plan-approval-card-eceb13-styles .plan-approval-footer {
+    padding: var(--nt-space-md) var(--nt-space-lg) var(--nt-space-lg);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-plan-approval-card-eceb13-styles .plan-approval-actions button {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    border-radius: var(--nt-radius-pill);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .nt-web-plan-approval-card-eceb13-styles .plan-approval-actions .plan-approval-dismiss {
+    margin-left: auto;
+  }
+}

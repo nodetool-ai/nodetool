@@ -2,11 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import { AutoAwesomeIcon, CloseOutlinedIcon as CloseIcon, MoreVertIcon, AccountTreeOutlinedIcon, VisibilityOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   parseApplicationDocument,
   type AppDocument
@@ -60,6 +56,7 @@ import {
   SPACING,
   Z_INDEX
 } from "../ui_primitives";
+import "./ApplicationSurface.css";
 
 interface ApplicationSurfaceProps {
   refId: string;
@@ -72,37 +69,7 @@ interface ApplicationSurfaceProps {
 
 type ApplicationView = "design" | "run" | "preview" | "settings";
 
-/**
- * Each view is a layer, and a layer stays mounted once it has been opened —
- * the same trick the workspace shell plays with its tabs, for the same reason.
- * Rendering only the active view unmounted the whole builder on the way to Run
- * and back: the Puck canvas re-seeded from the saved document (losing unsaved
- * edits) and operations and variables reset. The assistant renders on this
- * surface and keeps its thread in every view: a builder dock panel in Design,
- * the side dock in Run and Settings.
- */
-const LAYER_SX = { position: "absolute", inset: 0 } as const;
-const ACTIVE_LAYER_SX = {
-  ...LAYER_SX,
-  opacity: 1,
-  pointerEvents: "auto"
-} as const;
-const HIDDEN_LAYER_SX = {
-  ...LAYER_SX,
-  opacity: 0,
-  pointerEvents: "none"
-} as const;
-
 const MIN_DOCKED_SURFACE_WIDTH = 960;
-
-const overlayPanelSx = {
-  position: "absolute",
-  inset: 0,
-  width: "100%",
-  overflow: "hidden",
-  backgroundColor: "background.default",
-  zIndex: Z_INDEX.overlay
-} as const;
 
 /**
  * Workspace surface for a mini app: the WYSIWYG canvas over the app's own
@@ -404,7 +371,7 @@ const ApplicationSurface = ({
       }
       history={
         designing ? (
-          <Box ref={setHistoryHost} sx={{ display: "contents" }} />
+          <Box ref={setHistoryHost} className="nt-web-application-surface-8b8950-sx-1" />
         ) : undefined
       }
       mode={
@@ -421,14 +388,14 @@ const ApplicationSurface = ({
       }
       view={
         designing ? (
-          <Box ref={setViewHost} sx={{ display: "contents" }} />
+          <Box ref={setViewHost} className="nt-web-application-surface-8b8950-sx-1" />
         ) : undefined
       }
       actions={
         mode === "edit" ? (
           <>
             {designing && (
-              <Box ref={setActionsHost} sx={{ display: "contents" }} />
+              <Box ref={setActionsHost} className="nt-web-application-surface-8b8950-sx-1" />
             )}
             <ToolbarIconButton
               ref={setMoreAnchor}
@@ -476,16 +443,16 @@ const ApplicationSurface = ({
   );
 
   return (
-    <FlexColumn gap={0} sx={{ width: "100%", height: "100%", minHeight: 0 }}>
+    <FlexColumn gap={0} className="nt-web-application-surface-8b8950-sx-2">
       {documentBar}
       <FlexRow
         ref={surfaceRef}
         gap={0}
-        sx={{ width: "100%", flex: 1, minHeight: 0, position: "relative" }}
+        className="nt-web-application-surface-8b8950-sx-3"
       >
         <FlexColumn
           gap={0}
-          sx={{ flex: 1, minWidth: 0, height: "100%", minHeight: 0 }}
+          className="nt-web-application-surface-8b8950-sx-4"
         >
           {openWorkingInstance.error && (
             <AlertBanner severity="error">
@@ -499,13 +466,14 @@ const ApplicationSurface = ({
               />
             </AlertBanner>
           )}
-          <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+          <Box className="nt-web-application-surface-8b8950-sx-5">
             {opened.includes("design") && (
               <Box
                 data-testid="application-design-layer"
                 aria-hidden={view !== "design"}
                 inert={view !== "design"}
-                sx={view === "design" ? ACTIVE_LAYER_SX : HIDDEN_LAYER_SX}
+                data-active={view === "design" ? "true" : "false"}
+                className="nt-web-application-surface-layer"
               >
                 <ApplicationAppBuilder
                   applicationId={application.id}
@@ -526,7 +494,8 @@ const ApplicationSurface = ({
                 data-testid="application-run-layer"
                 aria-hidden={!isRunView}
                 inert={!isRunView}
-                sx={isRunView ? ACTIVE_LAYER_SX : HIDDEN_LAYER_SX}
+                data-active={isRunView ? "true" : "false"}
+                className="nt-web-application-surface-layer"
               >
                 <ApplicationRunView
                   applicationId={application.id}
@@ -546,7 +515,8 @@ const ApplicationSurface = ({
                 data-testid="application-settings-layer"
                 aria-hidden={view !== "settings"}
                 inert={view !== "settings"}
-                sx={view === "settings" ? ACTIVE_LAYER_SX : HIDDEN_LAYER_SX}
+                data-active={view === "settings" ? "true" : "false"}
+                className="nt-web-application-surface-layer"
               >
                 <ScrollArea fullHeight>
                   <FlexColumn gap={SPACING.lg} padding={SPACING.xl} fullWidth>
@@ -564,10 +534,8 @@ const ApplicationSurface = ({
                 role="dialog"
                 aria-label={t("i18n-next51.application.builderAssistant")}
                 tabIndex={-1}
-                sx={{
-                  ...overlayPanelSx,
-                  display: narrowAgentOpen ? "block" : "none"
-                }}
+                data-open={narrowAgentOpen ? "true" : "false"}
+                className="nt-web-application-surface-overlay"
               >
                 <AdoptedNodeSlot node={assistantHost} />
               </Box>

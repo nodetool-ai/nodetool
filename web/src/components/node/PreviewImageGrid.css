@@ -1,0 +1,235 @@
+@layer nt.editors {
+  .preview-image-grid {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+  }
+
+  .preview-image-grid .grid {
+    padding: var(--nt-preview-grid-gap, var(--nt-space-md));
+    align-content: start;
+  }
+
+  .preview-image-grid .tile {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+    background-image:
+      linear-gradient(45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--nt-color-surface-overlay) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--nt-color-surface-overlay) 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    cursor: pointer;
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition:
+      border-color var(--nt-motion-normal) ease,
+      background-color var(--nt-motion-normal) ease,
+      box-shadow var(--nt-motion-normal) ease;
+  }
+
+  .preview-image-grid .tile:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .preview-image-grid .tile:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .preview-image-grid .tile.selected {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .preview-image-grid .img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .preview-image-grid .kind-badge {
+    position: absolute;
+    top: var(--nt-space-sm);
+    left: var(--nt-space-sm);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    font-size: var(--nt-font-size-caption);
+    border-radius: var(--nt-radius-sm);
+    background: color-mix(in srgb, var(--nt-color-bg) 50%, transparent);
+    color: var(--nt-color-text);
+    user-select: none;
+  }
+
+  .preview-image-grid .name {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text);
+    background: linear-gradient(180deg, transparent 0%, var(--nt-color-scrim) 100%);
+    -webkit-line-clamp: 1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .preview-image-grid .placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    background: var(--nt-color-bg);
+  }
+
+  .preview-image-grid .tile-actions {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+    display: flex;
+    gap: var(--nt-space-micro);
+    z-index: var(--nt-z-raised);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .preview-image-grid .tile:focus-within .tile-actions,
+  .preview-image-grid .tile:hover .tile-actions {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .preview-image-grid .tile-actions {
+      opacity: 1;
+    }
+  }
+
+  .preview-image-grid .tile-action-btn {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+    padding: var(--nt-space-xs);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .preview-image-grid .tile-action-btn:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .preview-image-grid .tile-action-btn svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .preview-image-grid .tile .select-checkbox {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+    z-index: var(--nt-z-raised);
+    padding: var(--nt-space-micro);
+    background-color: var(--nt-color-scrim);
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .preview-image-grid .tile .select-checkbox:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .preview-image-grid .action-bar {
+    position: absolute;
+    bottom: var(--nt-space-xl);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    background-color: var(--nt-color-scrim-strong);
+    border-radius: var(--nt-radius-lg);
+    z-index: var(--nt-z-overlay);
+    align-items: center;
+  }
+
+  .preview-image-grid .action-bar .action-button {
+    color: var(--nt-color-primary-contrast);
+    font-size: var(--nt-font-size-label);
+    text-transform: none;
+  }
+
+  .preview-image-grid .action-bar .nt-preview-clear-btn {
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .preview-image-grid .select-mode-toggle {
+    position: absolute;
+    top: var(--nt-space-micro);
+    right: var(--nt-space-xs);
+    z-index: var(--nt-z-sticky);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    font-size: var(--nt-font-size-caption);
+    text-transform: none;
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    min-width: unset;
+  }
+
+  .preview-image-grid .select-mode-toggle:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .compare-dialog .nt-dialog__popup {
+    max-width: 90vw;
+    max-height: 90vh;
+    width: 90vw;
+    height: 90vh;
+    overflow: hidden;
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-1 {
+    padding: var(--nt-space-micro);
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-2 {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    margin-left: var(--nt-space-xs);
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-3 {
+    width: 90vw;
+    height: 90vh;
+    position: relative;
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-4 {
+    position: absolute;
+    top: var(--nt-space-md);
+    right: var(--nt-space-md);
+    z-index: var(--nt-z-dropdown);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-4:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .preview-image-grid .tile,
+    .preview-image-grid .tile-actions {
+      transition: none;
+    }
+  }
+}

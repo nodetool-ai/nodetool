@@ -10,13 +10,7 @@ import React, { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Command } from "cmdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import BugReportIcon from "@mui/icons-material/BugReport";
-import FolderOpenRoundedIcon from "@mui/icons-material/FolderOpenRounded";
-import FolderZipRoundedIcon from "@mui/icons-material/FolderZipRounded";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
-import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
-import MovieFilterOutlinedIcon from "@mui/icons-material/MovieFilterOutlined";
-import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
+import { BugReportIcon, FolderOpenRoundedIcon, FolderZipRoundedIcon, ForumOutlinedIcon, KeyboardRoundedIcon, MovieFilterOutlinedIcon, SpaceDashboardOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   runCommandAndClose,

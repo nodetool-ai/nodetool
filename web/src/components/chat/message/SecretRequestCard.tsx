@@ -1,57 +1,22 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useCallback, useMemo, useState } from "react";
+import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
+import { KeyRoundedIcon, CloseOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { EditorButton } from "../../editor_ui";
 import ErrorBanner from "../../support/ErrorBanner";
-import {
-  FlexRow,
-  Text,
-  TextInput,
-  Card,
-  CardBody,
-  CardHeader,
-  TYPOGRAPHY
-} from "../../ui_primitives";
+import { FlexRow, Text, TextInput, Card, CardBody, CardHeader } from "../../ui_primitives";
 import useSecretsStore from "../../../stores/SecretsStore";
 import { noteProviderKeySaved } from "../../../lib/funnelAnalytics";
 import type {
   PendingSecretRequest,
   SecretRequestOutcome
 } from "../../../stores/GlobalChatStore";
+import "./SecretRequestCard.css";
 
 interface SecretRequestCardProps {
   approvalId: string;
   request: PendingSecretRequest;
   onResolve: (approvalId: string, outcome: SecretRequestOutcome) => void;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    ".secret-request-key": {
-      ...TYPOGRAPHY.mono.code,
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "nowrap"
-    },
-    ".secret-request-link": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.primary.main
-    },
-    ".secret-request-footer": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(1.5),
-      padding: theme.spacing(1.5, 2),
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      button: {
-        ...TYPOGRAPHY.sans.label
-      }
-    }
-  });
 
 /** Only an https link is rendered as one; anything else stays inert text. */
 function safeHelpUrl(value: string | null): string | null {
@@ -77,9 +42,7 @@ const SecretRequestCard: React.FC<SecretRequestCardProps> = ({
   request,
   onResolve
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const updateSecret = useSecretsStore((s) => s.updateSecret);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -123,8 +86,8 @@ const SecretRequestCard: React.FC<SecretRequestCardProps> = ({
   return (
     <Card
       variant="inline"
-      css={cssStyles}
-      className="secret-request-card"
+     
+      className="secret-request-card nt-web-secret-request-card-3bc134-styles"
       role="group"
     >
       <CardHeader

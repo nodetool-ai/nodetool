@@ -1,45 +1,49 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useTheme } from "@mui/material/styles";
 import { Box } from "../components/ui_primitives";
 
 /**
- * Palette swatches read straight off the active theme, so this page shows any
- * palette change (light or dark).
+ * Palette swatches read straight off the active theme CSS variables, so this
+ * page shows any palette change (light or dark).
  */
-const PALETTE_ROLES = [
-  "primary",
-  "secondary",
-  "error",
-  "warning",
-  "info",
-  "success"
+const PALETTE_SWATCHES = [
+  { label: "primary", color: "var(--nt-color-primary)" },
+  { label: "secondary", color: "var(--nt-color-secondary)" },
+  { label: "error", color: "var(--nt-color-error)" },
+  { label: "warning", color: "var(--nt-color-warning)" },
+  { label: "info", color: "var(--nt-color-info)" },
+  { label: "success", color: "var(--nt-color-success)" }
 ] as const;
 
-/** The tones every palette role declares. */
-const PALETTE_TONES = ["main", "light", "dark", "contrastText"] as const;
+const SURFACE_SWATCHES = [
+  { label: "background.default", color: "var(--nt-color-bg)" },
+  { label: "background.paper", color: "var(--nt-color-surface)" },
+  { label: "text.primary", color: "var(--nt-color-text)" },
+  { label: "text.secondary", color: "var(--nt-color-text-secondary)" },
+  { label: "divider", color: "var(--nt-color-divider)" }
+] as const;
 
 const Swatch = ({ label, color }: { label: string; color: string }) => (
   <Box
-    sx={{
+    style={{
       display: "flex",
       flexDirection: "column",
-      gap: 0.5,
+      gap: 2,
       width: 140
     }}
   >
     <Box
-      sx={{
+      style={{
         height: 56,
         borderRadius: "var(--rounded-md)",
         backgroundColor: color,
-        border: "1px solid var(--palette-divider)"
+        border: "1px solid var(--nt-color-divider)"
       }}
     />
-    <Box sx={{ fontSize: "var(--fontSizeSmaller)", fontFamily: "var(--fontFamily2)" }}>
+    <Box style={{ fontSize: "var(--fontSizeSmaller)", fontFamily: "var(--fontFamily2)" }}>
       {label}
     </Box>
     <Box
-      sx={{
+      style={{
         fontSize: "var(--fontSizeSmaller)",
         fontFamily: "var(--fontFamily2)",
         opacity: 0.6
@@ -50,58 +54,44 @@ const Swatch = ({ label, color }: { label: string; color: string }) => (
   </Box>
 );
 
-const ColorPalette = () => {
-  const theme = useTheme();
-  const palette = theme.vars.palette;
-  return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      {PALETTE_ROLES.map((role) => {
-        const group = palette[role];
-        if (!group) return null;
-        return (
-          <Box key={role}>
-            <Box
-              sx={{
-                fontFamily: "var(--fontFamily1)",
-                fontSize: "var(--fontSizeSmall)",
-                fontWeight: 600,
-                textTransform: "capitalize",
-                mb: 1
-              }}
-            >
-              {role}
-            </Box>
-            <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
-              {PALETTE_TONES.filter((tone) => group[tone])
-                .map((tone) => (
-                  <Swatch key={tone} label={tone} color={group[tone]} />
-                ))}
-            </Box>
-          </Box>
-        );
-      })}
-      <Box>
-        <Box
-          sx={{
-            fontFamily: "var(--fontFamily1)",
-            fontSize: "var(--fontSizeSmall)",
-            fontWeight: 600,
-            mb: 1
-          }}
-        >
-          Surfaces & text
-        </Box>
-        <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
-          <Swatch label="background.default" color={palette.background.default} />
-          <Swatch label="background.paper" color={palette.background.paper} />
-          <Swatch label="text.primary" color={palette.text.primary} />
-          <Swatch label="text.secondary" color={palette.text.secondary} />
-          <Swatch label="divider" color={palette.divider} />
-        </Box>
+const ColorPalette = () => (
+  <Box style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <Box>
+      <Box
+        style={{
+          fontFamily: "var(--fontFamily1)",
+          fontSize: "var(--fontSizeSmall)",
+          fontWeight: 600,
+          marginBottom: 4
+        }}
+      >
+        Semantic roles
+      </Box>
+      <Box style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {PALETTE_SWATCHES.map((swatch) => (
+          <Swatch key={swatch.label} label={swatch.label} color={swatch.color} />
+        ))}
       </Box>
     </Box>
-  );
-};
+    <Box>
+      <Box
+        style={{
+          fontFamily: "var(--fontFamily1)",
+          fontSize: "var(--fontSizeSmall)",
+          fontWeight: 600,
+          marginBottom: 4
+        }}
+      >
+        Surfaces & text
+      </Box>
+      <Box style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {SURFACE_SWATCHES.map((swatch) => (
+          <Swatch key={swatch.label} label={swatch.label} color={swatch.color} />
+        ))}
+      </Box>
+    </Box>
+  </Box>
+);
 
 const meta = {
   title: "Design Tokens/Colors",

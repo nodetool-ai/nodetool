@@ -17,25 +17,25 @@ import type { Entity, Shot } from "@nodetool-ai/protocol";
 
 let mockEntities: Entity[] = [];
 
-jest.mock("../useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(),
     generateClip: jest.fn(),
     generateRevisedClip: jest.fn()
   })
 }));
-jest.mock("../useAssembleTimeline", () => ({
+jest.mock("../../../editor_host/storyboard/useAssembleTimeline", () => ({
   useAssembleTimeline: () => ({ assemble: jest.fn() })
 }));
-jest.mock("../useExtractScriptFromBoard", () => ({
+jest.mock("../../../editor_host/storyboard/useExtractScriptFromBoard", () => ({
   useExtractScriptFromBoard: () => ({ extract: jest.fn() })
 }));
-jest.mock("../useReprojectShots", () => ({
+jest.mock("../../../editor_host/storyboard/useReprojectShots", () => ({
   useReprojectShots: () => ({ reproject: jest.fn() })
 }));
 const mockDirect = jest.fn();
 let mockDirectError: string | null = null;
-jest.mock("../useDirectScreenplay", () => ({
+jest.mock("../../../editor_host/storyboard/useDirectScreenplay", () => ({
   useDirectScreenplay: () => ({
     direct: mockDirect,
     get errorRef() {
@@ -56,12 +56,12 @@ import { makeFrontendToolState } from "../../../test-utils/frontendToolState";
 import {
   getStoryboardAgentHandler,
   hasStoryboardAgentHandler
-} from "../../../components/storyboard/storyboardAgentBridge";
+} from "../../../editor_host/storyboard/storyboardAgentBridge";
 import {
   useStoryboardStore,
   type StoryboardBoard
-} from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardAgentBridge } from "../useStoryboardAgentBridge";
+} from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardAgentBridge } from "../../../editor_host/storyboard/useStoryboardAgentBridge";
 import "../../../lib/tools/builtin/storyboard";
 
 const BOARD = "board-setup";

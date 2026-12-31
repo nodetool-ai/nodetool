@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 
 jest.mock("../../../serverState/useAssets", () => {
@@ -15,9 +14,9 @@ import AssetActions from "../AssetActions";
 
 const renderActions = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetActions handleSelectAllAssets={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("AssetActions view switch", () => {

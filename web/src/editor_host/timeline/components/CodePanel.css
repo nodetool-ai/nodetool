@@ -1,0 +1,43 @@
+@layer nt.editors {
+  .nt-web-code-panel-0eca6f-sx-1 {
+    flex: 1;
+  }
+
+  .nt-web-code-panel-0eca6f-sx-2 {
+    flex: 1;
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-web-code-panel-0eca6f-sx-3 {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-code-panel-0eca6f-sx-4 {
+    flex: 0 0 auto;
+    max-height: 40%;
+  }
+
+  .nt-web-code-panel-0eca6f-sx-5 {
+    margin: var(--nt-space-sm);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-code-panel-0eca6f-editor-box-styles {
+    flex: 1;
+    min-height: 0;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+
+  .nt-web-code-panel-0eca6f-scene-row-styles {
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    border-bottom: 1px solid var(--nt-color-divider);
+    cursor: pointer;
+  }
+  .nt-web-code-panel-0eca6f-scene-row-styles:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+}

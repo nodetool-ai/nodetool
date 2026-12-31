@@ -17,7 +17,7 @@ import {
   shotPatchFromChangedDraft,
   withDuration,
   withDurationSourceToggled
-} from "../shotDraft";
+} from "@nodetool-ai/storyboard-editor/shotDraft";
 
 const shot = (overrides: Partial<Shot> = {}): Shot => ({
   type: "shot",

@@ -1,0 +1,53 @@
+@layer nt.editors {
+  .nt-web-document-embed-dialog-0e4f21-sx-1 {
+    flex: 1;
+  }
+
+  .nt-web-document-embed-dialog-0e4f21-sx-2 {
+    min-width: 9rem;
+  }
+
+  .nt-web-document-embed-dialog-0e4f21-sx-3 {
+    width: 100%;
+  }
+
+  .nt-web-document-embed-dialog-0e4f21-sx-4 {
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-document-embed-dialog-pick-tile,
+  .nt-web-document-embed-dialog-pick-row {
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    cursor: pointer;
+    transition: border-color var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease, box-shadow var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-document-embed-dialog-pick-tile {
+    padding: var(--nt-space-xs);
+    min-width: 0;
+  }
+
+  .nt-web-document-embed-dialog-pick-row {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-document-embed-dialog-pick-tile:hover,
+  .nt-web-document-embed-dialog-pick-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-document-embed-dialog-pick-tile:focus-visible,
+  .nt-web-document-embed-dialog-pick-row:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-document-embed-dialog-pick-tile,
+    .nt-web-document-embed-dialog-pick-row {
+      transition: none;
+    }
+  }
+}

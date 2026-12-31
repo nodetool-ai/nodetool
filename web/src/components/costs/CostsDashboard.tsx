@@ -1,40 +1,8 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import type { SxProps } from "@mui/material";
-import AttachMoneyIcon from "@mui/icons-material/AttachMoney";
-import GridViewIcon from "@mui/icons-material/GridView";
-import ShowChartIcon from "@mui/icons-material/ShowChart";
-import BarChartIcon from "@mui/icons-material/BarChart";
-import FilterListIcon from "@mui/icons-material/FilterList";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import NorthIcon from "@mui/icons-material/North";
-import SouthIcon from "@mui/icons-material/South";
+import { AttachMoneyIcon, GridViewIcon, ShowChartIcon, BarChartIcon, FilterListIcon, AccountTreeIcon, FileDownloadIcon, ExpandMoreIcon, NorthIcon, SouthIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  Box,
-  FlexRow,
-  FlexColumn,
-  PageHeader,
-  Text,
-  ToggleGroup,
-  ToggleOption,
-  SearchInput,
-  Checkbox,
-  Popover,
-  LoadingSpinner,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  SHADOW,
-  EmptyState,
-  ICON_SIZE,
-  EYEBROW
-} from "../ui_primitives";
+import { Box, FlexRow, FlexColumn, PageHeader, Text, ToggleGroup, ToggleOption, SearchInput, Checkbox, Popover, LoadingSpinner, EmptyState } from "../ui_primitives";
 import { CostStatCard } from "./CostStatCard";
 import { SpendOverTimeChart } from "./SpendOverTimeChart";
 import { CostsTable } from "./CostsTable";
@@ -52,6 +20,7 @@ import {
   type Execution
 } from "./costsData";
 import { useCostsDashboard } from "./useCostsDashboard";
+import "./CostsDashboard.css";
 
 const RANGE_OPTIONS: DateRange[] = ["7d", "14d", "30d", "90d"];
 const GROUP_OPTIONS: { value: GroupByKey; key: string }[] = [
@@ -61,34 +30,6 @@ const GROUP_OPTIONS: { value: GroupByKey; key: string }[] = [
   { value: "provider", key: "provider" },
   { value: "model", key: "model" }
 ];
-
-const segmentedSx = (theme: Theme): SxProps<Theme> => ({
-  backgroundColor: theme.vars.palette.action.hover,
-  border: `1px solid ${theme.vars.palette.divider}`,
-  borderRadius: BORDER_RADIUS.lg,
-  padding: getSpacingPx(SPACING.xs), // was 3px
-  gap: getSpacingPx(SPACING.micro),
-  "& .MuiToggleButton-root": {
-    border: "none",
-    borderRadius: `${BORDER_RADIUS.md} !important`,
-    color: theme.vars.palette.text.secondary,
-    textTransform: "none",
-    fontSize: "var(--fontSizeSmall)",
-    fontWeight: 500,
-    lineHeight: 1,
-    padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.selected,
-      color: theme.vars.palette.text.primary
-    },
-    "&.Mui-selected": {
-      backgroundColor: theme.vars.palette.background.default,
-      color: theme.vars.palette.text.primary,
-      boxShadow: SHADOW(theme).sm,
-      "&:hover": { backgroundColor: theme.vars.palette.background.default }
-    }
-  }
-});
 
 const matchesSearch = (
   e: Execution,
@@ -117,7 +58,6 @@ const matchesSearch = (
 
 const CostsDashboard: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
 
   const [range, setRange] = useState<DateRange>("14d");
   const [groupBy, setGroupBy] = useState<GroupByKey>("execution");
@@ -127,7 +67,6 @@ const CostsDashboard: React.FC = () => {
   const [workflowSel, setWorkflowSel] = useState<Set<string> | null>(null);
 
   const { view, isLoading, isError } = useCostsDashboard(range);
-  const segmentedStyles = useMemo(() => segmentedSx(theme), [theme]);
 
   const allExecs = useMemo(() => view?.executions ?? [], [view]);
   const providerUniverse = useMemo(
@@ -210,23 +149,9 @@ const CostsDashboard: React.FC = () => {
   }, [tableExecs, range]);
 
   return (
-    <Box
-      sx={{
-        height: "100%",
-        overflowY: "auto",
-        backgroundColor: theme.vars.palette.background.default
-      }}
-    >
+    <Box className="nt-web-costs-dashboard-af97b6-sx-1">
       <Box
-        sx={{
-          maxWidth: 1480,
-          margin: "0 auto",
-          padding: `${getSpacingPx(SPACING.xxl)} calc(${getSpacingPx(
-            SPACING.xxxl
-          )} + ${getSpacingPx(SPACING.md)}) calc(${getSpacingPx(
-            SPACING.xxxl
-          )} + ${getSpacingPx(SPACING.xxxl)} + ${getSpacingPx(SPACING.md)})` // was 24px 40px 72px
-        }}
+        className="nt-web-costs-dashboard-af97b6-sx-2"
       >
         {/* header */}
         <PageHeader
@@ -240,7 +165,7 @@ const CostsDashboard: React.FC = () => {
                   component="span"
                   size="small"
                   weight={600}
-                  sx={{ color: theme.vars.palette.text.primary }}
+                  className="nt-costs-subtitle-count"
                 >
                   {t("i18n-next1.costs.workflowCount", {
                     count: view.stats.workflowCount
@@ -252,20 +177,14 @@ const CostsDashboard: React.FC = () => {
               t("i18n-next1.costs.spendPerExecution")
             )
           }
-          sx={{
-            flexWrap: "wrap",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            rowGap: 2,
-            mb: 3
-          }}
+          className="nt-web-costs-dashboard-af97b6-sx-3"
           actions={
-            <FlexRow gap={1.5} align="center" wrap sx={{ rowGap: 1 }}>
+            <FlexRow gap={1.5} align="center" wrap className="nt-web-costs-dashboard-af97b6-sx-4">
               <ToggleGroup
                 exclusive
                 value={range}
                 onChange={(_, v) => v && setRange(v as DateRange)}
-                sx={segmentedStyles}
+                className="nt-costs-segmented"
               >
                 {RANGE_OPTIONS.map((r) => (
                   <ToggleOption key={r} value={r}>
@@ -277,7 +196,7 @@ const CostsDashboard: React.FC = () => {
               {view && (
                 <>
                   <FilterDropdown
-                    icon={<FilterListIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                    icon={<FilterListIcon size="sm" />}
                     label={
                       providersAllSelected
                         ? t("i18n-next1.costs.allProviders")
@@ -306,7 +225,7 @@ const CostsDashboard: React.FC = () => {
                   />
 
                   <FilterDropdown
-                    icon={<AccountTreeIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                    icon={<AccountTreeIcon size="sm" />}
                     label={
                       workflowsAllSelected
                         ? t("i18n-next1.costs.allWorkflows")
@@ -338,27 +257,9 @@ const CostsDashboard: React.FC = () => {
                     component="button"
                     type="button"
                     onClick={handleExport}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: getSpacingPx(SPACING.md),
-                      height: 38,
-                      padding: `0 ${getSpacingPx(SPACING.xl)}`,
-                      borderRadius: BORDER_RADIUS.lg,
-                      border: "none",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                      fontSize: "var(--fontSizeSmall)",
-                      fontWeight: 600,
-                      color: theme.vars.palette.primary.contrastText,
-                      backgroundColor: theme.vars.palette.primary.main,
-                      transition: MOTION.background,
-                      "&:hover": {
-                        backgroundColor: theme.vars.palette.primary.dark
-                      }
-                    }}
+                    className="nt-web-costs-dashboard-af97b6-sx-5"
                   >
-                    <FileDownloadIcon sx={{ fontSize: ICON_SIZE.md }} />
+                    <FileDownloadIcon size="md" />
                     {t("i18n-next1.costs.exportCsv")}
                   </Box>
                 </>
@@ -427,8 +328,6 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   totalCount
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const segmentedStyles = useMemo(() => segmentedSx(theme), [theme]);
   const stats = view.stats;
   const total = splitMoney(stats.totalSpend);
   const driver = stats.topDriver;
@@ -436,14 +335,11 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     driver && stats.totalSpend > 0 ? driver.cost / stats.totalSpend : 0;
   const delta = stats.deltaFraction;
   const deltaUp = (delta ?? 0) >= 0;
-  const deltaColor = deltaUp
-    ? theme.vars.palette.error.main
-    : theme.vars.palette.success.main;
 
   return (
     <>
       {/* stat cards */}
-      <FlexRow gap={2} wrap sx={{ mb: 3 }}>
+      <FlexRow gap={2} wrap className="nt-web-costs-dashboard-af97b6-sx-6">
         <CostStatCard
           label={t("i18n-next1.costs.totalSpend")}
           icon={AttachMoneyIcon}
@@ -457,24 +353,15 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
               <FlexRow
                 gap={0.5}
                 align="center"
-                sx={{
-                  padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(
-                    SPACING.sm
-                  )}`, // was 1px 6px
-                  borderRadius: BORDER_RADIUS.md,
-                  backgroundColor: `${deltaColor}1F`
-                }}
+                data-delta-dir={deltaUp ? "up" : "down"}
+                className="nt-web-costs-dashboard-af97b6-sx-7"
               >
                 {deltaUp ? (
-                  <NorthIcon
-                    sx={{ fontSize: ICON_SIZE.xs, color: deltaColor }}
-                  />
+                  <NorthIcon className="nt-web-costs-dashboard-af97b6-sx-8" />
                 ) : (
-                  <SouthIcon
-                    sx={{ fontSize: ICON_SIZE.xs, color: deltaColor }}
-                  />
+                  <SouthIcon className="nt-web-costs-dashboard-af97b6-sx-8" />
                 )}
-                <Text size="smaller" weight={600} sx={{ color: deltaColor }}>
+                <Text size="smaller" weight={600} className="nt-costs-delta-text">
                   {formatPercent(Math.abs(delta))}
                 </Text>
               </FlexRow>
@@ -514,7 +401,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
       </FlexRow>
 
       {/* chart */}
-      <Box sx={{ mb: 3 }}>
+      <Box className="nt-web-costs-dashboard-af97b6-sx-6">
         <SpendOverTimeChart
           days={view.days}
           providers={view.providers}
@@ -531,16 +418,13 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         justify="space-between"
         align="center"
         wrap
-        sx={{ rowGap: 1.5, mb: 2 }}
+        className="nt-web-costs-dashboard-af97b6-sx-9"
       >
         <FlexRow gap={1.5} align="center">
           <Text
             size="smaller"
             weight={600}
-            sx={{
-              ...EYEBROW,
-              color: theme.vars.palette.text.disabled
-            }}
+            className="nt-web-costs-dashboard-af97b6-sx-10"
           >
             {t("i18n-next1.costs.groupBy")}
           </Text>
@@ -548,7 +432,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
             exclusive
             value={groupBy}
             onChange={(_, v) => v && setGroupBy(v as GroupByKey)}
-            sx={segmentedStyles}
+            className="nt-costs-segmented"
           >
             {GROUP_OPTIONS.map((o) => (
               <ToggleOption key={o.value} value={o.value}>
@@ -559,7 +443,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         </FlexRow>
 
         <FlexRow gap={2} align="center">
-          <Box sx={{ width: 240 }}>
+          <Box className="nt-web-costs-dashboard-af97b6-sx-11">
             <SearchInput
               value={search}
               onChange={setSearch}
@@ -570,10 +454,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           <Text
             size="smaller"
             family="secondary"
-            sx={{
-              color: theme.vars.palette.text.secondary,
-              whiteSpace: "nowrap"
-            }}
+            className="nt-web-costs-dashboard-af97b6-sx-12"
           >
             {t("i18n-next1.costs.visibleOfTotal", {
               visible: visibleCount,
@@ -594,7 +475,7 @@ const StateMessage: React.FC<React.PropsWithChildren> = ({ children }) => (
     align="center"
     justify="center"
     gap={1.5}
-    sx={{ minHeight: 320, width: "100%" }}
+    className="nt-web-costs-dashboard-af97b6-sx-13"
   >
     {children}
   </FlexColumn>
@@ -628,7 +509,6 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
   onClear
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -639,27 +519,9 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
         type="button"
         ref={anchorRef}
         onClick={() => setOpen((o) => !o)}
-        sx={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: getSpacingPx(SPACING.md),
-          height: 38,
-          padding: `0 ${getSpacingPx(SPACING.lg)}`,
-          borderRadius: BORDER_RADIUS.lg,
-          cursor: "pointer",
-          fontFamily: "inherit",
-          fontSize: "var(--fontSizeSmall)",
-          fontWeight: 500,
-          color: theme.vars.palette.text.primary,
-          backgroundColor: theme.vars.palette.action.hover,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          transition: MOTION.background,
-          "&:hover": {
-            backgroundColor: theme.vars.palette.action.selected
-          }
-        }}
+        className="nt-web-costs-dashboard-af97b6-sx-14"
       >
-        <FlexRow sx={{ color: theme.vars.palette.text.secondary }}>
+        <FlexRow className="nt-costs-filter-muted">
           {icon}
         </FlexRow>
         {label}
@@ -667,18 +529,14 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
           <Text
             size="smaller"
             family="secondary"
-            sx={{ color: theme.vars.palette.text.secondary }}
+            className="nt-costs-filter-muted"
           >
             {count}
           </Text>
         )}
         <ExpandMoreIcon
-          sx={{
-            fontSize: ICON_SIZE.sm,
-            color: theme.vars.palette.text.secondary,
-            transition: MOTION.transform,
-            transform: open ? "rotate(180deg)" : "none"
-          }}
+          data-open={open ? "true" : undefined}
+          className="nt-web-costs-dashboard-af97b6-sx-15"
         />
       </Box>
 
@@ -688,19 +546,19 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
         onClose={() => setOpen(false)}
         placement="bottom-left"
         maxWidth={260}
-        paperSx={{ mt: 0.5 }}
+        paperClassName="nt-costs-popover-paper"
       >
-        <FlexColumn sx={{ padding: getSpacingPx(SPACING.md), minWidth: 200 }}>
+        <FlexColumn className="nt-web-costs-dashboard-af97b6-sx-16">
           <FlexRow
             justify="space-between"
             align="center"
-            sx={{ px: 1, pb: 0.5 }}
+            className="nt-web-costs-dashboard-af97b6-sx-17"
           >
             <Box
               component="button"
               type="button"
               onClick={onSelectAll}
-              sx={linkButtonSx(theme)}
+              className="nt-costs-link-btn"
             >
               {t("i18n-next1.costs.selectAll")}
             </Box>
@@ -708,7 +566,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
               component="button"
               type="button"
               onClick={onClear}
-              sx={linkButtonSx(theme)}
+              className="nt-costs-link-btn"
             >
               {t("i18n-next1.costs.clear")}
             </Box>
@@ -724,22 +582,18 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
                 <FlexRow gap={1} align="center">
                   {o.color && (
                     <Box
-                      sx={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: BORDER_RADIUS.sm,
-                        backgroundColor: o.color
-                      }}
+                      style={{ backgroundColor: o.color }}
+                      className="nt-web-costs-dashboard-af97b6-sx-18"
                     />
                   )}
                   <Text size="small">{o.label}</Text>
                 </FlexRow>
               }
-              labelProps={{ sx: { mx: 0, gap: 0.5, py: 0.25 } }}
+              labelProps={{ className: "nt-costs-filter-checkbox-label" }}
             />
           ))}
           {options.length === 0 && (
-            <Text size="small" color="secondary" sx={{ px: 1, py: 0.5 }}>
+            <Text size="small" color="secondary" className="nt-web-costs-dashboard-af97b6-sx-19">
               {t("i18n-next1.costs.noOptions")}
             </Text>
           )}
@@ -748,18 +602,6 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
     </>
   );
 };
-
-const linkButtonSx = (theme: Theme): SxProps<Theme> => ({
-  background: "none",
-  border: "none",
-  padding: 0,
-  cursor: "pointer",
-  fontFamily: "inherit",
-  fontSize: "var(--fontSizeSmall)",
-  fontWeight: 500,
-  color: theme.vars.palette.primary.main,
-  "&:hover": { textDecoration: "underline" }
-});
 
 const toggleSet = <T,>(set: Set<T>, key: T): Set<T> => {
   const next = new Set(set);

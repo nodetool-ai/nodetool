@@ -3,6 +3,7 @@
  * for four stages, finishing straight onto the board without a Look step or
  * still rendering (PRD § 6.2).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   act,
   render,
@@ -12,11 +13,9 @@ import {
   within
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../../__mocks__/themeMock";
 
-jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: [], isLoading: false })
 }));
 jest.mock("../../../../hooks/useResolvedMediaUri");
@@ -34,7 +33,7 @@ const direct = jest.fn(async () => true);
 let directError: string | null = null;
 let directing = false;
 const acceptFallback = jest.fn();
-jest.mock("../../../../hooks/storyboard/useDirectScreenplay", () => ({
+jest.mock("../../../../editor_host/storyboard/useDirectScreenplay", () => ({
   useDirectScreenplay: () => ({
     direct,
     get directing() {
@@ -57,7 +56,7 @@ const generateBeats = jest.fn(async () => true);
 let beatError: string | null = null;
 let generatingBeats = false;
 const acceptBeatFallback = jest.fn();
-jest.mock("../../../../hooks/storyboard/useGenerateBeatSheet", () => ({
+jest.mock("../../../../editor_host/storyboard/useGenerateBeatSheet", () => ({
   useGenerateBeatSheet: () => ({
     generate: generateBeats,
     get generating() {
@@ -97,7 +96,7 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
       : undefined
 }));
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import {
   clearSetupReports,
   directionFingerprint,
@@ -117,7 +116,7 @@ import { setImportSource } from "../../../../lib/storyboard/importSource";
 import {
   endBoardDirecting,
   startBoardDirecting
-} from "../../../../hooks/storyboard/directorRuns";
+} from "../../../../editor_host/storyboard/directorRuns";
 
 const BOARD_ID = "b1";
 
@@ -141,9 +140,9 @@ const renderFlow = (onFinish?: () => void) =>
         })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Harness onFinish={onFinish} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -269,9 +268,11 @@ describe("useStoryboardSetupFlow", () => {
       name: "Before you generate"
     });
     expect(summary).toHaveTextContent(/\$.*30–60s/);
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining("Write a 6-shot screenplay")
+    act(() => {
+      summary.focus();
+    });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      /Write a 6-shot screenplay/
     );
     const settings = screen.getByRole("group", {
       name: "Generation settings"
@@ -474,9 +475,9 @@ describe("useStoryboardSetupFlow", () => {
     seedScreenplay();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewHarness onReviewed={onReviewed} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(onReviewed).not.toHaveBeenCalled();
@@ -501,9 +502,9 @@ describe("useStoryboardSetupFlow", () => {
     seedScreenplay();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewHarness onReviewed={onReviewed} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Set up references" }));

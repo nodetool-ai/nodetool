@@ -1,5 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { memo, useCallback, useMemo, useState, useRef, useEffect } from "react";
+import { memo, useCallback, useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { LoadingSpinner, Box, Dialog } from "../ui_primitives";
@@ -12,6 +11,7 @@ import "../../styles/properties.css";
 import "../../styles/interactions.css";
 import "../../styles/special_nodes.css";
 import "../../styles/handle_edge_tooltip.css";
+import "./NodeEditor.css";
 
 //hooks
 import { useAssetUpload } from "../../serverState/useAssetUpload";
@@ -20,12 +20,11 @@ import DraggableNodeDocumentation from "../content/Help/DraggableNodeDocumentati
 import isEqual from "../../utils/isEqual";
 import { useShallow } from "zustand/react/shallow";
 import ReactFlowWrapper from "../node/ReactFlowWrapper";
-import { generateCSS } from "../themes/GenerateCSS";
+import { DATA_TYPES } from "../../config/data_types";
 import { useTemporalNodes, useNodeStoreRef } from "../../contexts/NodeContext";
 import NodeMenu from "../node_menu/NodeMenu";
 import { useNodeEditorShortcuts } from "../../hooks/useNodeEditorShortcuts";
 import { useWorkflowAutosave } from "../../hooks/useWorkflowAutosave";
-import { useTheme } from "@mui/material/styles";
 import KeyboardShortcutsView from "../content/Help/KeyboardShortcutsView";
 import { NODE_EDITOR_SHORTCUTS } from "../../config/shortcuts";
 import CommandMenu from "../menus/CommandMenu";
@@ -50,6 +49,32 @@ declare global {
   }
 }
 
+const DATA_TYPE_STYLE_ID = "nt-node-editor-data-type-styles";
+
+const ensureDataTypeStyles = (): void => {
+  if (typeof document === "undefined" || document.getElementById(DATA_TYPE_STYLE_ID)) {
+    return;
+  }
+  let rules =
+    ".react-flow__edge.selected .react-flow__edge-path, .react-flow__edge:focus .react-flow__edge-path, .react-flow__edge:focus-visible .react-flow__edge-path { stroke: #fff; }";
+  for (const key in DATA_TYPES) {
+    const { color, textColor, slug } = DATA_TYPES[key];
+    rules += `
+      .node-menu ul li.${slug} { border-left: 4px solid ${color}; }
+      .react-flow g.custom-connection-line path.${slug} { stroke-width: 2; stroke: ${color}; }
+      .react-flow g.custom-connection-line rect.${slug} { stroke-width: 2; fill: ${color}; }
+      .react-flow .react-flow__edge.${slug} .react-flow__edge-path { stroke-width: 2; }
+      .react-flow .react-flow__edge.${slug} .react-flow__edge-textwrapper .react-flow__edge-textbg { fill: ${color}; }
+      .react-flow__edge.${slug} .react-flow__edge-textwrapper .react-flow__edge-text { stroke-width: 2; fill: ${textColor}; }
+      .react-flow__handle-left.${slug}, .react-flow__handle-right.${slug} { background-color: ${color}; }
+    `;
+  }
+  const style = document.createElement("style");
+  style.id = DATA_TYPE_STYLE_ID;
+  style.textContent = rules;
+  document.head.appendChild(style);
+};
+
 interface NodeEditorProps {
   workflowId: string;
   active: boolean;
@@ -57,13 +82,11 @@ interface NodeEditorProps {
 
 const NodeEditor: React.FC<NodeEditorProps> = ({ workflowId, active }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const editorBgStyle = useMemo<React.CSSProperties>(
-    () => ({ backgroundColor: theme.vars.palette.c_editor_bg_color }),
-    [theme.vars.palette.c_editor_bg_color]
-  );
+  useEffect(() => {
+    ensureDataTypeStyles();
+  }, []);
   /* USE STORE */
-  const { isUploading } = useAssetUpload();
+  const isUploading = useAssetUpload((state) => state.isUploading);
   // Use getSelectedNodeCount to avoid re-renders when nodes are moved (getSelectedNodes returns new array reference on move)
   const selectedNodeCount = useNodes((state) => state.getSelectedNodeCount());
   const store = useNodeStoreRef();
@@ -141,8 +164,6 @@ const NodeEditor: React.FC<NodeEditorProps> = ({ workflowId, active }) => {
         <Box
           ref={reactFlowWrapperRef}
           className="node-editor"
-          css={generateCSS}
-          style={editorBgStyle}
         >
           {isUploading && (
             <div className="loading-overlay">

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import EntityPicker from "../EntityPicker";
 import { useEntityLibraryStore } from "../../../stores/EntityLibraryStore";
 import { openPageTab } from "../../workspace/openPageTab";
@@ -21,9 +20,9 @@ jest.mock("../../node/ImageRefPreview", () =>
 
 const renderPicker = (onCreateStarted?: () => void) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <EntityPicker onSelect={jest.fn()} onCreateStarted={onCreateStarted} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("EntityPicker — creating from the picker (study-7-I2)", () => {

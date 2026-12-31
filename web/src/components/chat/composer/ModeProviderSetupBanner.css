@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-mode-provider-setup-banner-f64e39-sx-1 {
+    margin-inline: var(--nt-space-xs);
+    margin-bottom: var(--nt-space-micro);
+    align-items: center;
+  }
+
+  .nt-web-mode-provider-setup-banner-f64e39-sx-2 {
+    white-space: nowrap;
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-web-mode-provider-setup-banner-f64e39-sx-1 {
+      flex-wrap: wrap;
+    }
+  }
+}

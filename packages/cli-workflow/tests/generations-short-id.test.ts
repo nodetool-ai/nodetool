@@ -28,6 +28,7 @@ describe("generations get|await|cancel|reconcile short ID resolution", () => {
     else process.env[key] = value;
   }
 
+  // Each test migrates a fresh SQLite database before running the command.
   beforeEach(async () => {
     tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-workflow-gen-short-id-")));
     const dbDir = join(tempDir, "db");
@@ -36,7 +37,7 @@ describe("generations get|await|cancel|reconcile short ID resolution", () => {
     setEnv("DATABASE_URL", undefined);
     setEnv("NODETOOL_DAEMON", "0");
     await setupLocalDb({ unlockSecrets: false });
-  });
+  }, 30_000);
 
   afterEach(async () => {
     vi.restoreAllMocks();

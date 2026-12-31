@@ -100,8 +100,12 @@ describe("usePaneEvents", () => {
       return { createNode: mockCreateNode, addNode: mockAddNode };
     });
     mockedUseMetadataStore.mockReturnValue(mockGetMetadata);
-    mockedUseSelect.mockReturnValue({
-      close: mockCloseSelect
+    mockedUseSelect.mockImplementation((selector) => {
+      const state = { close: mockCloseSelect };
+      if (mockIsFunction(selector)) {
+        return selector(state);
+      }
+      return state;
     });
     mockedUseReactFlow.mockReturnValue(mockReactFlowInstance);
   });

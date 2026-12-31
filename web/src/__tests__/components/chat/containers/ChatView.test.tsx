@@ -1,3 +1,4 @@
+import { ThemeRoot, useBreakpointDown } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import {
@@ -10,13 +11,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
 import ChatView from "../../../../components/chat/containers/ChatView";
 import { KeyboardProvider } from "../../../../components/KeyboardProvider";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { DEFAULT_THREAD_RUNTIME } from "../../../../core/chat/threadRuntime";
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   Message,
   MessageContent,
@@ -36,25 +34,9 @@ jest.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate
 }));
 
-// Mock MUI components and hooks
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => mockTheme
-}));
-
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
-  useMediaQuery: jest.fn().mockReturnValue(false),
-  Box: ({ children, ...props }: React.ComponentProps<"div">) => <div {...props}>{children}</div>,
-  Typography: ({ children, ...props }: React.ComponentProps<"p">) => <p {...props}>{children}</p>,
-  CircularProgress: ({ ...props }: React.ComponentProps<"div">) => (
-    <div data-testid="circular-progress" {...props} />
-  )
-}));
-
-jest.mock("@mui/material/useMediaQuery", () => ({
-  __esModule: true,
-  default: jest.fn()
+jest.mock("@nodetool-ai/ui", () => ({
+  ...jest.requireActual("@nodetool-ai/ui"),
+  useBreakpointDown: jest.fn().mockReturnValue(false)
 }));
 
 // Mock ChatThreadView component
@@ -173,9 +155,9 @@ const renderWithProviders = (component: React.ReactElement) => {
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <KeyboardProvider>{component}</KeyboardProvider>
-    </ThemeProvider>,
+    </ThemeRoot>,
     { wrapper }
   );
 };
@@ -193,8 +175,8 @@ const seedThreadError = (threadId: string, error: string) => {
 };
 
 describe("ChatView", () => {
-  const mockedUseMediaQuery = useMediaQuery as jest.MockedFunction<
-    typeof useMediaQuery
+  const mockedUseMediaQuery = useBreakpointDown as jest.MockedFunction<
+    typeof useBreakpointDown
   >;
   const mockModel: LanguageModel = {
     type: "language_model",
@@ -578,18 +560,18 @@ describe("ChatView", () => {
         );
       });
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <KeyboardProvider>
             <ChatView {...baseProps} status="streaming" autoSend={autoSend} />
           </KeyboardProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <KeyboardProvider>
             <ChatView {...baseProps} autoSend={autoSend} />
           </KeyboardProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       expect(claim).toHaveBeenCalledTimes(1);
       expect(mockSendMessage).toHaveBeenCalledTimes(1);
@@ -616,11 +598,11 @@ describe("ChatView", () => {
         />
       );
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <KeyboardProvider>
             <ChatView {...baseProps} status="connecting" autoSend={autoSend} />
           </KeyboardProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(claim).not.toHaveBeenCalled();
@@ -946,7 +928,7 @@ describe("ChatView", () => {
       ]);
 
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <KeyboardProvider>
             <ChatView
               {...baseProps}
@@ -955,7 +937,7 @@ describe("ChatView", () => {
               onNewChat={onNewChat}
             />
           </KeyboardProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       void commandNamed("new").run("");
       expect(onNewChat).toHaveBeenCalledTimes(1);

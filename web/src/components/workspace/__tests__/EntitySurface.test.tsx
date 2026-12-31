@@ -1,12 +1,11 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 import {
   useWorkspaceTabsStore,
@@ -126,9 +125,9 @@ const entityTab: WorkspaceTab = {
 
 const renderSurface = (tab = entityTab, active = true) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <EntitySurface refId={tab.ref} active={active} tab={tab} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("EntitySurface", () => {
@@ -381,9 +380,9 @@ describe("EntitySurface", () => {
     });
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EntitySurface refId={entityTab.ref} active tab={{ ...entityTab }} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Unsaved name stays intact while assistant-updated image, prompt description, and palette appear live.

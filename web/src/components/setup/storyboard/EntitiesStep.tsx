@@ -13,51 +13,27 @@ import {
   useRef,
   useState
 } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
-import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AddPhotoAlternateOutlinedIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { formatUsd } from "@nodetool-ai/model-pricing";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import { useEntities, useSaveEntity } from "../../../serverState/useEntities";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { entitiesForShot } from "../../../stores/storyboard/shotEntities";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { entitiesForShot } from "../../../editor_host/storyboard/shotEntities";
 import { rpcRequest } from "../../../lib/websocket/rpcRequest";
-import { useDefaultStillModel } from "../../../hooks/storyboard/useDefaultStillModel";
-import { useDefaultDirectorModel } from "../../../hooks/storyboard/useDefaultDirectorModel";
+import { useDefaultStillModel } from "../../../editor_host/storyboard/useDefaultStillModel";
+import { useDefaultDirectorModel } from "../../../editor_host/storyboard/useDefaultDirectorModel";
 import { useInStudio } from "../../../studio/StudioContext";
 import { useImageModelsByProvider } from "../../../hooks/useModelsByProvider";
-import { priceRenderStep } from "../../../hooks/storyboard/shotCostPricing";
+import { priceRenderStep } from "../../../editor_host/storyboard/shotCostPricing";
 import EntityAssetPickerDialog from "../../entities/EntityAssetPickerDialog";
 import EntityEditorDialog from "../../entities/EntityEditorDialog";
 import GenerateReferenceDialog from "../../entities/GenerateReferenceDialog";
 import ImageModelSelect from "../../properties/ImageModelSelect";
 import ReportBugButton from "../../support/ReportBugButton";
 import { GallerySource, useMediaGallery } from "../MediaGallery";
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Caption,
-  Card,
-  Checkbox,
-  Chip,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  FormField,
-  LoadingSpinner,
-  Label,
-  MOTION,
-  ResponsiveImage,
-  ScrollArea,
-  SearchInput,
-  SectionHeader,
-  SPACING,
-  Text,
-  TYPOGRAPHY
-} from "../../ui_primitives";
+import { AlertBanner, BORDER_RADIUS, Caption, Card, Checkbox, Chip, EditorButton, EmptyState, FlexColumn, FlexRow, FormField, LoadingSpinner, Label, ResponsiveImage, ScrollArea, SearchInput, SectionHeader, SPACING, Text } from "../../ui_primitives";
 import { ENTITY_KIND_ICON } from "../../entities/entityKind";
 import {
   buildEntitySuggestionsPrompt,
@@ -83,10 +59,7 @@ import {
   useEntityFindRunning,
   useEntitySuggestions
 } from "./setupChoices";
-import {
-  SETUP_FIELD_WIDTH,
-  SETUP_MEDIA_WIDTH
-} from "../layout";
+import "./EntitiesStep.css";
 
 // The estimate pulls in the provider price tables, as on the review step.
 const GenerationEstimateLine = lazy(() =>
@@ -119,8 +92,6 @@ interface EntitiesStepProps {
 }
 
 const EMPTY_ENTITY_IDS: string[] = [];
-/** Five tiles fit the step on a laptop, and a name still fits one. */
-const ENTITY_TILE_MIN_WIDTH = 180;
 const ENTITY_TILE_ASPECT = "3/2";
 const ENTITY_GROUPS = [
   { kind: "character", labelKey: "characters" },
@@ -171,7 +142,6 @@ export const EntitiesStep = ({
     }
     return t("pass3_10.storyboard.entities.referenceModelHelper");
   };
-  const theme = useTheme();
   const {
     data: entities,
     isLoading,
@@ -562,13 +532,13 @@ export const EntitiesStep = ({
   return (
     <FlexColumn
       gap={SPACING.xxl}
-      sx={{ maxWidth: 1040, width: "100%", minWidth: 0 }}
+      className="nt-web-entities-step-c2ca19-sx-1"
     >
       <FlexColumn gap={SPACING.xs}>
         <Text size="big" component="h2">
           {t("pass3_10.storyboard.entities.title")}
         </Text>
-        <Text color="secondary" sx={{ maxWidth: "65ch" }}>
+        <Text color="secondary" className="nt-web-entities-step-c2ca19-sx-2">
           {t("pass3_10.storyboard.entities.description")}
         </Text>
       </FlexColumn>
@@ -678,7 +648,7 @@ export const EntitiesStep = ({
               <FormField
                 label={t("pass3_10.storyboard.entities.referenceImageModel")}
                 helperText={referenceModelHelperText(referenceModel)}
-                sx={{ maxWidth: SETUP_FIELD_WIDTH }}
+                className="nt-entities-step-model-field"
               >
                 <ImageModelSelect
                   value={board?.imageModel?.id ?? ""}
@@ -711,14 +681,9 @@ export const EntitiesStep = ({
                     align="center"
                     justify="space-between"
                     wrap
-                    sx={{
-                      p: SPACING.lg,
-                      border: "1px solid",
-                      borderColor: "divider",
-                      borderRadius: BORDER_RADIUS.md
-                    }}
+                    className="nt-web-entities-step-c2ca19-sx-3"
                   >
-                    <FlexColumn gap={SPACING.xs} sx={{ flex: "1 1 320px" }}>
+                    <FlexColumn gap={SPACING.xs} className="nt-web-entities-step-c2ca19-sx-4">
                       <FlexRow gap={SPACING.sm} align="baseline">
                         <Label component="h3">{suggestion.name}</Label>
                         <Caption>
@@ -837,14 +802,7 @@ export const EntitiesStep = ({
       ) : (
         <FlexColumn gap={SPACING.xl}>
           <FlexRow gap={SPACING.md} wrap align="center">
-            <FlexColumn
-              sx={{
-                flexGrow: 1,
-                flexShrink: 1,
-                flexBasis: SETUP_FIELD_WIDTH,
-                maxWidth: SETUP_MEDIA_WIDTH
-              }}
-            >
+            <FlexColumn className="nt-web-entities-step-c2ca19-sx-5">
               <SearchInput
                 value={search}
                 onChange={setSearch}
@@ -906,14 +864,7 @@ export const EntitiesStep = ({
                           step. */}
                       <FlexColumn
                         component="ul"
-                        sx={{
-                          display: "grid",
-                          gridTemplateColumns: `repeat(auto-fill, minmax(${ENTITY_TILE_MIN_WIDTH}px, 1fr))`,
-                          gap: SPACING.lg,
-                          m: SPACING.none,
-                          p: SPACING.none,
-                          listStyle: "none"
-                        }}
+                        className="nt-web-entities-step-c2ca19-sx-6"
                       >
                         {group.map((entity) => {
                           const selected = selectedSet.has(entity.id);
@@ -922,28 +873,8 @@ export const EntitiesStep = ({
                             <FlexColumn
                               key={entity.id}
                               component="li"
-                              sx={{
-                                minWidth: 0,
-                                overflow: "hidden",
-                                border: "1px solid",
-                                borderColor: selected
-                                  ? theme.vars.palette.primary.main
-                                  : theme.vars.palette.divider,
-                                borderRadius: BORDER_RADIUS.md,
-                                backgroundColor: selected
-                                  ? theme.vars.palette.action.selected
-                                  : "transparent",
-                                transition: MOTION.border,
-                                "&:hover": {
-                                  borderColor: selected
-                                    ? theme.vars.palette.primary.main
-                                    : theme.vars.palette.text.disabled
-                                },
-                                "&:focus-within": {
-                                  outline: `2px solid ${theme.vars.palette.primary.main}`,
-                                  outlineOffset: 1
-                                }
-                              }}
+                              data-selected={selected ? "true" : undefined}
+                              className="nt-web-entities-step-c2ca19-sx-7"
                             >
                               {reference ? (
                                 <EditorButton
@@ -953,17 +884,7 @@ export const EntitiesStep = ({
                                     { name: entity.name }
                                   )}
                                   onClick={() => openGallery?.(reference)}
-                                  sx={{
-                                    p: SPACING.none,
-                                    minWidth: 0,
-                                    width: "100%",
-                                    // The control height would flatten the
-                                    // picture to a strip.
-                                    height: "auto",
-                                    aspectRatio: ENTITY_TILE_ASPECT,
-                                    flexShrink: 0,
-                                    overflow: "hidden"
-                                  }}
+                                  className="nt-web-entities-step-c2ca19-sx-8"
                                 >
                                   <ResponsiveImage
                                     locator={reference}
@@ -972,7 +893,7 @@ export const EntitiesStep = ({
                                     alt=""
                                     aspectRatio={ENTITY_TILE_ASPECT}
                                     fit="cover"
-                                    sx={{ width: "100%", height: "100%" }}
+                                    className="nt-web-entities-step-c2ca19-sx-9"
                                   />
                                   <GallerySource
                                     locator={reference}
@@ -989,12 +910,7 @@ export const EntitiesStep = ({
                                   aria-hidden
                                   justify="center"
                                   align="center"
-                                  sx={{
-                                    width: "100%",
-                                    aspectRatio: ENTITY_TILE_ASPECT,
-                                    bgcolor: "action.hover",
-                                    color: "text.secondary"
-                                  }}
+                                  className="nt-web-entities-step-c2ca19-sx-10"
                                 >
                                   <AddPhotoAlternateOutlinedIcon />
                                 </FlexRow>
@@ -1004,7 +920,7 @@ export const EntitiesStep = ({
                                   where a reader starts the line. */}
                               <FlexColumn
                                 gap={SPACING.xs}
-                                sx={{ p: SPACING.md, flex: 1, minWidth: 0 }}
+                                className="nt-web-entities-step-c2ca19-sx-11"
                               >
                                 <Checkbox
                                   size="small"
@@ -1015,56 +931,40 @@ export const EntitiesStep = ({
                                       setBoardEntity(entity, checked);
                                     }
                                   }}
-                                  sx={{ p: SPACING.none }}
-                                  slotProps={{
-                                    input: {
-                                      "aria-label": t(
-                                        "pass3_10.storyboard.entities.selectEntity",
-                                        {
-                                          name: entity.name,
-                                          kind: t(
-                                            `pass3_10.storyboard.entities.kinds.${entity.kind}`
-                                          )
-                                        }
-                                      )
-                                    }
+                                  className="nt-web-entities-step-c2ca19-sx-12"
+                                  inputProps={{
+                                    "aria-label": t(
+                                      "pass3_10.storyboard.entities.selectEntity",
+                                      {
+                                        name: entity.name,
+                                        kind: t(
+                                          `pass3_10.storyboard.entities.kinds.${entity.kind}`
+                                        )
+                                      }
+                                    )
                                   }}
                                   labelProps={{
-                                    sx: {
-                                      m: SPACING.none,
-                                      gap: SPACING.sm,
+                                    style: {
+                                      margin: 0,
+                                      gap: 6,
                                       alignItems: "flex-start",
-                                      minWidth: 0,
-                                      "& .MuiFormControlLabel-label": {
-                                        flex: 1,
-                                        minWidth: 0
-                                      }
+                                      minWidth: 0
                                     }
                                   }}
                                   label={
                                     <FlexColumn
                                       gap={SPACING.micro}
-                                      sx={{ minWidth: 0 }}
+                                      className="nt-web-entities-step-c2ca19-sx-13"
                                     >
                                       <Label
                                         component="span"
-                                        sx={{
-                                          m: SPACING.none,
-                                          color: "text.primary",
-                                          overflowWrap: "anywhere"
-                                        }}
+                                        className="nt-web-entities-step-c2ca19-sx-14"
                                       >
                                         {entity.name}
                                       </Label>
                                       <Caption
                                         title={entity.descriptor || undefined}
-                                        sx={{
-                                          display: "-webkit-box",
-                                          WebkitLineClamp: 2,
-                                          WebkitBoxOrient: "vertical",
-                                          overflow: "hidden",
-                                          overflowWrap: "anywhere"
-                                        }}
+                                        className="nt-web-entities-step-c2ca19-sx-15"
                                       >
                                         {entity.descriptor ||
                                           t("pass3_10.storyboard.entities.noDescription")}
@@ -1084,7 +984,7 @@ export const EntitiesStep = ({
                                       { name: entity.name }
                                     )}
                                     onClick={() => setRetakeEntity(entity)}
-                                    sx={{ alignSelf: "flex-start", mt: "auto" }}
+                                    className="nt-web-entities-step-c2ca19-sx-16"
                                   >
                                     {t("pass3_10.storyboard.entities.newPicture")}
                                   </EditorButton>
@@ -1115,7 +1015,7 @@ export const EntitiesStep = ({
           </FlexColumn>
           {/* One framed list, a row per shot: the shots read as a sequence
               and the chips line up, where a grid of cards wrapped them. */}
-          <Card variant="outlined" padding="none" sx={{ overflow: "hidden" }}>
+          <Card variant="outlined" padding="none" className="nt-web-entities-step-c2ca19-sx-17">
             {(board?.shots ?? []).map((shot) => {
               const shotIds = new Set(shot.entity_ids ?? selectedIds);
               const number = shot.index + 1;
@@ -1129,23 +1029,17 @@ export const EntitiesStep = ({
                   })}
                   gap={SPACING.lg}
                   align="center"
-                  sx={{
-                    px: SPACING.lg,
-                    py: SPACING.md,
-                    flexDirection: { xs: "column", md: "row" },
-                    alignItems: { xs: "stretch", md: "center" },
-                    "& + &": { borderTop: 1, borderColor: "divider" }
-                  }}
+                  className="nt-web-entities-step-c2ca19-sx-18"
                 >
                   {/* The number once, beside the shot's own title. */}
                   <FlexRow
                     gap={SPACING.sm}
                     align="baseline"
-                    sx={{ flex: { md: "0 0 34%" }, minWidth: 0 }}
+                    className="nt-web-entities-step-c2ca19-sx-13 nt-entities-step-shot-title"
                   >
                     <Caption
                       aria-hidden
-                      sx={{ ...TYPOGRAPHY.mono.caption, flexShrink: 0 }}
+                      className="nt-web-entities-step-c2ca19-sx-19"
                     >
                       {String(number).padStart(2, "0")}
                     </Caption>
@@ -1155,12 +1049,12 @@ export const EntitiesStep = ({
                       weight={500}
                       truncate
                       title={title}
-                      sx={{ m: SPACING.none, minWidth: 0 }}
+                      className="nt-web-entities-step-c2ca19-sx-20"
                     >
                       {shotTitle(title, number)}
                     </Text>
                   </FlexRow>
-                  <FlexRow gap={SPACING.sm} wrap sx={{ flex: 1, minWidth: 0 }}>
+                  <FlexRow gap={SPACING.sm} wrap className="nt-web-entities-step-c2ca19-sx-21">
                     {selectedEntities.map((entity) => {
                       const included = shotIds.has(entity.id);
                       const KindIcon = ENTITY_KIND_ICON[entity.kind];
@@ -1186,7 +1080,8 @@ export const EntitiesStep = ({
                                 alt=""
                                 aspectRatio="1/1"
                                 borderRadius={BORDER_RADIUS.circle}
-                                sx={{ opacity: included ? 1 : 0.5 }}
+                                className="nt-entities-step-chip-avatar"
+                                data-included={included ? "true" : "false"}
                               />
                             ) : undefined
                           }

@@ -1,0 +1,96 @@
+@layer nt.editors {
+  .nt-web-prompt-composer-body-88ce77-styles.prompt-composer-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro);
+    min-height: 0;
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .composer-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 90px;
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid transparent;
+    background: var(--nt-color-action-hover);
+    padding: var(--nt-space-xs);
+    overflow: auto;
+    cursor: text;
+    transition: background-color var(--nt-motion-medium) ease, border-color var(--nt-motion-normal) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-prompt-composer-body-88ce77-styles .composer-area {
+      transition: none;
+    }
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .composer-area:hover {
+    border-color: var(--nt-color-divider);
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .composer-area:focus-within {
+    background: var(--nt-color-bg);
+    border-color: var(--nt-color-primary);
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .composer-input {
+    outline: none;
+    cursor: text;
+    min-height: 72px;
+    width: 100%;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    line-height: 1.5;
+    color: var(--nt-color-text);
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .composer-input p {
+    margin: 0;
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .composer-placeholder {
+    position: absolute;
+    top: var(--nt-space-xs);
+    left: var(--nt-space-xs);
+    color: var(--nt-color-text-disabled);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    pointer-events: none;
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .variable-bar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .variable-bar-label {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    letter-spacing: normal;
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .variable-insert-chip {
+    cursor: pointer;
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    background: transparent;
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.4;
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .variable-insert-chip:hover {
+    border-color: var(--nt-color-primary);
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .variable-insert-chip--graph {
+    border-color: var(--nt-color-info);
+    color: var(--nt-color-info);
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .dynamic-inputs {
+    flex: 0 0 auto;
+  }
+  .nt-web-prompt-composer-body-88ce77-styles .outputs-row {
+    flex: 0 0 auto;
+  }
+}

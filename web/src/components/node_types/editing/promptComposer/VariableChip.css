@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .prompt-variable-chip {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: baseline;
+    margin: 0 var(--nt-space-micro);
+    padding: 0 var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-warning);
+    background-color: color-mix(in srgb, var(--nt-color-warning) 18%, transparent);
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.6;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .prompt-variable-chip[data-known="true"] {
+    border-color: var(--nt-color-success);
+    background-color: color-mix(in srgb, var(--nt-color-success) 18%, transparent);
+  }
+}

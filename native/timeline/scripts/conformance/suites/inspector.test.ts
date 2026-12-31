@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { describe, it, expect } from 'vitest';
-import * as oracle from '../../../../../web/src/components/timeline/Inspector/InspectorPrimitives.helpers';
+import * as oracle from '../../../../../packages/timeline-editor/src/components/Inspector/InspectorPrimitives.helpers';
 
 describe('QML inspector helpers against TypeScript', () => {
   const cases: Record<string, unknown[][]> = {

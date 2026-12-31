@@ -8,23 +8,22 @@
  * mount and pushes it active, so static getState() only reaches that instance
  * once the provider is rendered.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../../test-utils/doubles";
 import { describe, it, expect } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 function dataTransferMock(): DataTransfer {

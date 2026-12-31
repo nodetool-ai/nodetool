@@ -1,0 +1,63 @@
+@layer nt.editors {
+  .nt-agent-status {
+    --nt-agent-status-accent: var(--nt-color-text-secondary);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-sm) var(--nt-space-lg);
+    margin: var(--nt-space-micro) var(--nt-space-md);
+    border-left: 2px solid var(--nt-agent-status-accent);
+    background: color-mix(in srgb, var(--nt-agent-status-accent) 8%, transparent);
+    border-radius: var(--nt-radius-sm);
+    font-size: 0.82em;
+    line-height: 1.4;
+    color: var(--nt-color-text);
+  }
+
+  .nt-agent-status[data-tone="error"] {
+    --nt-agent-status-accent: var(--nt-color-error);
+  }
+
+  .nt-agent-status[data-tone="warning"] {
+    --nt-agent-status-accent: var(--nt-color-warning);
+  }
+
+  .nt-agent-status[data-tone="info"] {
+    --nt-agent-status-accent: var(--nt-color-info);
+  }
+
+  .nt-agent-status[data-tone="success"] {
+    --nt-agent-status-accent: var(--nt-color-success);
+  }
+
+  .nt-agent-status[data-tone="primary"] {
+    --nt-agent-status-accent: var(--nt-color-primary);
+  }
+
+  .nt-agent-status-icon {
+    color: var(--nt-agent-status-accent);
+    display: inline-flex;
+    align-items: center;
+    --nt-icon-size: var(--nt-icon-size-xs);
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-agent-status-label {
+    color: var(--nt-agent-status-accent);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.3;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    flex-shrink: 0;
+    padding-top: var(--nt-space-micro);
+  }
+
+  .nt-agent-status-text {
+    flex: 1;
+    font-family: var(--nt-font-mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}

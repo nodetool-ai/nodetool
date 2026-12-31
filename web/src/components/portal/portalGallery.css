@@ -1,0 +1,171 @@
+@layer nt.editors {
+  .nt-portal-gallery {
+    padding-top: var(--nt-space-xxl);
+    padding-bottom: var(--nt-space-xxxl);
+  }
+
+  .nt-portal-gallery .portal-card {
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition: border-color var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease, box-shadow var(--nt-motion-fast) ease;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    text-align: left;
+    padding: 0;
+    background: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .nt-portal-gallery .portal-card:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-portal-gallery .portal-card:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-portal-gallery .portal-card.loading {
+    cursor: wait;
+    pointer-events: none;
+  }
+
+  .nt-portal-gallery .portal-card-thumb {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: var(--nt-color-surface-overlay);
+    color: var(--nt-color-primary);
+    overflow: hidden;
+  }
+
+  .nt-portal-gallery .portal-card-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .nt-portal-gallery .portal-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    padding: var(--nt-space-md);
+  }
+
+  .nt-portal-gallery .portal-card-desc {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .nt-portal-gallery .portal-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-sm);
+    margin-top: auto;
+    padding-top: var(--nt-space-xs);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-portal-gallery .portal-card-cat {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-portal-gallery .portal-cat-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--nt-radius-circle);
+    flex-shrink: 0;
+  }
+
+  .nt-portal-gallery .portal-cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-portal-gallery .portal-loading,
+  .nt-portal-gallery .portal-empty {
+    display: flex;
+    justify-content: center;
+    padding: var(--nt-space-xl) 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-portal-gallery .empty-state .empty-action {
+    color: var(--nt-color-text);
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-portal-gallery .empty-state .empty-action:hover {
+    border-color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-portal-gallery-actions {
+    width: 100%;
+  }
+
+  @media (min-width: 600px) {
+    .nt-portal-gallery-actions {
+      width: auto;
+    }
+  }
+
+  .nt-web-portal-gallery-578816-sx-1 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-portal-gallery-578816-sx-2 {
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-web-portal-gallery-578816-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-portal-gallery-578816-sx-4 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-portal-gallery .portal-card {
+      transition: none;
+    }
+  }
+}

@@ -1,0 +1,39 @@
+@layer nt.editors {
+  .nt-web-planning-update-display-bac8eb-styles.planning-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--nt-space-md);
+    width: 100%;
+    padding: var(--nt-space-micro) 0;
+  }
+  .nt-web-planning-update-display-bac8eb-styles .planning-icon {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-top: var(--nt-space-micro);
+    color: var(--nt-color-success);
+  }
+  .nt-web-planning-update-display-bac8eb-styles .planning-icon > svg {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+  .nt-web-planning-update-display-bac8eb-styles .planning-name {
+    font-size: var(--nt-font-size-label);
+    font-weight: 500;
+    color: var(--nt-color-text-secondary);
+    text-transform: capitalize;
+    min-width: 5rem;
+  }
+  .nt-web-planning-update-display-bac8eb-styles .planning-message {
+    font-size: var(--nt-font-size-caption);
+    font-weight: 400;
+    color: var(--nt-color-text-disabled);
+    line-height: 1.4;
+    min-width: 0;
+    flex: 1;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}

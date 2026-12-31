@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import userEvent from "@testing-library/user-event";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const rpcRequest = jest.fn();
 jest.mock("../../../lib/websocket/rpcRequest", () => ({
@@ -40,9 +39,9 @@ const field = {
 
 const renderButton = (value: string, onApply = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TextAssistButton value={value} onApply={onApply} field={field} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onApply;
 };

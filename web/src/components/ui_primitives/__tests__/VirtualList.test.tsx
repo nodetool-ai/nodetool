@@ -1,10 +1,21 @@
+import { ThemeRoot, VirtualList, VirtualListHandle } from "@nodetool-ai/ui";
 import React, { useRef } from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { VirtualList, VirtualListHandle } from "../VirtualList";
 import { stubElementSize } from "../../../test-utils/elementSize";
+
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 type Row = { id: string; label: string };
 
@@ -15,7 +26,7 @@ const rows: Row[] = [
 ];
 
 const renderWithTheme = (component: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 describe("VirtualList", () => {
   stubElementSize(300, 300);
@@ -78,7 +89,10 @@ describe("VirtualList", () => {
     const list = container.querySelector('[role="list"]') as HTMLElement;
     const rowEls = Array.from(list.children) as HTMLElement[];
     expect(rowEls).toHaveLength(rows.length);
-    expect(rowEls[0].style.position).toBe("absolute");
+    expect(rowEls[0]).toHaveClass("nt-virtual-list__item");
+    expect(
+      cssRuleBody(compositeSurfacesCss, ".nt-virtual-list__item")
+    ).toContain("position: absolute");
     expect(rowEls[0].style.transform).toBe("translateY(0px)");
     expect(rowEls[1].style.transform).toBe("translateY(40px)");
     expect(rowEls[1].style.height).toBe("40px");

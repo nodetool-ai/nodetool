@@ -9,8 +9,8 @@
 import React, { Suspense, lazy, memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import StoryboardBeatSheetView from "../../storyboard/StoryboardBeatSheetView";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import StoryboardBeatSheetView from "../../../editor_host/storyboard/StoryboardBeatSheetView";
 import ErrorBanner from "../../support/ErrorBanner";
 import {
   AlertBanner,
@@ -25,7 +25,7 @@ import {
   TextInput
 } from "../../ui_primitives";
 import type { GenerationModel } from "../generationEstimate";
-import { REVIEW_CONTENT_WIDTH } from "../reviewStyles";
+import "./BeatSheetStep.css";
 
 // The estimate pulls in the provider price tables, so it loads on its own.
 const GenerationEstimateLine = lazy(() =>
@@ -70,7 +70,7 @@ const BeatSheetStepInternal: React.FC<BeatSheetStepProps> = ({
   const setTitle = useStoryboardStore((state) => state.setTitle);
 
   return (
-    <FlexColumn gap={GAP.comfortable} sx={{ width: "100%" }}>
+    <FlexColumn gap={GAP.comfortable} fullWidth>
       {/* The heading, then one row with the rewrite and what it costs. The
           estimate is a single line whose details sit in its tooltip, as in
           the footer, so the header does not outweigh the beats below it. */}
@@ -178,7 +178,7 @@ const BeatSheetStepInternal: React.FC<BeatSheetStepProps> = ({
         </AlertBanner>
       ) : null}
 
-      <Box sx={{ maxWidth: REVIEW_CONTENT_WIDTH, width: "100%" }}>
+      <Box className="nt-web-beat-sheet-step-06714c-sx-1">
         <TextInput
           label={t("screens4_20.storyboardBoard.titleLabel", {
             defaultValue: "Title"

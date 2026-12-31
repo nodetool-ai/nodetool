@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mutation = () => ({
   mutate: jest.fn(),
@@ -111,9 +110,9 @@ type Target = React.ComponentProps<typeof ShareDocumentDialog>["target"];
 const dialog = (
   target: Target = { type: "timeline", id: "t1", name: "Cut" }
 ) => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <ShareDocumentDialog open onClose={jest.fn()} target={target} />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 const renderDialog = (target?: Target) => render(dialog(target));

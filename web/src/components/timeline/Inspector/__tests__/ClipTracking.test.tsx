@@ -4,18 +4,18 @@
  * executable `track_object` inspector action.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
 import { jest } from "@jest/globals";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipTracking } from "../ClipTracking";
+import { ClipTracking } from "../../../../editor_host/timeline/components/Inspector/ClipTracking";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineStore";
+} from "../../../../editor_host/timeline/TimelineStore";
 
 const mockTrackObject = jest.fn();
 const mockSelection = {
@@ -25,10 +25,13 @@ const mockSelection = {
   region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 }
 };
 
-jest.mock("../../../../hooks/timeline/useTrackObject", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useTrackObject", () => ({
   useTrackObject: (...args: unknown[]) => mockTrackObject(...args)
 }));
-jest.mock("../../preview/useTrackingSelection", () => ({
+jest.mock("@nodetool-ai/timeline-editor/preview", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/preview")>(
+    "@nodetool-ai/timeline-editor/preview"
+  ),
   useTrackingSelection: () => ({
     selection: mockSelection,
     select: jest.fn()
@@ -52,11 +55,11 @@ beforeEach(() => {
 /** Renders and opens the (closed-by-default) collapsible section. */
 const renderTracking = (clipId: string) => {
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipTracking
         clip={useTimelineStore.getState().clips.find((c) => c.id === clipId)!}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   return view;
@@ -254,9 +257,9 @@ describe("ClipTracking when the selected clip changes", () => {
     });
     const view = renderTracking("clip_a");
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ClipTracking clip={clipB} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByLabelText(/track id to follow/i)).toHaveValue(

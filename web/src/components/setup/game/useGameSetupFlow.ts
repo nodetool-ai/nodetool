@@ -44,7 +44,7 @@ import {
   useGameHeldArt,
   type BuildGameResult
 } from "../../../hooks/game/useBuildGame";
-import { priceRenderStep } from "../../../hooks/storyboard/shotCostPricing";
+import { priceRenderStep } from "../../../editor_host/storyboard/shotCostPricing";
 import type { StylePresetEntity } from "../../../serverState/useStylePresets";
 import type { GenerationSummaryProps } from "../GenerationSummary";
 import type { SetupFlowConfig, SetupStep } from "../types";

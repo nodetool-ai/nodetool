@@ -5,15 +5,13 @@ import {
   FlexRow,
   NodeTextField,
   EditorMenu,
-  ListSubheader,
   MenuItemPrimitive,
-  InputAdornment,
-  Z_INDEX,
-  ICON_SIZE
+  Z_INDEX
 } from "../ui_primitives";
-import Search from "@mui/icons-material/Search";
+import { SearchIcon as Search } from "@nodetool-ai/ui/icons";
 import { IMAGE_SIZE_PRESETS, PresetOption } from "../../config/constants";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
+import "./ImageSizePresetsMenu.css";
 
 interface ImageSizePresetsMenuProps {
   anchorEl: null | HTMLElement;
@@ -113,29 +111,10 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
       open={open}
       onClose={handleClose}
       disableAutoFocusItem
-      listSx={{ padding: 0 }}
-      paperSx={{
-        maxHeight: 450,
-        width: "300px",
-        // Keep each group title under the sticky search row.
-        "& .MuiListSubheader-root": {
-          position: "sticky",
-          top: "48px",
-          zIndex: Z_INDEX.dropdown
-        }
-      }}
+      listClassName="nt-image-size-presets-list"
+      paperClassName="nt-image-size-presets-paper"
     >
-      <FlexRow className="presets-search-container" align="center" sx={{
-        p: 1,
-        position: 'sticky',
-        top: 0,
-        backgroundColor: (theme) => theme.vars.palette.Paper.overlay,
-        zIndex: Z_INDEX.sticky,
-        borderBottom: 1,
-        borderColor: 'divider',
-        height: '48px',
-        boxSizing: 'border-box'
-      }}>
+      <FlexRow className="presets-search-container nt-web-image-size-presets-menu-94b519-sx-1" align="center">
         <NodeTextField
           className="presets-search-field"
           fullWidth
@@ -145,18 +124,7 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
           onKeyDown={handleSearchKeyDown}
           autoFocus={autoFocusEnabled}
           InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search sx={{ fontSize: ICON_SIZE.sm }} />
-              </InputAdornment>
-            ),
-            sx: { 
-                fontSize: 'var(--fontSizeSmall)',
-                height: '32px',
-                '& .MuiInputBase-input': {
-                    py: 0
-                }
-            }
+            startAdornment: <Search size="sm" />
           }}
         />
       </FlexRow>
@@ -165,9 +133,9 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
         <MenuItemPrimitive label={t("presets.noneFound")} disabled />
       ) : (
         Object.entries(filteredGroupedPresets).map(([category, items]) => [
-          <ListSubheader key={category} className="presets-category-header">
+          <li key={category} className="nt-menu-group-header presets-category-header" role="presentation">
             {t(`presets.categories.${presetCategoryKeys[category] ?? "other"}`)}
-          </ListSubheader>,
+          </li>,
           ...items.map((preset) => (
             <MenuItemPrimitive
               className="preset-menu-item"

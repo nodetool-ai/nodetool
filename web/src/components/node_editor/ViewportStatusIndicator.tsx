@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -9,24 +9,13 @@ import {
   Box,
   ContextMenu,
   MenuItemPrimitive,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX,
-  reducedMotion,
-  ICON_SIZE
+  SPACING
 } from "../ui_primitives";
 import { useStore, useReactFlow } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
-import CenterFocusStrongIcon from "@mui/icons-material/CenterFocusStrong";
-import FilterCenterFocusIcon from "@mui/icons-material/FilterCenterFocus";
-import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import RemoveIcon from "@mui/icons-material/Remove";
-import MapIcon from "@mui/icons-material/Map";
+import { CenterFocusStrongIcon, FilterCenterFocusIcon, LabelOutlinedIcon, AddOutlinedIcon as AddIcon, RemoveIcon, MapIcon } from "@nodetool-ai/ui/icons";
 import { useMiniMapStore } from "../../stores/MiniMapStore";
 import { getShortcutTooltip } from "../../config/shortcuts";
+import "./ViewportStatusIndicator.css";
 
 interface ViewportStatusIndicatorProps {
   visible?: boolean;
@@ -55,7 +44,6 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
   onTogglePortLabels
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const miniMapVisible = useMiniMapStore((s) => s.visible);
   const toggleMiniMap = useMiniMapStore((s) => s.toggleVisible);
   const currentPreset = useStore((s) => findZoomPreset(s.transform[2]));
@@ -104,70 +92,6 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
     setZoomMenuAnchor(null);
   }, []);
 
-  const zoomButtonSx = useMemo(
-    () => ({
-      padding: getSpacingPx(SPACING.micro),
-      color: theme.vars.palette.text.secondary,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.primary.main
-      }
-    }),
-    [theme.vars.palette.text.secondary, theme.vars.palette.action.hover, theme.vars.palette.primary.main]
-  );
-
-  const zoomLabelSx = useMemo(
-    () => ({
-      background: "none",
-      border: "none",
-      cursor: "pointer",
-      fontFamily: "var(--fontFamily2)",
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      color: currentPreset !== null
-        ? theme.vars.palette.primary.main
-        : theme.vars.palette.text.secondary,
-      minWidth: "48px",
-      textAlign: "center" as const,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      transition: `all ${MOTION.fast}`,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.primary.main
-      }
-    }),
-    [currentPreset, theme.vars.palette.primary.main, theme.vars.palette.text.secondary, theme.vars.palette.action.hover]
-  );
-
-  const containerSx = useMemo(
-    () => ({
-      position: "absolute" as const,
-      bottom: getSpacingPx(SPACING.xl),
-      right: getSpacingPx(SPACING.xl),
-      zIndex: Z_INDEX.dropdown,
-      backgroundColor: theme.vars.palette.Paper.paper,
-      backdropFilter: "blur(8px)",
-      borderRadius: BORDER_RADIUS.lg,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      boxShadow: theme.shadows[4],
-      userSelect: "none" as const,
-      pointerEvents: "auto" as const,
-      opacity: 1,
-      transition: MOTION.opacity,
-      ...reducedMotion({ transition: MOTION.none }),
-      // A phone canvas is too narrow for this bar and the centred chat dock
-      // side by side at the bottom; they overlapped. Move it to the top.
-      [theme.breakpoints.down("sm")]: {
-        bottom: "auto",
-        top: getSpacingPx(SPACING.md),
-        right: getSpacingPx(SPACING.md)
-      }
-    }),
-    [theme.vars.palette.Paper.paper, theme.vars.palette.divider, theme.shadows, theme.breakpoints]
-  );
-
   if (!visible) {
     return null;
   }
@@ -178,23 +102,23 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
         data-testid="viewport-status-indicator"
         gap={SPACING.micro}
         align="center"
-        sx={containerSx}
+        className="nt-viewport-status-container"
       >
         <ToolbarIconButton
-          icon={<RemoveIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<RemoveIcon size="sm" />}
           tooltip={getShortcutTooltip("zoomOut")}
           tooltipPlacement="top"
           onClick={handleZoomOut}
           ariaLabel={t("i18n-next32.viewportStatus.zoomOut")}
           size="small"
-          sx={zoomButtonSx}
+          className="nt-viewport-status-btn"
         />
 
         <Tooltip
           title={
             <Box>
               <Box>{getShortcutTooltip("resetZoom")}</Box>
-              <Box sx={{ mt: SPACING.micro, fontSize: "var(--fontSizeSmaller)", opacity: 0.8 }}>
+              <Box className="nt-web-viewport-status-indicator-5b7f45-sx-1">
                 {t("i18n-next32.viewportStatus.clickForZoomPresets")}
               </Box>
             </Box>
@@ -205,53 +129,47 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
             component="button"
             onClick={handleOpenZoomMenu}
             aria-label={t("i18n-next32.viewportStatus.zoomPresets")}
-            sx={zoomLabelSx}
+            data-preset-active={currentPreset !== null ? "true" : undefined}
+            className="nt-viewport-status-zoom-label"
           >
             <ZoomPercentage />
           </Text>
         </Tooltip>
 
         <ToolbarIconButton
-          icon={<AddIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<AddIcon size="sm" />}
           tooltip={getShortcutTooltip("zoomIn")}
           tooltipPlacement="top"
           onClick={handleZoomIn}
           ariaLabel={t("i18n-next32.viewportStatus.zoomIn")}
           size="small"
-          sx={zoomButtonSx}
+          className="nt-viewport-status-btn"
         />
 
-        <Box
-          sx={{
-            width: "1px",
-            height: "16px",
-            backgroundColor: theme.vars.palette.divider,
-            mx: SPACING.micro
-          }}
-        />
+        <Box className="nt-web-viewport-status-indicator-5b7f45-sx-2" />
 
         <ToolbarIconButton
-          icon={<CenterFocusStrongIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<CenterFocusStrongIcon size="sm" />}
           tooltip={getShortcutTooltip("fitView")}
           tooltipPlacement="top"
           onClick={handleFitView}
           ariaLabel={t("i18n-next32.viewportStatus.fitView")}
           size="small"
-          sx={zoomButtonSx}
+          className="nt-viewport-status-btn"
         />
 
         <ToolbarIconButton
-          icon={<FilterCenterFocusIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<FilterCenterFocusIcon size="sm" />}
           tooltip={t("i18n-next32.viewportStatus.fitSelection")}
           tooltipPlacement="top"
           onClick={handleFitSelection}
           ariaLabel={t("i18n-next32.viewportStatus.fitSelection")}
           size="small"
-          sx={zoomButtonSx}
+          className="nt-viewport-status-btn"
         />
 
         <ToolbarIconButton
-          icon={<MapIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<MapIcon size="sm" />}
           tooltip={t("i18n-cont-panels-12.toolbar.miniMap")}
           tooltipPlacement="top"
           onClick={toggleMiniMap}
@@ -259,20 +177,20 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
           aria-pressed={miniMapVisible}
           active={miniMapVisible}
           size="small"
-          sx={zoomButtonSx}
+          className="nt-viewport-status-btn"
           data-testid="viewport-minimap-toggle"
         />
 
         {onTogglePortLabels ? (
           <ToolbarIconButton
-            icon={<LabelOutlinedIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+            icon={<LabelOutlinedIcon size="sm" />}
             tooltip={showPortLabels ? t("i18n-next32.viewportStatus.hidePortLabels") : t("i18n-next32.viewportStatus.showPortLabels")}
             tooltipPlacement="top"
             onClick={onTogglePortLabels}
             ariaLabel={showPortLabels ? t("i18n-next32.viewportStatus.hidePortLabels") : t("i18n-next32.viewportStatus.showPortLabels")}
             aria-pressed={showPortLabels}
             size="small"
-            sx={zoomButtonSx}
+            className="nt-viewport-status-btn"
           />
         ) : null}
       </FlexRow>

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const listQuery = jest.fn();
 const createLinkCode = jest.fn();
@@ -27,9 +26,9 @@ function renderCard() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ConnectedAccountsSettings />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

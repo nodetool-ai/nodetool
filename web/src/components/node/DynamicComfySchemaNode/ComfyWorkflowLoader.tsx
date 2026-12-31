@@ -7,23 +7,8 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
-import {
-  Dialog,
-  ToolbarIconButton,
-  TextInput,
-  Checkbox,
-  FlexColumn,
-  FlexRow,
-  DropZone,
-  Text,
-  Caption,
-  ScrollArea,
-  AlertBanner,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE
-} from "../../ui_primitives";
+import { UploadFileIcon } from "@nodetool-ai/ui/icons";
+import { Dialog, ToolbarIconButton, TextInput, Checkbox, FlexColumn, FlexRow, DropZone, Text, Caption, ScrollArea, AlertBanner, SPACING, ICON_SIZE } from "../../ui_primitives";
 import { useNodes, useNodeStoreRef } from "../../../contexts/NodeContext";
 import { NodeData } from "../../../stores/NodeData";
 import {
@@ -36,6 +21,7 @@ import {
 import { normalizeDynamicSlots } from "../../../utils/dynamicSlots";
 import { replaceDynamicSlots } from "../../../utils/replaceDynamicSlots";
 import { isString } from "../../../utils/typePredicates";
+import "./ComfyWorkflowLoader.css";
 
 /** Wait this long after the last keystroke before parsing pasted JSON. */
 const PARSE_DEBOUNCE_MS = 300;
@@ -234,16 +220,9 @@ export const ComfyWorkflowLoader: React.FC<ComfyWorkflowLoaderProps> = memo(
           title={t("i18n-next39.nodeEditor.comfy.loadWorkflow")}
           size="small"
           onClick={() => setOpen(true)}
-          sx={{
-            padding: getSpacingPx(SPACING.xs),
-            color: "var(--palette-text-secondary)",
-            "&:hover": {
-              color: "var(--palette-text-primary)",
-              backgroundColor: "var(--palette-c_overlay)"
-            }
-          }}
+          className="nt-web-comfy-workflow-loader-18ae04-sx-1"
         >
-          <UploadFileIcon sx={{ fontSize: ICON_SIZE.sm }} />
+          <UploadFileIcon size="sm" />
         </ToolbarIconButton>
 
         <Dialog
@@ -256,11 +235,11 @@ export const ComfyWorkflowLoader: React.FC<ComfyWorkflowLoaderProps> = memo(
           confirmDisabled={!schema}
           onConfirm={handleApply}
         >
-          <FlexColumn gap={SPACING.sm} sx={{ minWidth: 0 }}>
+          <FlexColumn gap={SPACING.sm} className="nt-web-comfy-workflow-loader-18ae04-sx-2">
             <Caption>
               {t("i18n-next39.nodeEditor.comfy.instructions")}
             </Caption>
-            <DropZone onFilesDrop={onFilesDrop} sx={{ p: SPACING.xs }}>
+            <DropZone onFilesDrop={onFilesDrop} className="nt-web-comfy-workflow-loader-18ae04-sx-3">
               <TextInput
                 label={t("i18n-next39.nodeEditor.comfy.workflowJson")}
                 value={text}
@@ -270,13 +249,13 @@ export const ComfyWorkflowLoader: React.FC<ComfyWorkflowLoaderProps> = memo(
                 compact
                 placeholder='{ "3": { "class_type": "KSampler", "inputs": { ... } } }'
               />
-              <FlexRow gap={SPACING.xs} align="center" sx={{ mt: SPACING.xs }}>
+              <FlexRow gap={SPACING.xs} align="center" className="nt-web-comfy-workflow-loader-18ae04-sx-4">
                 <ToolbarIconButton
                   title={t("i18n-next39.nodeEditor.comfy.chooseFile")}
                   size="small"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <UploadFileIcon sx={{ fontSize: ICON_SIZE.md }} />
+                  <UploadFileIcon size="md" />
                 </ToolbarIconButton>
                 <Caption>{t("i18n-next39.nodeEditor.comfy.dropFileHere")}</Caption>
                 <input
@@ -305,7 +284,7 @@ export const ComfyWorkflowLoader: React.FC<ComfyWorkflowLoaderProps> = memo(
                 {schema.available_params.length > 0 && (
                   <>
                     <Caption>{t("i18n-next39.nodeEditor.comfy.exposeParameters")}</Caption>
-                    <ScrollArea style={{ maxHeight: 180 }}>
+                    <ScrollArea className="nt-comfy-params-scroll">
                       <FlexColumn gap={SPACING.none}>
                         {schema.available_params.map((param) => (
                           <Checkbox

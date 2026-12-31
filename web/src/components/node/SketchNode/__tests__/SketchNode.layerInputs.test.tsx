@@ -44,40 +44,6 @@ jest.mock("@xyflow/react", () => ({
 jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn()
 }));
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => ({
-    spacing: (n: number) => `${n * 8}px`,
-    rounded: {
-      xs: "2px",
-      sm: "4px",
-      md: "6px",
-      lg: "8px",
-      xl: "12px",
-      xxl: "16px",
-      pill: "9999px",
-      circle: "50%",
-      dialog: "20px",
-      node: "8px",
-      buttonSmall: "4px",
-      buttonLarge: "6px"
-    },
-    vars: {
-      palette: {
-        grey: { 0: "#fff", 100: "#eee", 400: "#aaa", 500: "#888", 900: "#000" },
-        primary: { main: "#08f" },
-        secondary: { main: "#80f" },
-        success: { main: "#0f0" },
-        warning: { main: "#fa0" },
-        error: { main: "#f00" },
-        info: { main: "#0ff" },
-        text: { primary: "#fff", secondary: "#999", disabled: "#666" },
-        c_node_bg: "#111",
-        glass: { blur: "blur(8px)" }
-      }
-    }
-  })
-}));
 
 // ─── Hooks / stores ─────────────────────────────────────────────────────────
 jest.mock("../../../../contexts/NodeContext", () => ({
@@ -88,7 +54,16 @@ jest.mock("../../../../hooks/nodes/useSyncEdgeSelection", () => ({
 }));
 jest.mock("../../../../hooks/nodes/useSelect", () => ({
   __esModule: true,
-  default: () => ({ activeSelect: null })
+  default: (selector?: (state: { activeSelect: null; searchQuery: string; open: jest.Mock; close: jest.Mock; setSearchQuery: jest.Mock }) => unknown) => {
+    const state = {
+      activeSelect: null,
+      searchQuery: "",
+      open: jest.fn(),
+      close: jest.fn(),
+      setSearchQuery: jest.fn()
+    };
+    return selector ? selector(state) : state;
+  }
 }));
 jest.mock("../../../../hooks/useDelayedVisibility", () => ({
   useDelayedVisibility: () => false
@@ -125,7 +100,7 @@ const baseDoc = {
   metadata: { updatedAt: "2026-01-01T00:00:00Z" }
 };
 
-jest.mock("../../../sketch", () => ({
+jest.mock("../../../../editor_host/sketch/components", () => ({
   __esModule: true,
   SketchModal: () => <div data-testid="sketch-modal" />,
   useSketchStore: { getState: () => ({ setDocument: jest.fn(), document: baseDoc }) },
@@ -139,7 +114,7 @@ jest.mock("../../../sketch", () => ({
   canvasToDataUrl: () => "data:image/png;base64,x",
   loadImageWithDimensions
 }));
-jest.mock("../../../../stores/sketch/SketchInstance", () => ({
+jest.mock("../../../../editor_host/sketch/stores/SketchInstance", () => ({
   SketchProvider: ({ children }: { children: React.ReactNode }) => <div>{children}</div>
 }));
 

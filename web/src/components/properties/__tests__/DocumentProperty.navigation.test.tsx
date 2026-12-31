@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import {
   isTabInScope,
@@ -47,7 +46,7 @@ beforeEach(() => {
 const openDocument = async (expectedTabType: "text" | "document" = "text") => {
   render(
     <MemoryRouter initialEntries={["/workspace"]}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentProperty
           property={{
             name: "value",
@@ -65,7 +64,7 @@ const openDocument = async (expectedTabType: "text" | "document" = "text") => {
           propertyIndex="0"
           onChange={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
   await userEvent.click(

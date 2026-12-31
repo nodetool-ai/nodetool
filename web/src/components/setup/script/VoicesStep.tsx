@@ -38,27 +38,28 @@ import {
   Text
 } from "../../ui_primitives";
 import TTSModelSelect from "../../properties/TTSModelSelect";
-import ScriptSpeakerAvatar from "../../script/ScriptSpeakerAvatar";
-import { getScriptAgentHandler } from "../../../components/script/scriptAgentBridge";
+import ScriptSpeakerAvatar from "../../../editor_host/script/ScriptSpeakerAvatar";
+import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
-import type { ScriptSpeaker } from "../../../stores/script/ScriptStore";
-import { useVoiceSamples } from "../../../hooks/script/useVoiceSamples";
+} from "../../../editor_host/script/ScriptStore";
+import type { ScriptSpeaker } from "../../../editor_host/script/ScriptStore";
+import { useVoiceSamples } from "../../../editor_host/script/useVoiceSamples";
 import {
   paceSpeed,
   providerAppliesPace
-} from "../../../hooks/script/scriptPace";
+} from "../../../editor_host/script/scriptPace";
 import type { TTSModelValue } from "../../../stores/ApiTypes";
 import { getModelUnitPrice } from "../../../utils/modelUnitPricing";
 import type { BugReportContext } from "../../../utils/bugReportBundle";
 import ReportBugButton from "../../support/ReportBugButton";
-import { REVIEW_BLOCK, REVIEW_CONTENT_WIDTH } from "../reviewStyles";
+import { REVIEW_BLOCK_CLASS } from "../reviewStyles";
 import { useSetupVoices } from "./useSetupVoices";
 import type { SetupVoice } from "./useSetupVoices";
+import "./VoicesStep.css";
 
 /** The languages the flow offers to write and read in. */
 const LANGUAGES = [
@@ -277,13 +278,13 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
       gap={GAP.normal}
       component="section"
       aria-label={speaker.name}
-      sx={REVIEW_BLOCK}
+      className={REVIEW_BLOCK_CLASS}
     >
       {/* The portrait and colour the editor gives this speaker, so the card
           reads as the same person the review's gutter named. */}
       <FlexRow gap={GAP.normal} align="center">
         <ScriptSpeakerAvatar speaker={speaker} size={CONTROL.height.md} />
-        <FlexColumn gap={GAP.micro} sx={{ minWidth: 0 }}>
+        <FlexColumn gap={GAP.micro} className="nt-web-voices-step-0578cb-sx-1">
           <Text size="normal" weight={600} component="h3">
             {speaker.name}
           </Text>
@@ -415,7 +416,7 @@ const VoicesStepInternal: React.FC<VoicesStepProps> = ({
   return (
     <FlexColumn
       gap={GAP.spacious}
-      sx={{ width: "100%", maxWidth: REVIEW_CONTENT_WIDTH }}
+      className="nt-web-voices-step-0578cb-sx-2"
     >
       <FlexColumn gap={GAP.tight}>
         <Text size="big" component="h2">

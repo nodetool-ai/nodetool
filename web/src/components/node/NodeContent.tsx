@@ -25,11 +25,7 @@ import {
 } from "./NodeContent.helpers";
 import { useNodes } from "../../contexts/NodeContext";
 import { useConnectedEdgesSelector } from "../../hooks/nodes/useConnectedEdges";
-
-const FLEX_COLUMN_SX = {
-  position: "relative" as const,
-  minHeight: 0
-};
+import "./NodeContent.css";
 
 const NodeContent: React.FC<NodeContentProps> = ({
   id,
@@ -95,7 +91,7 @@ const NodeContent: React.FC<NodeContentProps> = ({
       <FlexColumn
         fullWidth
         fullHeight
-        sx={FLEX_COLUMN_SX}
+        className="nt-node-content-body"
       >
         <BespokeBody
           id={id}
@@ -147,7 +143,7 @@ const NodeContent: React.FC<NodeContentProps> = ({
     <FlexColumn
       fullWidth
       fullHeight
-      sx={FLEX_COLUMN_SX}
+      className="nt-node-content-body"
     >
       <HandleColumn
         id={id}

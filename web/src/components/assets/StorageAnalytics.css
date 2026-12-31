@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-storage-analytics-b874a3-styles {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-lg);
+    font-size: var(--nt-font-size-caption);
+    white-space: nowrap;
+  }
+  .nt-web-storage-analytics-b874a3-styles .storage-stats {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--nt-space-lg);
+  }
+}

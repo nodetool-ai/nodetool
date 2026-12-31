@@ -1,11 +1,12 @@
 import type { AnyGameDocument } from "@nodetool-ai/protocol";
 import type { AnyGameDocumentOp } from "@nodetool-ai/game-runtime";
 
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { Caption, EditorButton, FlexColumn, FlexRow, InspectorSection, SPACING } from "../ui_primitives";
 import { RowAction } from "./inspector/InspectorParts";
+import "./GameOverrideFields.css";
 
 interface GameOverrideFieldsProps {
   document: AnyGameDocument;
@@ -27,7 +28,7 @@ export default function GameOverrideFields({ document, sceneId, entityId, onOps 
   const generated = Boolean(generatedEntity);
   const instance = authoring.instances.find((target) => target.sceneId === sceneId && target.entityId === entityId);
   const prefab = instance ? authoring.prefabs[instance.prefabId] : null;
-  if (!generated && !detached) { return <Caption sx={{ py: SPACING.xs }}>{t("screen_game.overrides.handAuthored")}</Caption>; }
+  if (!generated && !detached) { return <Caption className="nt-web-game-override-fields-bc6359-sx-1">{t("screen_game.overrides.handAuthored")}</Caption>; }
   return <InspectorSection title={t("screen_game.overrides.title")} defaultOpen={false}>
     <Caption>{detached ? t("screen_game.overrides.detached") : t("screen_game.overrides.description")}</Caption>
     {instance && <Caption>{t("screen_game.overrides.prefab", { id: instance.prefabId })}</Caption>}
@@ -38,8 +39,8 @@ export default function GameOverrideFields({ document, sceneId, entityId, onOps 
         return <Caption key={key} color={overridden ? "primary" : undefined}>{key}: {overridden ? t("screen_game.overrides.overridden") : inherited ? t("screen_game.overrides.inherited") : t("screen_game.overrides.generated")}</Caption>;
       })}
     </FlexColumn>}
-    {overrides.map((override) => <FlexRow key={JSON.stringify(override.path)} gap={SPACING.xs} align="center" sx={{ width: "100%", minWidth: 0 }}>
-      <Caption sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{t("screen_game.overrides.pathOverridden", { path: override.path.join(".") })} {override.remove ? t("screen_game.overrides.removed") : JSON.stringify(override.value)}</Caption>
+    {overrides.map((override) => <FlexRow key={JSON.stringify(override.path)} gap={SPACING.xs} align="center" className="nt-web-game-override-fields-bc6359-sx-2">
+      <Caption className="nt-web-game-override-fields-bc6359-sx-3">{t("screen_game.overrides.pathOverridden", { path: override.path.join(".") })} {override.remove ? t("screen_game.overrides.removed") : JSON.stringify(override.value)}</Caption>
       <RowAction icon={<RestartAltIcon />} label={t("screen_game.overrides.resetPath", { path: override.path.join(".") })}
         onClick={() => onOps([{ op: "reset_override", scene_id: sceneId, entity_id: entityId, path: override.path }])} />
     </FlexRow>)}

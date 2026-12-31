@@ -1,0 +1,63 @@
+@layer nt.editors {
+  .nt-web-dynamic-replicate-content-6d3439-sx-1 {
+    position: relative;
+    min-height: 0;
+  }
+
+  .nt-web-dynamic-replicate-content-6d3439-sx-2 {
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+    opacity: 0.7;
+  }
+
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 {
+    flex: 1 1 auto;
+    min-height: 80px;
+    overflow: visible;
+    visibility: visible;
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .node-inputs {
+    visibility: visible;
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .node-property {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .node-property * {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .node-property .react-flow__handle {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .node-property .property-label {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .node-property .property-label label {
+    visibility: visible;
+    opacity: 1;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .node-property .property-input-container {
+    visibility: visible;
+    opacity: 1;
+  }
+  .nt-web-dynamic-replicate-content-6d3439-sx-3 .action-icons {
+    display: none;
+  }
+
+  .nt-web-dynamic-replicate-content-6d3439-sx-4 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-dynamic-replicate-content-6d3439-sx-5 {
+    flex-shrink: 0;
+    margin-top: var(--nt-space-micro);
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+}

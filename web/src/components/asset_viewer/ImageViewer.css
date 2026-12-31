@@ -1,0 +1,55 @@
+@layer nt.editors {
+  .nt-web-image-viewer-c22357-sx-1 {
+    color: inherit;
+    text-align: inherit;
+    text-shadow: inherit;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-image-viewer-c22357-styles {
+    width: 100%;
+    height: calc(100% - 120px);
+    overflow: hidden;
+    margin: 0;
+    position: relative;
+    z-index: var(--nt-z-base);
+    pointer-events: auto;
+  }
+  .nt-web-image-viewer-c22357-styles .image-info {
+    position: absolute;
+    bottom: 0;
+    right: var(--nt-space-md);
+    z-index: var(--nt-z-overlay);
+    color: var(--nt-color-text);
+    text-shadow: 0 0 var(--nt-space-micro) var(--nt-color-bg);
+    text-align: right;
+  }
+  .nt-web-image-viewer-c22357-styles .image-viewer-surface {
+    margin: 0;
+    height: 100%;
+    width: 100%;
+    top: 0;
+    display: block;
+    background-color: var(--nt-color-bg);
+    background-image:
+      linear-gradient(45deg, var(--nt-color-action-hover) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--nt-color-action-hover) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--nt-color-action-hover) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--nt-color-action-hover) 75%);
+    background-size: var(--nt-space-lg) var(--nt-space-lg);
+    background-position:
+      0 0,
+      0 var(--nt-space-sm),
+      var(--nt-space-sm) calc(var(--nt-space-sm) * -1),
+      calc(var(--nt-space-sm) * -1) 0;
+  }
+  .nt-web-image-viewer-c22357-styles .image-viewer-img {
+    position: absolute;
+    transform: translate(0px, 0px);
+    cursor: grab;
+    object-fit: contain;
+    width: 100%;
+    height: 100%;
+  }
+}

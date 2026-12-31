@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Inline Images card inside the Studio Make thread.
  *
@@ -9,13 +8,9 @@
  */
 
 import { useCallback, useMemo, useState } from "react";
-import { useTheme } from "@mui/material/styles";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import MovieRoundedIcon from "@mui/icons-material/MovieRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
+import { DownloadRoundedIcon, MovieRoundedIcon, RefreshRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
-  BORDER_RADIUS,
   Box,
   Card,
   Dialog,
@@ -23,7 +18,6 @@ import {
   FlexColumn,
   FlexRow,
   MagicGenerationFill,
-  MOTION,
   ResponsiveImage,
   SPACING,
   StatusPill,
@@ -34,6 +28,7 @@ import {
   type GenerationActivity
 } from "../stores/GenerationActivityStore";
 import { resolveMediaUri } from "../utils/resolveMediaUri";
+import "./StudioImagesCard.css";
 
 export interface StudioImagesCardProps {
   title: string;
@@ -65,7 +60,6 @@ export const StudioImagesCard = ({
   onMakeMore,
   onAnimateImage
 }: StudioImagesCardProps) => {
-  const theme = useTheme();
   const generations = useGenerationActivityStore((state) => state.generations);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -147,16 +141,12 @@ export const StudioImagesCard = ({
       <Card
         variant="outlined"
         padding="none"
-        sx={{
-          borderRadius: BORDER_RADIUS.lg,
-          backgroundColor: theme.vars.palette.background.paper,
-          overflow: "hidden"
-        }}
+        className="nt-web-studio-images-card-3773a9-sx-1"
       >
         <FlexRow
           align="center"
           gap={SPACING.sm}
-          sx={{ px: SPACING.md, pt: SPACING.md }}
+          className="nt-web-studio-images-card-3773a9-sx-2"
         >
           <Text size="small" weight={600} truncate>
             {title}
@@ -164,25 +154,18 @@ export const StudioImagesCard = ({
           <Text
             size="smaller"
             color="secondary"
-            sx={{ flex: 1, whiteSpace: "nowrap" }}
+            className="nt-web-studio-images-card-3773a9-sx-3"
           >
             {requestIds.length} pictures · {modelLabel}
           </Text>
           <StatusPill tone={pillTone}>{pillLabel}</StatusPill>
         </FlexRow>
 
-        <FlexColumn gap={SPACING.md} sx={{ p: SPACING.md }}>
+        <FlexColumn gap={SPACING.md} padding={SPACING.md}>
           {firstError && <AlertBanner severity="error">{firstError}</AlertBanner>}
 
           <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-              gap: SPACING.sm,
-              "@media (max-width: 560px)": {
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))"
-              }
-            }}
+            className="nt-web-studio-images-card-3773a9-sx-4"
           >
             {items.map(({ id, activity }, index) => {
               const assetId = activity?.assetIds[0] ?? null;
@@ -199,50 +182,20 @@ export const StudioImagesCard = ({
                       : undefined
                   }
                   onClick={assetId ? () => setPreviewIndex(index) : undefined}
-                  sx={[
-                    {
-                      position: "relative",
-                      aspectRatio: "1 / 1",
-                      p: 0,
-                      borderRadius: BORDER_RADIUS.md,
-                      backgroundColor: theme.vars.palette.action.hover,
-                      border: assetId
-                        ? "1px solid transparent"
-                        : `1px dashed ${theme.vars.palette.divider}`,
-                      overflow: "hidden",
-                      cursor: assetId ? "pointer" : "default",
-                      transition: `border-color ${MOTION.fast}`
-                    },
-                    Boolean(assetId) && {
-                      "&:hover": {
-                        borderColor: theme.vars.palette.primary.main
-                      }
-                    }
-                  ]}
+                  data-has-asset={assetId ? "true" : undefined}
+                  className="nt-studio-images-tile"
                 >
                   {assetId ? (
                     <ResponsiveImage
                       locator={`asset://${assetId}`}
                       alt={`${title} picture ${index + 1}`}
-                      sx={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      className="nt-web-studio-images-card-3773a9-sx-5"
                     />
                   ) : null}
                   {generating && <MagicGenerationFill />}
                   <Box
                     component="span"
-                    sx={{
-                      position: "absolute",
-                      left: 4,
-                      bottom: 4,
-                      px: 0.6,
-                      borderRadius: BORDER_RADIUS.sm,
-                      backgroundColor:
-                        theme.vars.palette.c_scrim ??
-                        theme.vars.palette.common.black,
-                      color: theme.vars.palette.common.white,
-                      fontFamily: "var(--font-mono)",
-                      fontSize: theme.typography.caption.fontSize
-                    }}
+                    className="nt-web-studio-images-card-3773a9-sx-6"
                   >
                     {index + 1}
                   </Box>
@@ -256,10 +209,7 @@ export const StudioImagesCard = ({
           align="center"
           gap={SPACING.sm}
           wrap
-          sx={{
-            p: SPACING.md,
-            borderTop: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-studio-images-card-3773a9-sx-7"
         >
           <EditorButton
             size="small"
@@ -269,10 +219,7 @@ export const StudioImagesCard = ({
             disabled={readyAssets.length === 0 || downloading}
             loading={downloading}
             onClick={() => void handleDownloadAll()}
-            sx={{
-              borderColor: theme.vars.palette.divider,
-              color: theme.vars.palette.text.primary
-            }}
+            className="nt-studio-images-outlined-btn"
           >
             Download all
           </EditorButton>
@@ -283,10 +230,7 @@ export const StudioImagesCard = ({
             startIcon={<RefreshRoundedIcon />}
             disabled={isRunning}
             onClick={onMakeMore}
-            sx={{
-              borderColor: theme.vars.palette.divider,
-              color: theme.vars.palette.text.primary
-            }}
+            className="nt-studio-images-outlined-btn"
           >
             Make 4 more
           </EditorButton>
@@ -337,24 +281,12 @@ export const StudioImagesCard = ({
       >
         {previewAssetId && (
           <Box
-            sx={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              maxHeight: "70vh",
-              overflow: "hidden",
-              borderRadius: BORDER_RADIUS.md
-            }}
+            className="nt-web-studio-images-card-3773a9-sx-8"
           >
             <ResponsiveImage
               locator={`asset://${previewAssetId}`}
               alt={title}
-              sx={{
-                maxWidth: "100%",
-                maxHeight: "70vh",
-                objectFit: "contain",
-                borderRadius: BORDER_RADIUS.md
-              }}
+              className="nt-web-studio-images-card-3773a9-sx-9"
             />
           </Box>
         )}

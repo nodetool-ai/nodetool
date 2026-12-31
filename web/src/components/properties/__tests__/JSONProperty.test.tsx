@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Property } from "../../../stores/ApiTypes";
 import JSONProperty from "../JSONProperty";
 
@@ -35,7 +34,7 @@ const property = {
 } as unknown as Property;
 
 const renderJson = (data: string) => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <JSONProperty
       property={property}
       propertyIndex="0"
@@ -44,7 +43,7 @@ const renderJson = (data: string) => (
       nodeId="node1"
       nodeType="nodetool.constant.JSON"
     />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 describe("JSONProperty", () => {

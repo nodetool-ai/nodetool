@@ -1,7 +1,7 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ContextMenu, Divider, ListSubheader } from "../ui_primitives";
+import { ContextMenu, Divider } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { Workflow } from "../../stores/ApiTypes";
@@ -10,11 +10,7 @@ import {
   useIsWorkflowFavorite
 } from "../../stores/FavoriteWorkflowsStore";
 import { useWorkflowActions } from "../../stores/WorkflowActionsStore";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import StarIcon from "@mui/icons-material/Star";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
+import { ContentCopyIcon, DeleteOutlineIcon as DeleteIcon, EditOutlinedIcon as EditIcon, StarIcon, StarBorderIcon } from "@nodetool-ai/ui/icons";
 
 const WorkflowContextMenu: React.FC = () => {
   const { t } = useTranslation();
@@ -78,7 +74,7 @@ const WorkflowContextMenu: React.FC = () => {
       onContextMenu={(event) => event.preventDefault()}
       position={menuPosition}
     >
-      <ListSubheader>{payload.name}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{payload.name}</li>
       <ContextMenuItem
         onClick={handleToggleFavorite}
         label={isFavorite ? t("screen_editor.removeFromFavorites") : t("screen_editor.addToFavorites")}

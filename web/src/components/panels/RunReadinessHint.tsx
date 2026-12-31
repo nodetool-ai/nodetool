@@ -6,7 +6,7 @@
  */
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import KeyIcon from "@mui/icons-material/Key";
+import { KeyIcon } from "@nodetool-ai/ui/icons";
 import { formatUsd } from "@nodetool-ai/model-pricing";
 import type { WorkflowCostEstimateDetail } from "@nodetool-ai/node-sdk/cost-estimate";
 import { useWorkflowRunReadiness } from "../../hooks/useWorkflowRunReadiness";

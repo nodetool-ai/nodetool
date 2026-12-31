@@ -5,16 +5,15 @@
  * Store state is seeded AFTER render so `getState()` routes to the mounted
  * provider's instance.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { followScrollLeft } from "../followPlayhead";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { followScrollLeft } from "@nodetool-ai/timeline-editor/tracks";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
@@ -43,11 +42,11 @@ describe("followScrollLeft", () => {
 
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const sizeScrollArea = (): HTMLElement => {

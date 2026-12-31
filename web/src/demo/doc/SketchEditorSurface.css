@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-demo-sketch-editor {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-demo-sketch-editor-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-demo-sketch-editor-canvas {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    padding: var(--nt-space-xs);
+    background-color: var(--nt-color-bg);
+  }
+}

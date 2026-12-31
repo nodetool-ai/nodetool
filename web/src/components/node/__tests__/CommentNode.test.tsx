@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Node, NodeProps } from "@xyflow/react";
-import mockTheme from "../../../__mocks__/themeMock";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import type { NodeData } from "../../../stores/NodeData";
 import CommentNode from "../CommentNode";
@@ -96,9 +95,9 @@ const nodeProps = (properties: Record<string, unknown>) =>
   }) as unknown as NodeProps<Node<NodeData>>;
 
 const renderComment = (properties: Record<string, unknown>) => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <CommentNode {...nodeProps(properties)} />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 describe("CommentNode", () => {

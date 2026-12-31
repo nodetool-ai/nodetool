@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-google-workspace-card-dbf8b0-sx-1 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-google-workspace-card-dbf8b0-sx-2 {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+
+  .nt-web-google-workspace-card-dbf8b0-sx-3 {
+    min-width: 0;
+  }
+
+  .nt-web-google-workspace-card-dbf8b0-sx-4 {
+    line-height: 1.5;
+  }
+
+  .nt-web-google-workspace-card-dbf8b0-sx-5 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

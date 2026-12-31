@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-antigravity-card-255ec8-sx-1 {
+    padding: var(--nt-space-xl);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-antigravity-card-255ec8-sx-1:last-child {
+    border-bottom: 0;
+  }
+
+  .nt-web-antigravity-card-255ec8-sx-2 {
+    line-height: 1.5;
+  }
+
+  .nt-web-antigravity-card-255ec8-sx-3 {
+    align-self: flex-start;
+  }
+}

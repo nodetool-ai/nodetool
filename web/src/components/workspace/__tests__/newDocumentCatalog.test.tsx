@@ -11,9 +11,9 @@ jest.mock("../../../contexts/WorkflowManagerContext", () => ({ useWorkflowManage
 jest.mock("../../../stores/GlobalChatStore", () => ({ __esModule: true, default: (select: (state: unknown) => unknown) => select({ createNewThread }) }));
 jest.mock("../../../stores/NotificationStore", () => ({ useNotificationStore: (select: (state: unknown) => unknown) => select({ addNotification: jest.fn() }) }));
 jest.mock("../../../hooks/useTimelineSequence", () => ({ useCreateTimeline: () => ({ mutateAsync }) }));
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({ useCreateStoryboard: () => ({ mutateAsync }), useInstallExampleStoryboard: () => ({ mutateAsync }) }));
-jest.mock("../../../hooks/script/useScripts", () => ({ useCreateScript: () => ({ mutateAsync }) }));
-jest.mock("../../../hooks/jsScript/useJsScripts", () => ({ useCreateJsScript: () => ({ mutateAsync }) }));
+jest.mock("../../../editor_host/storyboard/useStoryboards", () => ({ useCreateStoryboard: () => ({ mutateAsync }), useInstallExampleStoryboard: () => ({ mutateAsync }) }));
+jest.mock("../../../editor_host/script/useScripts", () => ({ useCreateScript: () => ({ mutateAsync }) }));
+jest.mock("../../../editor_host/jsScript/useJsScripts", () => ({ useCreateJsScript: () => ({ mutateAsync }) }));
 jest.mock("../../../hooks/skills/useSkills", () => ({ useCreateSkill: () => ({ mutateAsync }) }));
 jest.mock("../../../hooks/useApplications", () => ({ useCreateApplication: () => ({ mutateAsync }) }));
 

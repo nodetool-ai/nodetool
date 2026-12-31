@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: {
@@ -12,7 +11,7 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
 }));
 
 const mockRetryFailedRequest = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(),
     generateClip: jest.fn(),
@@ -21,9 +20,9 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import StoryboardQueueOverlay from "../StoryboardQueueOverlay";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+import StoryboardQueueOverlay from "../../../editor_host/storyboard/StoryboardQueueOverlay";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const BOARD = "qo-board";
 
@@ -46,13 +45,13 @@ const renderOverlay = (
   readOnly = false
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardQueueOverlay
         boardId={BOARD}
         onReviewCompleted={onReviewCompleted}
         readOnly={readOnly}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("StoryboardQueueOverlay", () => {

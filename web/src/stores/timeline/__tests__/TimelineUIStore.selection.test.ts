@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from "@jest/globals";
-import { useTimelineUIStore } from "../TimelineUIStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 
 describe("TimelineUIStore — selection", () => {
   beforeEach(() => {

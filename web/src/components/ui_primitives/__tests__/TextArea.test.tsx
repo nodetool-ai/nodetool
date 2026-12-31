@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import userEvent from "@testing-library/user-event";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TextArea } from "../TextArea";
 
 jest.mock("../../text_assist/TextAssistButton", () => ({
@@ -13,7 +12,7 @@ jest.mock("../../text_assist/TextAssistButton", () => ({
 }));
 
 const renderWithTheme = (component: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 describe("TextArea", () => {
   it("renders a multiline field that reports its text", async () => {
@@ -46,9 +45,9 @@ describe("TextArea", () => {
     ).not.toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextArea label="Notes" value="" onChange={jest.fn()} disabled />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.queryByRole("button", { name: "Open the writing assistant" })

@@ -1,0 +1,52 @@
+@layer nt.editors {
+  .nt-web-workflow-editor-surface-d4eed0-sx-1 {
+    position: relative;
+    flex-shrink: 0;
+    align-self: center;
+    box-sizing: border-box;
+    width: calc(100% - var(--nt-space-xs));
+    max-width: 720px;
+    margin-top: var(--nt-space-md);
+    margin-bottom: var(--nt-space-md);
+    padding: var(--nt-space-lg);
+    background-color: var(--nt-color-surface);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-workflow-editor-surface-d4eed0-sx-2 {
+    position: absolute;
+    top: var(--nt-space-sm);
+    right: var(--nt-space-sm);
+  }
+
+  .nt-web-workflow-editor-surface-d4eed0-sx-3 {
+    position: absolute;
+    top: var(--nt-space-md);
+    left: var(--nt-space-md);
+    right: var(--nt-space-md);
+    max-width: 640px;
+    margin: 0 auto;
+  }
+
+  .nt-workflow-editor-canvas-host {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-workflow-editor-subgraph-overlay {
+    position: absolute;
+    inset: 0;
+  }
+
+  .nt-workflow-editor-chain-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+}

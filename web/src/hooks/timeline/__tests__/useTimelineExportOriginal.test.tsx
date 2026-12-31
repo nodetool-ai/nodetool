@@ -2,58 +2,41 @@
  * The browser export decodes each clip from the original file, never from
  * the all-intra preview proxy the live preview plays (F11).
  */
-import { act, renderHook } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { renderHook } from "../../../test-utils/renderTimeline";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineInstance";
 
 const renderTimelineMock = jest.fn();
 
-jest.mock("../../../components/timeline/render/TimelineRenderer", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/TimelineRenderer", () => ({
   renderTimeline: (options: unknown) => renderTimelineMock(options)
 }));
 
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
-  useTimelineStoreApi: () => ({
-    getState: () => ({
-      tracks: [],
-      clips: [{ id: "shot", startMs: 0, durationMs: 1000 }],
-      mediaTracks: [],
-      width: 1920,
-      height: 1080,
-      fps: 30,
-      durationMs: 1000,
-      tempo: undefined,
-      camera2d: undefined
-    })
-  })
-}));
-
 jest.mock("../../../stores/AssetStore", () => ({
-  useAssetStore: (
-    selector: (state: Record<string, unknown>) => unknown
-  ) =>
-    selector({
+  useAssetStore: {
+    getState: () => ({
       get: async (id: string) => ({
         id,
         content_type: "video/mp4",
         get_url: `/api/storage/user-1/${id}.mp4`,
         proxy_status: "ready",
         proxy_url: `/api/storage/user-1/${id}_proxy.mp4?v=abc`
-      }),
-      createAsset: jest.fn(),
-      update: jest.fn()
+      })
     })
+  }
 }));
 
-jest.mock("../../../stores/NotificationStore", () => ({
-  useNotificationStore: { getState: () => ({ addNotification: jest.fn() }) }
-}));
-
-import { useTimelineExport } from "../useTimelineExport";
+import { useTimelineExport } from "@nodetool-ai/timeline-editor/hooks/useTimelineExport";
 
 describe("useTimelineExport", () => {
   beforeAll(() => {
+    useTimelineStore.setState({ durationMs: 1000 });
+    jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     URL.createObjectURL = jest.fn(() => "blob:export");
     URL.revokeObjectURL = jest.fn();
   });
+
+  afterAll(() => { jest.restoreAllMocks(); });
 
   it("resolves clip media to the original, not the preview proxy", async () => {
     const resolved: Array<string | undefined> = [];

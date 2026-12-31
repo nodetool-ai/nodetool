@@ -1,7 +1,7 @@
 import React, { useCallback, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Caption, ToolbarIconButton, Box, SPACING, getSpacingPx, ICON_SIZE } from "../../ui_primitives";
-import RefreshIcon from "@mui/icons-material/Refresh";
+import { Caption, ToolbarIconButton, Box, ICON_SIZE } from "../../ui_primitives";
+import { RefreshIcon } from "@nodetool-ai/ui/icons";
 import { useNodeStoreRef } from "../../../contexts/NodeContext";
 import { BASE_URL } from "../../../stores/BASE_URL";
 import { resolveReplicateSchemaClient } from "../../../utils/replicateDynamicSchema";
@@ -11,6 +11,7 @@ import {
 } from "../../../utils/dynamicSlots";
 import { replaceDynamicSlots } from "../../../utils/replaceDynamicSlots";
 import { NodeData } from "../../../stores/NodeData";
+import "./ReplicateSchemaLoader.css";
 
 export { DYNAMIC_REPLICATE_NODE_TYPE } from "../../../constants/nodeTypes";
 
@@ -116,34 +117,20 @@ export const ReplicateSchemaLoader: React.FC<ReplicateSchemaLoaderProps> = memo(
     ]);
 
     return (
-      <Box sx={{ display: "inline-flex", alignItems: "center" }}>
+      <Box className="nt-web-replicate-schema-loader-177870-sx-1">
         <ToolbarIconButton
           title={t("i18n-next39.nodeEditor.schemaLoader.reloadSchema")}
           size="small"
           loading={loading}
           onClick={() => void handleLoad(true)}
-          sx={{
-            padding: getSpacingPx(SPACING.xs),
-            color: "var(--palette-text-secondary)",
-            "&:hover": {
-              color: "var(--palette-text-primary)",
-              backgroundColor: "var(--palette-action-hover)"
-            }
-          }}
+          className="nt-web-replicate-schema-loader-177870-sx-2"
         >
-          <RefreshIcon sx={{ fontSize: ICON_SIZE.sm }} />
+          <RefreshIcon size="sm" />
         </ToolbarIconButton>
         {error && (
           <Caption
             color="error"
-            sx={{
-              position: "absolute",
-              right: 0,
-              top: 0,
-              textAlign: "right",
-              transform: "translateX(120%)",
-              whiteSpace: "nowrap"
-            }}
+            className="nt-web-replicate-schema-loader-177870-sx-3"
           >
             {error}
           </Caption>

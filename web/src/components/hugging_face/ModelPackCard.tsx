@@ -1,27 +1,8 @@
 import React, { memo, useState, useMemo, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  Text,
-  Caption,
-  EditorButton,
-  ToolbarIconButton,
-  Chip,
-  Box,
-  FlexRow,
-  ProgressBar,
-  Collapse,
-  MOTION,
-  Card,
-  BORDER_RADIUS,
-  ListGroup,
-  ListItemRow,
-  ICON_SIZE
-} from "../ui_primitives";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import DownloadIcon from "@mui/icons-material/Download";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import InventoryIcon from "@mui/icons-material/Inventory";
+import { Text, Caption, EditorButton, ToolbarIconButton, Chip, Box, FlexRow, ProgressBar, Collapse, Card, ListGroup, ListItemRow } from "../ui_primitives";
+import { ExpandMoreIcon, DownloadIcon, CheckCircleIcon, InventoryIcon } from "@nodetool-ai/ui/icons";
 import { ModelPack, UnifiedModel } from "../../stores/ApiTypes";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import { formatBytes } from "../../utils/modelFormatting";
@@ -34,6 +15,7 @@ import {
 } from "../../utils/hfCache";
 import { Tooltip } from "../ui_primitives";
 import { useModelDownloadTarget } from "../../hooks/useModelDownloadTarget";
+import "./ModelPackCard.css";
 
 interface ModelPackCardProps {
   pack: ModelPack;
@@ -139,40 +121,32 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
       padding="none"
       variant="outlined"
       radius="sm"
-      sx={{
-        mb: 2,
-        transition: MOTION.border,
-        "&:hover": {
-          borderColor: "text.disabled"
-        }
-      }}
+      className="nt-web-model-pack-card-ea6c68-sx-1"
     >
-      <Box sx={{ p: 2, pb: 1 }}>
+      <Box className="nt-web-model-pack-card-ea6c68-sx-2">
         <FlexRow align="flex-start" gap={2}>
           <InventoryIcon
-            sx={{
-              color: allDownloaded
-                ? "var(--palette-success-main)"
-                : "var(--palette-primary-main)",
-              fontSize: 32,
-              mt: 0.5
-            }}
+            className={`nt-web-model-pack-card-ea6c68-sx-3 ${
+              allDownloaded
+                ? "nt-web-model-pack-card-ea6c68-sx-3--downloaded"
+                : "nt-web-model-pack-card-ea6c68-sx-3--primary"
+            }`}
           />
-          <Box flex={1}>
-            <FlexRow align="center" gap={1} mb={0.5}>
+          <Box className="nt-web-model-pack-card-ea6c68-sx-4">
+            <FlexRow align="center" gap={1} className="model-pack-card-title-row">
               <Text size="normal" weight={600}>
                 {pack.title}
               </Text>
               {allDownloaded && (
                 <CheckCircleIcon
-                  sx={{ color: "var(--palette-success-main)", fontSize: ICON_SIZE.lg }}
+                  className="nt-web-model-pack-card-ea6c68-sx-5"
                 />
               )}
             </FlexRow>
             <Text
               size="small"
               color="secondary"
-              sx={{ mb: 1 }}
+              className="nt-web-model-pack-card-ea6c68-sx-6"
             >
               {pack.description}
             </Text>
@@ -201,7 +175,7 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
         </FlexRow>
 
         {isDownloading && (
-          <Box mt={2}>
+          <Box className="nt-web-model-pack-card-ea6c68-sx-7">
             <ProgressBar
               value={downloadProgress}
               showValue={false}
@@ -217,7 +191,7 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
         )}
       </Box>
 
-      <FlexRow align="center" justify="space-between" sx={{ px: 2, pb: 2, pt: 0 }}>
+      <FlexRow align="center" justify="space-between" className="nt-web-model-pack-card-ea6c68-sx-8">
         <Tooltip
           title={
             pack.total_size
@@ -237,10 +211,7 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
             onClick={handleDownloadAll}
             disabled={allDownloaded}
             loading={isDownloading}
-            sx={{
-              textTransform: "none",
-              fontWeight: 600
-            }}
+            className="nt-web-model-pack-card-ea6c68-sx-9"
           >
             {allDownloaded
               ? t("i18n-next55.modelPack.allDownloaded")
@@ -260,20 +231,19 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
               : t("i18n-next55.modelPack.expandDetails")
           }
           onClick={handleToggleExpanded}
-          sx={{
-            transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
-            transition: MOTION.transform
-          }}
+          className={`nt-web-model-pack-card-ea6c68-sx-10${
+            expanded ? " nt-web-model-pack-card-ea6c68-sx-10--expanded" : ""
+          }`}
           size="small"
         />
       </FlexRow>
 
       <Collapse in={expanded}>
-        <Box px={2} pb={2}>
+        <Box className="nt-web-model-pack-card-ea6c68-sx-11">
           <Text
             size="small" weight={500}
             color="secondary"
-            sx={{ mb: 1 }}
+            className="nt-web-model-pack-card-ea6c68-sx-6"
           >
             {t("i18n-next55.modelPack.includedModels")}
           </Text>
@@ -283,26 +253,16 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
                 key={model.id}
                 primary={model.name || model.id}
                 secondary={`${model.repo_id}/${model.path}`}
-                sx={{
-                  py: 0.5,
-                  px: 1,
-                  backgroundColor: "background.default",
-                  borderRadius: BORDER_RADIUS.xs,
-                  mb: 0.5
-                }}
+                className="nt-web-model-pack-card-ea6c68-sx-12"
               >
                 {downloadedModels.has(model.id) && (
                   <CheckCircleIcon
-                    sx={{
-                      color: "var(--palette-success-main)",
-                      fontSize: ICON_SIZE.md,
-                      ml: 1
-                    }}
+                    className="nt-web-model-pack-card-ea6c68-sx-13"
                   />
                 )}
                 {model.size_on_disk && (
                   <Caption
-                    sx={{ color: "var(--palette-grey-500)", ml: 1 }}
+                    className="nt-web-model-pack-card-ea6c68-sx-14"
                   >
                     {formatBytes(model.size_on_disk)}
                   </Caption>

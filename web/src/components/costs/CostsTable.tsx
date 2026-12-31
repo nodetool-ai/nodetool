@@ -1,20 +1,7 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import {
-  Box,
-  FlexRow,
-  FlexColumn,
-  Text,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE,
-  EmptyState,
-  EYEBROW
-} from "../ui_primitives";
+import { ArrowDropDownIcon } from "@nodetool-ai/ui/icons";
+import { Box, FlexRow, FlexColumn, Text, SPACING, EmptyState } from "../ui_primitives";
 import { CostNodeIcon } from "./CostNodeIcon";
 import {
   groupExecutions,
@@ -29,105 +16,72 @@ import {
   type GroupByKey,
   type GroupRow
 } from "./costsData";
+import "./CostsTable.css";
 
 interface CostsTableProps {
   executions: Execution[];
   groupBy: GroupByKey;
 }
 
-const EXEC_GRID =
-  "minmax(180px, 2.2fr) minmax(120px, 1.5fr) minmax(150px, 1.7fr) 86px 74px 72px 132px 92px";
-const GROUP_GRID = "minmax(200px, 2fr) 120px minmax(160px, 2fr) 100px";
-
 const HeaderText: React.FC<
   React.PropsWithChildren<{ align?: "left" | "right" }>
-> = ({ children, align = "left" }) => {
-  const theme = useTheme();
-  return (
-    <Text
-      size="smaller"
-      weight={600}
-      sx={{
-        ...EYEBROW,
-        color: theme.vars.palette.text.disabled,
-        textAlign: align,
-        whiteSpace: "nowrap"
-      }}
-    >
-      {children}
-    </Text>
-  );
-};
+> = ({ children, align = "left" }) => (
+  <Text
+    size="smaller"
+    weight={600}
+    data-align={align}
+    className="nt-web-costs-table-2c018c-sx-1"
+  >
+    {children}
+  </Text>
+);
 
 const ProviderModel: React.FC<{
   providerId: Execution["providerId"];
   model: string;
-}> = ({ providerId, model }) => {
-  const theme = useTheme();
-  return (
-    <FlexRow gap={1} align="center" sx={{ minWidth: 0 }}>
-      <Box
-        sx={{
-          width: 9,
-          height: 9,
-          borderRadius: BORDER_RADIUS.sm,
-          flexShrink: 0,
-          backgroundColor: providerColor(providerId)
-        }}
-      />
-      <Text size="small" sx={{ color: theme.vars.palette.text.primary }}>
-        {providerLabel(providerId)}
-      </Text>
-      <Text size="smaller" family="secondary" color="secondary" truncate>
-        {model}
-      </Text>
-    </FlexRow>
-  );
-};
+}> = ({ providerId, model }) => (
+  <FlexRow gap={1} align="center" className="nt-web-costs-table-2c018c-sx-2">
+    <Box
+      style={{ backgroundColor: providerColor(providerId) }}
+      className="nt-web-costs-table-2c018c-sx-3"
+    />
+    <Text size="small" className="nt-costs-table-text-primary">
+      {providerLabel(providerId)}
+    </Text>
+    <Text size="smaller" family="secondary" color="secondary" truncate>
+      {model}
+    </Text>
+  </FlexRow>
+);
 
-const ExecutionRows: React.FC<{ rows: Execution[] }> = ({ rows }) => {
-  const theme = useTheme();
-  return (
-    <>
-      {rows.map((e) => (
+const ExecutionRows: React.FC<{ rows: Execution[] }> = ({ rows }) => (
+  <>
+    {rows.map((e) => {
+      const statusTone = e.status === "ok" ? "ok" : "error";
+      return (
         <Box
           key={e.id}
-          sx={{
-            display: "grid",
-            gridTemplateColumns: EXEC_GRID,
-            alignItems: "center",
-            columnGap: getSpacingPx(SPACING.xl),
-            padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)}`,
-            borderTop: `1px solid ${theme.vars.palette.divider}`,
-            transition: MOTION.background,
-            "&:hover": { backgroundColor: theme.vars.palette.action.hover }
-          }}
+          data-mode="execution"
+          className="nt-web-costs-table-2c018c-sx-4"
         >
           {/* node */}
-          <FlexRow gap={SPACING.sm} align="center" sx={{ minWidth: 0 }}>
+          <FlexRow gap={SPACING.sm} align="center" className="nt-web-costs-table-2c018c-sx-2">
             <FlexRow
               align="center"
               justify="center"
-              sx={{
-                width: 30,
-                height: 30,
-                borderRadius: BORDER_RADIUS.lg,
-                flexShrink: 0,
-                backgroundColor: theme.vars.palette.action.hover,
-                color: theme.vars.palette.text.secondary
-              }}
+              className="nt-web-costs-table-2c018c-sx-5"
             >
               <CostNodeIcon
                 category={e.category}
-                sx={{ fontSize: ICON_SIZE.sm }}
+                className="nt-web-costs-table-2c018c-sx-6"
               />
             </FlexRow>
-            <FlexColumn sx={{ minWidth: 0 }}>
+            <FlexColumn className="nt-web-costs-table-2c018c-sx-2">
               <Text
                 size="small"
                 weight={600}
                 truncate
-                sx={{ color: theme.vars.palette.text.primary }}
+                className="nt-costs-table-text-primary"
               >
                 {e.title}
               </Text>
@@ -150,7 +104,7 @@ const ExecutionRows: React.FC<{ rows: Execution[] }> = ({ rows }) => {
             size="small"
             family="secondary"
             color="secondary"
-            sx={{ textAlign: "right" }}
+            className="nt-web-costs-table-2c018c-sx-7"
           >
             {formatTokens(e.tokensIn)} / {formatTokens(e.tokensOut)}
           </Text>
@@ -159,10 +113,7 @@ const ExecutionRows: React.FC<{ rows: Execution[] }> = ({ rows }) => {
           <Text
             size="small"
             family="secondary"
-            sx={{
-              textAlign: "right",
-              color: theme.vars.palette.text.primary
-            }}
+            className="nt-web-costs-table-2c018c-sx-7 nt-costs-table-text-primary"
           >
             {formatRuntime(e.runtimeSec)}
           </Text>
@@ -170,24 +121,13 @@ const ExecutionRows: React.FC<{ rows: Execution[] }> = ({ rows }) => {
           {/* status */}
           <FlexRow gap={1} align="center">
             <Box
-              sx={{
-                width: 7,
-                height: 7,
-                borderRadius: BORDER_RADIUS.circle,
-                backgroundColor:
-                  e.status === "ok"
-                    ? theme.vars.palette.success.main
-                    : theme.vars.palette.error.main
-              }}
+              data-status={statusTone}
+              className="nt-web-costs-table-2c018c-sx-8"
             />
             <Text
               size="smaller"
-              sx={{
-                color:
-                  e.status === "ok"
-                    ? theme.vars.palette.text.secondary
-                    : theme.vars.palette.error.main
-              }}
+              data-status={statusTone}
+              className="nt-costs-table-status-text"
             >
               {e.status}
             </Text>
@@ -198,7 +138,7 @@ const ExecutionRows: React.FC<{ rows: Execution[] }> = ({ rows }) => {
             size="smaller"
             family="secondary"
             color="secondary"
-            sx={{ textAlign: "right", whiteSpace: "nowrap" }}
+            className="nt-web-costs-table-2c018c-sx-9"
           >
             {formatWhen(e.timestamp)}
           </Text>
@@ -208,150 +148,106 @@ const ExecutionRows: React.FC<{ rows: Execution[] }> = ({ rows }) => {
             size="small"
             family="secondary"
             weight={500}
-            sx={{
-              textAlign: "right",
-              color: theme.vars.palette.text.primary
-            }}
+            className="nt-web-costs-table-2c018c-sx-7 nt-costs-table-text-primary"
           >
             {formatMoney(e.cost)}
           </Text>
         </Box>
-      ))}
-    </>
-  );
-};
+      );
+    })}
+  </>
+);
 
 const GroupRows: React.FC<{ rows: GroupRow[]; groupBy: GroupByKey }> = ({
   rows,
   groupBy
-}) => {
-  const theme = useTheme();
-  return (
-    <>
-      {rows.map((r) => (
-        <Box
-          key={r.key}
-          sx={{
-            display: "grid",
-            gridTemplateColumns: GROUP_GRID,
-            alignItems: "center",
-            columnGap: getSpacingPx(SPACING.xl),
-            padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)}`,
-            borderTop: `1px solid ${theme.vars.palette.divider}`,
-            transition: MOTION.background,
-            "&:hover": { backgroundColor: theme.vars.palette.action.hover }
-          }}
-        >
-          {/* name */}
-          <FlexRow gap={1} align="center" sx={{ minWidth: 0 }}>
-            {r.providerId && (
-              <Box
-                sx={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: BORDER_RADIUS.sm,
-                  flexShrink: 0,
-                  backgroundColor: providerColor(r.providerId)
-                }}
-              />
-            )}
-            <Text
-              size="small"
-              weight={600}
-              truncate
-              family={groupBy === "model" ? "secondary" : "primary"}
-              sx={{ color: theme.vars.palette.text.primary }}
-            >
-              {r.name}
-            </Text>
-          </FlexRow>
-
-          {/* executions */}
+}) => (
+  <>
+    {rows.map((r) => (
+      <Box
+        key={r.key}
+        data-mode="group"
+        className="nt-web-costs-table-2c018c-sx-4"
+      >
+        {/* name */}
+        <FlexRow gap={1} align="center" className="nt-web-costs-table-2c018c-sx-2">
+          {r.providerId && (
+            <Box
+              style={{ backgroundColor: providerColor(r.providerId) }}
+              className="nt-web-costs-table-2c018c-sx-3"
+            />
+          )}
           <Text
             size="small"
+            weight={600}
+            truncate
+            family={groupBy === "model" ? "secondary" : "primary"}
+            className="nt-costs-table-text-primary"
+          >
+            {r.name}
+          </Text>
+        </FlexRow>
+
+        {/* executions */}
+        <Text
+          size="small"
+          family="secondary"
+          color="secondary"
+          className="nt-web-costs-table-2c018c-sx-7"
+        >
+          {r.executions}
+        </Text>
+
+        {/* share bar */}
+        <FlexRow gap={1} align="center">
+          <Box className="nt-web-costs-table-2c018c-sx-10">
+            <Box
+              style={{
+                width: `${Math.max(r.share * 100, 1.5)}%`,
+                backgroundColor: r.providerId
+                  ? providerColor(r.providerId)
+                  : "var(--nt-color-primary)"
+              }}
+              className="nt-web-costs-table-2c018c-sx-11"
+            />
+          </Box>
+          <Text
+            size="smaller"
             family="secondary"
             color="secondary"
-            sx={{ textAlign: "right" }}
+            className="nt-web-costs-table-2c018c-sx-12"
           >
-            {r.executions}
+            {formatPercent(r.share)}
           </Text>
+        </FlexRow>
 
-          {/* share bar */}
-          <FlexRow gap={1} align="center">
-            <Box
-              sx={{
-                flex: 1,
-                height: 6,
-                borderRadius: BORDER_RADIUS.sm,
-                backgroundColor: theme.vars.palette.action.hover,
-                overflow: "hidden"
-              }}
-            >
-              <Box
-                sx={{
-                  width: `${Math.max(r.share * 100, 1.5)}%`,
-                  height: "100%",
-                  borderRadius: BORDER_RADIUS.sm,
-                  backgroundColor: r.providerId
-                    ? providerColor(r.providerId)
-                    : theme.vars.palette.primary.main
-                }}
-              />
-            </Box>
-            <Text
-              size="smaller"
-              family="secondary"
-              color="secondary"
-              sx={{ width: 38, textAlign: "right" }}
-            >
-              {formatPercent(r.share)}
-            </Text>
-          </FlexRow>
-
-          {/* cost */}
-          <Text
-            size="small"
-            family="secondary"
-            weight={500}
-            sx={{
-              textAlign: "right",
-              color: theme.vars.palette.text.primary
-            }}
-          >
-            {formatMoney(r.cost)}
-          </Text>
-        </Box>
-      ))}
-    </>
-  );
-};
+        {/* cost */}
+        <Text
+          size="small"
+          family="secondary"
+          weight={500}
+          className="nt-web-costs-table-2c018c-sx-7 nt-costs-table-text-primary"
+        >
+          {formatMoney(r.cost)}
+        </Text>
+      </Box>
+    ))}
+  </>
+);
 
 const CostsTableInternal: React.FC<CostsTableProps> = ({
   executions,
   groupBy
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const isExecution = groupBy === "execution";
 
-  const headerSx = {
-    display: "grid",
-    gridTemplateColumns: isExecution ? EXEC_GRID : GROUP_GRID,
-    alignItems: "center",
-    columnGap: getSpacingPx(SPACING.xl),
-    padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)}`
-  } as const;
-
   return (
-    <Box
-      sx={{
-        backgroundColor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.xl,
-        overflow: "hidden"
-      }}
-    >
-      <Box sx={headerSx}>
+    <Box className="nt-web-costs-table-2c018c-sx-13">
+      <Box
+        data-mode={isExecution ? "execution" : "group"}
+        className="nt-costs-table-header"
+      >
         {isExecution ? (
           <>
             <HeaderText>{t("i18n-next1.costs.table.node")}</HeaderText>
@@ -369,10 +265,7 @@ const CostsTableInternal: React.FC<CostsTableProps> = ({
                 {t("i18n-next1.costs.table.when")}
               </HeaderText>
               <ArrowDropDownIcon
-                sx={{
-                  fontSize: ICON_SIZE.sm,
-                  color: theme.vars.palette.text.secondary
-                }}
+                className="nt-web-costs-table-2c018c-sx-6 nt-costs-table-sort-icon"
               />
             </FlexRow>
             <HeaderText align="right">

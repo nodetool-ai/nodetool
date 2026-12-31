@@ -1,9 +1,8 @@
 /** @jest-environment jsdom */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import type {
   Asset,
@@ -125,13 +124,13 @@ jest.mock("../../model_menu/VideoModelMenuDialog", () => ({
   )
 }));
 
-import { landDirectGen } from "../../../hooks/timeline/useTimelineDirectGenJob";
-import { TimelineGeneratePanel } from "../TimelineGeneratePanel";
+import { landDirectGen } from "../../../editor_host/timeline/useTimelineDirectGenJob";
+import { TimelineGeneratePanel } from "../../../editor_host/timeline/components/TimelineGeneratePanel";
 import {
   createTimelineInstance,
   TimelineProvider,
   type TimelineInstance
-} from "../../../stores/timeline/TimelineInstance";
+} from "../../../editor_host/timeline/TimelineInstance";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
@@ -146,11 +145,11 @@ let instance: TimelineInstance;
 
 function renderPrompt(onGenerated?: () => void) {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <TimelineGeneratePanel onGenerated={onGenerated} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

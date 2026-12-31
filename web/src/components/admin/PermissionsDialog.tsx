@@ -17,6 +17,7 @@ import {
   ToggleGroup,
   ToggleOption
 } from "../ui_primitives";
+import "./PermissionsDialog.css";
 
 /** "inherit" follows the level below: the default for a user, allowed for the default. */
 type Choice = "inherit" | "allow" | "block";
@@ -106,7 +107,7 @@ const PermissionsDialog: React.FC<PermissionsDialogProps> = ({
             !inherited && choices[flag] === "inherit" ? "allow" : choices[flag];
           return (
             <FlexRow key={flag} gap={GAP.normal} align="center" justify="space-between" wrap>
-              <FlexColumn gap={GAP.none} sx={{ flex: 1, minWidth: 0 }}>
+              <FlexColumn gap={GAP.none} className="nt-web-permissions-dialog-6fed1c-sx-1">
                 <Text id={`permission-${flag}`}>
                   {t(`admin.permissions.flags.${flag}.label`)}
                 </Text>

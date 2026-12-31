@@ -1,36 +1,14 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Caption,
-  FlexColumn,
-  FlexRow,
-  FloatingToolbar,
-  Popover,
-  ToolbarDivider,
-  ToolbarIconButton,
-  Z_INDEX
-} from "../ui_primitives";
-import AlignHorizontalCenter from "@mui/icons-material/AlignHorizontalCenter";
-import AlignHorizontalLeft from "@mui/icons-material/AlignHorizontalLeft";
-import AlignHorizontalRight from "@mui/icons-material/AlignHorizontalRight";
-import AlignVerticalBottom from "@mui/icons-material/AlignVerticalBottom";
-import AlignVerticalCenter from "@mui/icons-material/AlignVerticalCenter";
-import AlignVerticalTop from "@mui/icons-material/AlignVerticalTop";
-import ArrowDropDown from "@mui/icons-material/ArrowDropDown";
-import ContentCopy from "@mui/icons-material/ContentCopy";
-import Delete from "@mui/icons-material/DeleteOutline";
-import Layers from "@mui/icons-material/Layers";
-import LinkIcon from "@mui/icons-material/Link";
-import PlayArrow from "@mui/icons-material/PlayArrow";
-import PowerSettingsNew from "@mui/icons-material/PowerSettingsNew";
-import ViewColumn from "@mui/icons-material/ViewColumn";
-import ViewStream from "@mui/icons-material/ViewStream";
+import { Caption, FlexColumn, FlexRow, FloatingToolbar, Popover, ToolbarDivider, ToolbarIconButton } from "../ui_primitives";
+import { AlignHorizontalCenterIcon as AlignHorizontalCenter, AlignHorizontalLeftIcon as AlignHorizontalLeft, AlignHorizontalRightIcon as AlignHorizontalRight, AlignVerticalBottomIcon as AlignVerticalBottom, AlignVerticalCenterIcon as AlignVerticalCenter, AlignVerticalTopIcon as AlignVerticalTop, ArrowDropDownIcon as ArrowDropDown, ContentCopyIcon as ContentCopy, DeleteOutlineIcon as Delete, LayersIcon as Layers, LinkIcon, PlayArrowIcon as PlayArrow, PowerSettingsNewIcon as PowerSettingsNew, ViewColumnIcon as ViewColumn, ViewStreamIcon as ViewStream } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { useSelectionActions } from "../../hooks/useSelectionActions";
 import { useRunSelectedNodes } from "../../hooks/nodes/useRunSelectedNodes";
 import { getShortcutTooltip } from "../../config/shortcuts";
 import { isString } from "../../utils/typePredicates";
+import "./SelectionActionToolbar.css";
 
 interface SelectionActionToolbarProps {
   visible: boolean;
@@ -44,17 +22,6 @@ interface ToolbarAction {
   action: () => void;
   disabled?: boolean;
 }
-
-const actionButtonSx = {
-  width: 32,
-  height: 32,
-  "&.Mui-disabled": {
-    opacity: 0.4
-  }
-} as const;
-
-const CAPTION_SX = { textTransform: "uppercase", letterSpacing: "0.08em" } as const;
-const ARRANGE_BUTTON_SX = { ...actionButtonSx, width: "auto", px: 0.5 } as const;
 
 // getShortcutTooltip returns the raw slug when no shortcut is registered for it
 // (e.g. runSelected, distributeVertical). Fall back to the human-readable label
@@ -80,7 +47,7 @@ const ActionButton: React.FC<{
     size="small"
     nodrag
     tooltipPlacement={placement}
-    sx={actionButtonSx}
+    className="nt-selection-toolbar-btn"
   />
 );
 
@@ -257,18 +224,11 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
 
     return (
       <FloatingToolbar
-        className="selection-action-toolbar"
+        className="selection-action-toolbar nt-web-selection-action-toolbar-a72617-sx-1"
         role="region"
         aria-label={t("i18n-next32.selectionToolbar.ariaLabel")}
         onKeyDown={handleKeyDown}
-        sx={{
-          position: "absolute",
-          bottom: "auto",
-          top: 30,
-          left: "50%",
-          transform: "translateX(-50%)",
-          zIndex: Z_INDEX.dropdown
-        }}
+       
       >
         <ToolbarIconButton
           icon={
@@ -288,7 +248,7 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
           tooltipPlacement="top"
           aria-haspopup="true"
           aria-expanded={arrangeOpen}
-          sx={ARRANGE_BUTTON_SX}
+          className="nt-selection-toolbar-arrange-btn"
         />
 
         <ToolbarDivider />
@@ -306,13 +266,13 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
           anchorEl={arrangeAnchor}
           onClose={closeArrange}
           placement="bottom-center"
-          paperSx={{ mt: 0.5 }}
+          paperClassName="nt-selection-toolbar-popover"
         >
           <FlexColumn gap={1} padding={1.5}>
             <Caption
               size="smaller"
               color="muted"
-              sx={CAPTION_SX}
+              className="nt-selection-toolbar-caption"
             >
               {t("i18n-next32.selectionToolbar.align")}
             </Caption>
@@ -337,7 +297,7 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
             <Caption
               size="smaller"
               color="muted"
-              sx={CAPTION_SX}
+              className="nt-selection-toolbar-caption"
             >
               {t("i18n-next32.selectionToolbar.distribute")}
             </Caption>

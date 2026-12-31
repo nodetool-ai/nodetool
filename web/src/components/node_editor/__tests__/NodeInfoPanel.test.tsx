@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { Node } from "@xyflow/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import { NodeProvider } from "../../../contexts/NodeContext";
 import { createNodeStore } from "../../../stores/NodeStore";
@@ -38,11 +37,11 @@ describe("NodeInfoPanel", () => {
   const renderPanel = () => {
     const store = createNodeStore(undefined, { nodes: [makeNode()], edges: [] });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <NodeProvider createStore={() => store}>
           <NodeInfoPanel />
         </NodeProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     return store;
   };

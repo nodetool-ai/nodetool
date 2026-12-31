@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-imported-layer-panel-ea3da4-sx-1 {
+    width: 100%;
+    overflow: auto;
+  }
+
+  .nt-web-imported-layer-panel-ea3da4-sx-2 {
+    padding-inline: var(--nt-space-xs);
+    padding-top: var(--nt-space-micro);
+    padding-bottom: var(--nt-space-micro);
+  }
+
+  .nt-web-imported-layer-panel-ea3da4-sx-3 {
+    flex: 1;
+  }
+
+  .nt-web-imported-layer-panel-ea3da4-sx-4 {
+    word-break: break-all;
+  }
+}

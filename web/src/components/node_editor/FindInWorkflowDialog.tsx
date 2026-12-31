@@ -1,149 +1,12 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { memo, useEffect, useMemo, useRef, useCallback } from "react";
+import { memo, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 
-import {
-  Text,
-  Caption,
-  Box,
-  ListGroup,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  getSpacingPx,
-  ListItemRow,
-  Tooltip,
-  EmptyState,
-  SearchInput
-} from "../ui_primitives";
-import SearchIcon from "@mui/icons-material/Search";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import { CloseButton, SHADOW } from "../ui_primitives";
+import { Text, Caption, Box, ListGroup, ListItemRow, ToolbarIconButton, EmptyState, SearchInput } from "../ui_primitives";
+import { SearchIcon, ArrowUpwardIcon, ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
+import { CloseButton } from "../ui_primitives";
 import { useFindInWorkflow } from "../../hooks/useFindInWorkflow";
-
-const RESULT_BUTTON_SX = {
-  px: 4,
-  py: 3,
-  minHeight: "44px",
-  borderBottom: 1,
-  borderColor: "divider"
-} as const;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.find-dialog-container": {
-      position: "fixed",
-      top: "60px",
-      right: "20px",
-      width: "300px",
-      maxHeight: "400px",
-      zIndex: theme.zIndex.floatingPanel,
-      display: "flex",
-      flexDirection: "column",
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.xl,
-      boxShadow: SHADOW(theme).lg,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      animation: `fadeIn ${MOTION.fast} forwards`,
-      overflow: "hidden"
-    },
-    "@keyframes fadeIn": {
-      "0%": { opacity: 0, transform: "translateY(-10px)" },
-      "100%": { opacity: 1, transform: "translateY(0)" }
-    },
-    "& .find-header": {
-      display: "flex",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    "& .find-search": {
-      flex: 1,
-      position: "relative"
-    },
-    "& .results-count": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      backgroundColor: theme.vars.palette.action.hover,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-    "& .results-list": {
-      flex: 1,
-      overflowY: "auto",
-      padding: 0,
-      margin: 0,
-      listStyle: "none"
-    },
-    "& .result-item": {
-      padding: 0,
-      margin: 0
-    },
-    "& .result-name": {
-      fontSize: "var(--fontSizeNormal)",
-      color: theme.vars.palette.text.primary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "& .result-type": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      marginLeft: getSpacingPx(SPACING.md),
-      maxWidth: "100px",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "& .result-main": {
-      flex: 1,
-      minWidth: 0
-    },
-    "& .result-heading": {
-      display: "flex",
-      alignItems: "center"
-    },
-    "& .result-snippet": {
-      display: "block",
-      marginTop: getSpacingPx(SPACING.xs),
-      color: theme.vars.palette.text.secondary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "& .navigation-buttons": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.xs),
-      marginLeft: getSpacingPx(SPACING.md)
-    },
-    "& .nav-button": {
-      padding: getSpacingPx(SPACING.xs),
-      minWidth: "28px",
-      height: "28px",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.background.default,
-      color: theme.vars.palette.text.secondary,
-      cursor: "pointer",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.text.primary
-      },
-      "&:disabled": {
-        opacity: 0.5,
-        cursor: "not-allowed"
-      }
-    }
-  });
+import "./FindInWorkflowDialog.css";
 
 interface FindInWorkflowDialogProps {
   workflowId: string;
@@ -152,10 +15,8 @@ interface FindInWorkflowDialogProps {
 const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
   ({ workflowId: _workflowId }: FindInWorkflowDialogProps) => {
     const { t } = useTranslation();
-    const theme = useTheme();
-    const cssStyles = useMemo(() => styles(theme), [theme]);
     const inputRef = useRef<HTMLInputElement>(null);
-    const listRef = useRef<HTMLUListElement>(null);
+    const listRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
     const {
@@ -251,8 +112,8 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
     return (
       <Box
         ref={containerRef}
-        className="find-dialog-container"
-        css={cssStyles}
+        className="find-dialog-container nt-web-find-in-workflow-dialog-b366f5-styles"
+       
       >
         <Box className="find-header">
           <Box className="find-search">
@@ -268,45 +129,31 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
             />
           </Box>
           <Box className="navigation-buttons">
-            <Tooltip
-              title={t("i18n-next32.findInWorkflow.previousMatch")}
+            <ToolbarIconButton
+              className="nav-button"
+              tooltip={t("i18n-next32.findInWorkflow.previousMatch")}
               shortcut={["Shift", "Enter"]}
-              describeChild
+              onClick={navigatePrevious}
               disabled={results.length === 0}
-            >
-              <button
-                type="button"
-                className="nav-button"
-                onClick={navigatePrevious}
-                disabled={results.length === 0}
-                aria-label={t("i18n-next32.findInWorkflow.previousMatch")}
-              >
-                <ArrowUpwardIcon fontSize="small" />
-              </button>
-            </Tooltip>
-            <Tooltip
-              title={t("i18n-next32.findInWorkflow.nextMatch")}
+              aria-label={t("i18n-next32.findInWorkflow.previousMatch")}
+              icon={<ArrowUpwardIcon fontSize="small" />}
+            />
+            <ToolbarIconButton
+              className="nav-button"
+              tooltip={t("i18n-next32.findInWorkflow.nextMatch")}
               shortcut={["Enter"]}
-              describeChild
+              onClick={navigateNext}
               disabled={results.length === 0}
-            >
-              <button
-                type="button"
-                className="nav-button"
-                onClick={navigateNext}
-                disabled={results.length === 0}
-                aria-label={t("i18n-next32.findInWorkflow.nextMatch")}
-              >
-                <ArrowDownwardIcon fontSize="small" />
-              </button>
-            </Tooltip>
+              aria-label={t("i18n-next32.findInWorkflow.nextMatch")}
+              icon={<ArrowDownwardIcon fontSize="small" />}
+            />
           </Box>
           <CloseButton
             onClick={closeFind}
             shortcut={["Esc"]}
             buttonSize="small"
             nodrag={false}
-            sx={{ marginLeft: getSpacingPx(SPACING.md) }}
+            className="nt-web-find-in-workflow-dialog-b366f5-sx-1"
           />
         </Box>
 
@@ -323,7 +170,8 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
         </Box>
 
         {results.length > 0 ? (
-          <ListGroup className="results-list" ref={listRef}>
+          <div ref={listRef}>
+          <ListGroup className="results-list">
             {results.map((result, index) => (
               <ListItemRow
                 key={result.node.id}
@@ -331,7 +179,7 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
                 disablePadding
                 selected={index === selectedIndex}
                 onClick={() => handleResultClick(index)}
-                buttonSx={RESULT_BUTTON_SX}
+                buttonClassName="nt-find-result-button"
               >
                 <Box className="result-main">
                   <Box className="result-heading">
@@ -351,6 +199,7 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
               </ListItemRow>
             ))}
           </ListGroup>
+          </div>
         ) : searchTerm ? (
           <EmptyState
             size="small"

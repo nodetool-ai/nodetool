@@ -4,12 +4,11 @@
  * the builder canvas never mounts a recorder — mounting one asks the browser
  * for the microphone or the camera.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, INPUT_KEY } from "../../__tests__/testRuntime";
 import type { AppRuntimeContextValue } from "../../runtime/AppRuntimeContext";
 import type { Asset } from "../../../../stores/ApiTypes";
@@ -95,9 +94,9 @@ const renderWidget = (
   return {
     ...runtime,
     ...render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Wrapper>{element}</Wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     )
   };
 };
@@ -209,18 +208,18 @@ describe("VideoRecorder beside a drop zone", () => {
   it("shows no camera control on a machine that reports no camera", () => {
     // The mocked hook reports no video devices.
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoRecorder onChange={jest.fn()} hideWhenUnavailable />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(container).toBeEmptyDOMElement();
   });
 
   it("keeps the camera control when it is the only way in", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoRecorder onChange={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: /start camera/i })).toBeInTheDocument();
   });

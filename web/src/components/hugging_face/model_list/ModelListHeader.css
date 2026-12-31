@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-web-model-list-header-e9537c-sx-1 {
+    flex: 1;
+  }
+
+  .nt-web-model-list-header-e9537c-sx-2 {
+    white-space: nowrap;
+    margin-right: auto;
+    margin-left: var(--nt-space-md);
+  }
+
+  .nt-web-model-list-header-e9537c-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-list-header-e9537c-sx-4 {
+    white-space: nowrap;
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-list-header-e9537c-sx-5 {
+    white-space: nowrap;
+  }
+
+  .nt-model-list-header-sort-select {
+    display: inline-flex;
+    width: fit-content;
+  }
+
+  .nt-model-list-header-sort-dir {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-model-list-header-sort-dir:hover {
+    color: var(--nt-color-text);
+  }
+}

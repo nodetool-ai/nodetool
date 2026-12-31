@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 
 interface ListedDocument {
@@ -80,13 +79,13 @@ const renderNotice = (
   props: { type?: "workflow" | "timeline"; projectId?: string } = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DocumentFileNotice
         type={props.type ?? "workflow"}
         refId="wf-1"
         projectId={"projectId" in props ? props.projectId : "film"}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("DocumentFileNotice", () => {

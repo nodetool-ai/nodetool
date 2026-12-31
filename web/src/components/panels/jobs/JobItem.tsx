@@ -4,26 +4,8 @@ import { assetFileTypeLabel } from "../../assets/assetTypeLabels";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import {
-  FlexColumn,
-  FlexRow,
-  Text,
-  LoadingSpinner,
-  Tooltip,
-  ToolbarIconButton,
-  Box,
-  MediaThumbnail,
-  ProgressBar,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  selectableRowStyles
-} from "../../ui_primitives";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import BoltIcon from "@mui/icons-material/Bolt";
-import CheckIcon from "@mui/icons-material/Check";
-import BlockIcon from "@mui/icons-material/Block";
-import StopIcon from "@mui/icons-material/Stop";
+import { FlexColumn, FlexRow, Text, LoadingSpinner, Tooltip, ToolbarIconButton, Box, MediaThumbnail, ProgressBar, SPACING } from "../../ui_primitives";
+import { ErrorOutlineIcon, BoltIcon, CheckIcon, BlockIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import { Job, Asset } from "../../../stores/ApiTypes";
 import { useWorkflow } from "../../../serverState/useWorkflow";
@@ -35,6 +17,7 @@ import isEqual from "../../../utils/isEqual";
 import { notifyMutationError } from "../../../utils/notifyMutationError";
 import { formatClockTime } from "../../../utils/formatUtils";
 import ReportBugButton from "../../support/ReportBugButton";
+import "./JobItem.css";
 
 const formatDuration = (ms: number, t: TFunction): string => {
   if (ms < 0) {
@@ -96,47 +79,41 @@ const getJobDuration = (
 const clockLabel = (iso?: string | null): string =>
   iso ? formatClockTime(iso) : "";
 
-const TILE_SIZE = 40;
-
 type TileVisual = {
   icon: ReactNode;
-  fg: string;
-  /** Semantic palette to tint the tile background, or undefined for neutral. */
-  tint?: "primary" | "error" | "success";
+  /** Semantic tone for the tile icon and background tint. */
+  tone: "primary" | "error" | "success" | "neutral";
 };
 
 const statusTileVisual = (job: Job, cancelling: boolean): TileVisual => {
   if (cancelling) {
-    return { icon: <LoadingSpinner size="small" />, fg: "text.secondary" };
+    return { icon: <LoadingSpinner size="small" />, tone: "neutral" };
   }
   if (job.status === "failed" || job.status === "timed_out" || job.error) {
     return {
       icon: <ErrorOutlineIcon fontSize="small" />,
-      fg: "error.main",
-      tint: "error"
+      tone: "error"
     };
   }
   switch (job.status) {
     case "running":
       return {
         icon: <BoltIcon fontSize="small" />,
-        fg: "primary.main",
-        tint: "primary"
+        tone: "primary"
       };
     case "queued":
     case "scheduled":
     case "starting":
-      return { icon: <LoadingSpinner size="small" />, fg: "text.secondary" };
+      return { icon: <LoadingSpinner size="small" />, tone: "neutral" };
     case "cancelled":
-      return { icon: <BlockIcon fontSize="small" />, fg: "text.secondary" };
+      return { icon: <BlockIcon fontSize="small" />, tone: "neutral" };
     case "completed":
       return {
         icon: <CheckIcon fontSize="small" />,
-        fg: "success.main",
-        tint: "success"
+        tone: "success"
       };
     default:
-      return { icon: <CheckIcon fontSize="small" />, fg: "text.secondary" };
+      return { icon: <CheckIcon fontSize="small" />, tone: "neutral" };
   }
 };
 
@@ -156,18 +133,7 @@ const StatusTile = memo(function StatusTile({
     <FlexRow
       align="center"
       justify="center"
-      sx={{
-        width: TILE_SIZE,
-        height: TILE_SIZE,
-        flex: "0 0 auto",
-        borderRadius: BORDER_RADIUS.lg,
-        color: visual.fg,
-        backgroundColor: visual.tint
-          ? (theme) =>
-              `rgb(${theme.vars.palette[visual.tint!].mainChannel} / 0.16)`
-          : "action.hover",
-        transition: MOTION.all
-      }}
+      className={`nt-web-job-item-12176c-sx-1 nt-job-tile-tone-${visual.tone}`}
     >
       {visual.icon}
     </FlexRow>
@@ -220,24 +186,18 @@ const AssetThumb = memo(function AssetThumb({ asset }: { asset: Asset }) {
         onKeyDown={handleKeyDown}
         align="center"
         justify="center"
-        sx={{
-          width: TILE_SIZE,
-          height: TILE_SIZE,
-          flex: "0 0 auto",
-          borderRadius: BORDER_RADIUS.lg,
-          overflow: "hidden",
-          border: 1,
-          borderColor: "divider",
-          backgroundColor: "action.hover",
-          cursor: asset.get_url ? "pointer" : "default"
-        }}
+        className={
+          asset.get_url
+            ? "nt-web-job-item-12176c-sx-2 nt-job-thumb-clickable"
+            : "nt-web-job-item-12176c-sx-2"
+        }
       >
         <MediaThumbnail
           asset={asset}
           alt={asset.name || t("i18n-next58.jobs.output")}
           borderRadius={0}
           icon={
-            <Text size="smaller" color="secondary" truncate sx={{ px: 0.5 }}>
+            <Text size="smaller" color="secondary" truncate className="nt-web-job-item-12176c-sx-3">
               {outputTypeLabel(asset) || t("i18n-next58.jobs.file")}
             </Text>
           }
@@ -380,29 +340,17 @@ const JobItem = ({ job }: { job: Job }) => {
       tabIndex={0}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      sx={(theme) => ({
-        ...selectableRowStyles(theme),
-        position: "relative",
-        overflow: "hidden",
-        px: SPACING.md,
-        py: SPACING.md,
-        cursor: "pointer",
-        // Failed runs keep a faint error wash so they stand out in history.
-        ...(isError && {
-          backgroundColor: `rgb(${theme.vars.palette.error.mainChannel} / 0.08)`,
-          "&:hover": {
-            backgroundColor: `rgb(${theme.vars.palette.error.mainChannel} / 0.14)`
-          }
-        })
-      })}
+      className={
+        isError ? "nt-job-item-row nt-job-item-row-error" : "nt-job-item-row"
+      }
     >
       <StatusTile job={job} cancelling={cancelling} />
-      <FlexColumn gap={SPACING.micro} sx={{ flex: "1 1 auto", minWidth: 0 }}>
-        <FlexRow align="baseline" gap={1} sx={{ minWidth: 0 }}>
+      <FlexColumn gap={SPACING.micro} className="nt-web-job-item-12176c-sx-4">
+        <FlexRow align="baseline" gap={1} className="nt-web-job-item-12176c-sx-5">
           {/* The run's id stays in the tooltip for a bug report; on the row it
               read as a code nobody could act on (UX status bar review). */}
           <Tooltip title={`${workflowName} ${shortId}`}>
-            <Text size="small" weight={500} truncate sx={{ minWidth: 0 }}>
+            <Text size="small" weight={500} truncate className="nt-web-job-item-12176c-sx-5">
               {workflowName}
             </Text>
           </Tooltip>
@@ -422,7 +370,7 @@ const JobItem = ({ job }: { job: Job }) => {
       {/* Outputs, right-aligned; scrolls sideways when there are many. */}
       <FlexRow
         gap={SPACING.micro}
-        sx={{ flex: "0 1 auto", minWidth: 0, overflowX: "auto" }}
+        className="nt-web-job-item-12176c-sx-6"
       >
         {assets?.map((asset) => (
           <AssetThumb key={asset.id} asset={asset} />
@@ -447,15 +395,11 @@ const JobItem = ({ job }: { job: Job }) => {
           ariaLabel={t("i18n-next58.jobs.stopJob")}
           tooltip={t("i18n-next58.jobs.stopJob")}
           icon={<StopIcon fontSize="small" />}
-          sx={{
-            flex: "0 0 auto",
-            color: "text.secondary",
-            "&:hover": { color: "error.main" }
-          }}
+          className="nt-web-job-item-12176c-sx-7"
         />
       )}
       {job.status === "running" && !cancelling && (
-        <Box sx={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+        <Box className="nt-web-job-item-12176c-sx-8">
           <ProgressBar
             value={0}
             progressVariant="indeterminate"

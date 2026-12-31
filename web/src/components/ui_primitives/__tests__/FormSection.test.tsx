@@ -1,14 +1,25 @@
+import { ThemeRoot, FormSection } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { FormSection } from "../FormSection";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { asElement, firstElement } from "../../../test-utils/doubles";
+
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("FormSection", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 
@@ -43,10 +54,10 @@ describe("FormSection", () => {
     );
 
     const label = screen.getByText("Run settings");
-    expect(label).toHaveStyle({
-      textTransform: "uppercase",
-      letterSpacing: "0.06em"
-    });
+    expect(label).toHaveClass("nt-form-section__label");
+    const labelRules = cssRuleBody(compositeSurfacesCss, ".nt-form-section__label");
+    expect(labelRules).toContain("text-transform: uppercase");
+    expect(labelRules).toContain("letter-spacing: 0.06em");
   });
 
   it("renders the group label as a non-label element", () => {
@@ -82,7 +93,10 @@ describe("FormSection", () => {
     );
 
     const body = asElement(screen.getByText("Field").parentElement);
-    expect(body).toHaveStyle({ display: "flex", flexDirection: "column" });
+    expect(body).toHaveClass("nt-form-section__body");
+    const bodyRules = cssRuleBody(compositeSurfacesCss, ".nt-form-section__body");
+    expect(bodyRules).toContain("display: flex");
+    expect(bodyRules).toContain("flex-direction: column");
   });
 
   it("applies custom className to the root element", () => {

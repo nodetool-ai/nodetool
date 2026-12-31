@@ -22,7 +22,7 @@ import {
   clearDocumentSyncSubscribers,
   registerDocumentSync
 } from "../documentSync";
-import * as workflowLiveSessionModule from "../workflowLiveSession";
+import { webDocumentFeed } from "../../editor_host/documentFeed";
 
 const isFunction = (
   value: unknown
@@ -933,13 +933,11 @@ describe("handleResourceChange", () => {
     });
 
     it("ASTRA-WEB-ST-10: invalidates the exact workflow detail query when a live session handles the update", () => {
-      const dispatchSpy = jest
-        .spyOn(workflowLiveSessionModule, "dispatchWorkflowLiveResourceChange")
-        .mockReturnValue(true);
-
-      change(updated);
-
-      expect(dispatchSpy).toHaveBeenCalledWith(updated);
+      const view = jest.fn();
+      const close = webDocumentFeed.subscribe("workflow", "wf-open", view);
+      change({ ...updated, revision: 3, base_revision: 2 });
+      close();
+      expect(view).toHaveBeenCalledWith(expect.objectContaining({ revision: 3 }));
       expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
         { queryKey: ["workflow", "wf-open"], exact: true },
         NO_CANCEL
@@ -951,16 +949,11 @@ describe("handleResourceChange", () => {
     });
 
     it("ASTRA-WEB-ST-10: invalidates the exact workflow detail query when live session reconciliation handles an unversioned update", () => {
-      jest
-        .spyOn(workflowLiveSessionModule, "dispatchWorkflowLiveResourceChange")
-        .mockReturnValue(false);
-      const reconcileSpy = jest
-        .spyOn(workflowLiveSessionModule, "reconcileWorkflowLiveSession")
-        .mockReturnValue(true);
-
+      const view = jest.fn();
+      const close = webDocumentFeed.subscribe("workflow", "wf-open", view);
       change(updated);
-
-      expect(reconcileSpy).toHaveBeenCalledWith("wf-open");
+      close();
+      expect(view).toHaveBeenCalledWith(null);
       expect(queryClient.invalidateQueries).toHaveBeenCalledWith(
         { queryKey: ["workflow", "wf-open"], exact: true },
         NO_CANCEL
@@ -1144,5 +1137,64 @@ describe("handleResourceChange", () => {
         NO_CANCEL
       );
     });
+  });
+});
+
+describe("editor host subscriptions", () => {
+  it.each([
+    ["timeline", "timelinesequence"],
+    ["image_document", "imagedocument"],
+    ["image_document", "sketch"],
+    ["timeline", "timeline"],
+    ["jsscript", "jsscript"]
+  ] as const)("delivers %s changes from %s to each subscribed view", (kind, resource_type) => {
+    const first = jest.fn();
+    const sibling = jest.fn();
+    const other = jest.fn();
+    const release = webDocumentFeed.subscribe(kind, "same-id", first);
+    const close = webDocumentFeed.subscribe(kind, "same-id", sibling);
+    const unrelated = webDocumentFeed.subscribe("storyboard", "same-id", other);
+    const update: ResourceChangeUpdate = {
+      type: "resource_change", event: "updated", resource_type,
+      resource: { id: "same-id" }, mutation_id: "early", revision: 2, base_revision: 1
+    };
+    try {
+      handleResourceChange(update);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(sibling).toHaveBeenCalledWith(expect.objectContaining({ kind, mutationId: "early" }));
+      release();
+      handleResourceChange({ ...update, revision: 6, base_revision: 5, delta_omitted: true });
+      expect(sibling).toHaveBeenCalledTimes(2);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(other).not.toHaveBeenCalled();
+      invalidateAllResourceQueries();
+      expect(sibling).toHaveBeenLastCalledWith(null);
+      expect(other).toHaveBeenCalledWith(null);
+    } finally {
+      release();
+      close();
+      unrelated();
+    }
+  });
+
+  it("uses the asset delta kind, and catches up both asset views on an unversioned change", () => {
+    const model = jest.fn();
+    const text = jest.fn();
+    const closeModel = webDocumentFeed.subscribe("model3d", "shared", model);
+    const closeText = webDocumentFeed.subscribe("text-document", "shared", text);
+    const update: ResourceChangeUpdate = {
+      type: "resource_change", event: "updated", resource_type: "asset", resource: { id: "shared" }
+    };
+    try {
+      handleResourceChange({ ...update, revision: 4, delta: { kind: "model3d" } });
+      expect(model).toHaveBeenCalledTimes(1);
+      expect(text).not.toHaveBeenCalled();
+      handleResourceChange(update);
+      expect(model).toHaveBeenLastCalledWith(null);
+      expect(text).toHaveBeenLastCalledWith(null);
+    } finally {
+      closeModel();
+      closeText();
+    }
   });
 });

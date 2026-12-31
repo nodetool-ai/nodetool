@@ -2,27 +2,29 @@
  * A knob drag in the instrument panel is one gesture, so it must be one undo
  * entry — not one per pointermove.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineStore";
-import { TrackInstrumentPanel } from "../TrackInstrumentPanel";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { TrackInstrumentPanel } from "../../../../editor_host/timeline/components/Tracks/TrackInstrumentPanel";
 
 // These drive the built-in instrument editor, which the panel shows when no
 // device view is registered for the instrument.
-jest.mock("../../daw/devices/registerDeviceViews", () => ({}));
-jest.mock("../../daw/devices/deviceViews", () => ({
+jest.mock("@nodetool-ai/timeline-editor/daw", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/daw")>(
+    "@nodetool-ai/timeline-editor/daw"
+  ),
   instrumentView: () => null,
   fxView: () => null
 }));
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(async () => undefined),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
@@ -49,7 +51,7 @@ beforeEach(() => {
 });
 
 describe("TrackInstrumentPanel knob undo", () => {
-  it("records a whole knob drag as one undo entry", () => {
+  it("records a whole knob drag as one undo entry", async () => {
     let trackId = "";
     act(() => {
       const s = useTimelineStore.getState();
@@ -60,10 +62,10 @@ describe("TrackInstrumentPanel knob undo", () => {
       getTimelineTemporal().clear();
     });
 
-    render(
-      <ThemeProvider theme={mockTheme}>
+    const { unmount } = render(
+      <ThemeRoot>
         <TrackInstrumentPanel trackId={trackId} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const drive = screen.getByRole("slider", { name: "Drive" });
@@ -80,5 +82,8 @@ describe("TrackInstrumentPanel knob undo", () => {
 
     act(() => getTimelineTemporal().undo());
     expect(useTimelineStore.getState().tracks[0].instrument).toEqual(before);
+
+    unmount();
+    await act(async () => {});
   });
 });

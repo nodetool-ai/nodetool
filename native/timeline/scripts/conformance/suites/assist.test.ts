@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { timelineSequenceResponse } from '../../../../../packages/protocol/src/api-schemas/timeline';
 import { buildDirectorPrompt, buildScreenplaySchema, DIRECTOR_SYSTEM_PROMPT, productionRequirement, productionGenerationSnapshot, productionVariationIdentitySchema } from '@nodetool-ai/protocol';
 import { compileProductionCandidates, type CompileProductionCandidatesInput } from '../../../../../packages/timeline/src/production';
-import { deterministicFingerprint } from '../../../../../web/src/hooks/storyboard/productionContext';
-import { relabelWord, rippleDeleteRange, removeFillers } from '../../../../../web/src/stores/timeline/transcriptOps';
+import { deterministicFingerprint } from '../../../../../packages/storyboard-editor/src/productionContext';
+import { relabelWord, rippleDeleteRange, removeFillers } from '../../../../../packages/timeline-editor/src/stores/transcriptOps';
 import type { TimelineClip, TimelineTrack } from '../../../../../packages/timeline/src/types';
 const binary = process.env.NT_ASSIST_BINARY;
 function native(operation: string, clips: TimelineClip[], payload = {}): { clips: TimelineClip[]; durationMs: number } {

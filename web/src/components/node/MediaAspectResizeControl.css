@@ -1,0 +1,83 @@
+@layer nt.editors {
+  .media-aspect-resize-handle {
+    position: absolute;
+    z-index: var(--nt-z-overlay);
+    width: 25px;
+    height: 25px;
+    overflow: hidden;
+  }
+
+  .media-aspect-resize-handle[data-corner="bottom-right"] {
+    right: 0;
+    bottom: 0;
+  }
+
+  .media-aspect-resize-handle[data-corner="bottom-left"] {
+    left: 0;
+    bottom: 0;
+  }
+
+  .media-aspect-resize-handle[data-corner="top-right"] {
+    right: 0;
+    top: 0;
+  }
+
+  .media-aspect-resize-handle[data-corner="top-left"] {
+    left: 0;
+    top: 0;
+  }
+
+  .media-aspect-resize-handle .resize-grip {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    padding: var(--nt-space-none);
+    pointer-events: all;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .media-aspect-resize-handle[data-corner="bottom-right"] .resize-grip,
+  .media-aspect-resize-handle[data-corner="top-left"] .resize-grip {
+    cursor: nwse-resize;
+  }
+
+  .media-aspect-resize-handle[data-corner="bottom-left"] .resize-grip,
+  .media-aspect-resize-handle[data-corner="top-right"] .resize-grip {
+    cursor: nesw-resize;
+  }
+
+  .media-aspect-resize-handle .resize-grip svg {
+    width: var(--nt-icon-size-lg);
+    height: var(--nt-icon-size-lg);
+    --nt-icon-size: var(--nt-icon-size-lg);
+    color: var(--nt-color-text);
+    transition: color var(--nt-motion-normal) ease;
+  }
+
+  .media-aspect-resize-handle[data-corner="bottom-right"] .resize-grip svg {
+    transform: rotate(-45deg);
+  }
+
+  .media-aspect-resize-handle[data-corner="bottom-left"] .resize-grip svg {
+    transform: rotate(45deg);
+  }
+
+  .media-aspect-resize-handle[data-corner="top-right"] .resize-grip svg {
+    transform: rotate(-135deg);
+  }
+
+  .media-aspect-resize-handle[data-corner="top-left"] .resize-grip svg {
+    transform: rotate(135deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .media-aspect-resize-handle .resize-grip,
+    .media-aspect-resize-handle .resize-grip svg {
+      transition: none;
+    }
+  }
+}

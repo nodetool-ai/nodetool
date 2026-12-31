@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-editing-body .ctrl-label,
+  .adjustment-body .ctrl-label,
+  .chroma-key-body .ctrl-label,
+  .color-overlay-body .ctrl-label,
+  .curves-body .ctrl-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-text-secondary);
+    letter-spacing: normal;
+    line-height: 1.3;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .slider-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 24px;
+  }
+
+  .nt-editing-body .ctrl-value,
+  .adjustment-body .ctrl-value,
+  .chroma-key-body .ctrl-value,
+  .color-overlay-body .ctrl-value,
+  .curves-body .ctrl-value {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text);
+    min-width: 40px;
+    text-align: right;
+    line-height: 1;
+    padding: 0 var(--nt-space-xs);
+  }
+}

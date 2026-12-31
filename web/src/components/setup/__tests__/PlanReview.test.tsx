@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { PlanReview, toLines } from "../PlanReview";
 import type { PlanReviewField, PlanReviewSection } from "../PlanReview";
 
@@ -94,13 +93,13 @@ describe("PlanReview", () => {
     const user = userEvent.setup();
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={makeSections(onChange)}
           replanLabel="Re-direct"
           onReplan={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.type(screen.getByLabelText("Shot 2 action"), "!");
@@ -112,7 +111,7 @@ describe("PlanReview", () => {
   // creator typed. A hint is help, so it sits under the control, unboxed.
   it("draws a hint under its control, outside any field", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={[
             {
@@ -131,7 +130,7 @@ describe("PlanReview", () => {
             }
           ]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const hint = screen.getByText(
@@ -143,13 +142,13 @@ describe("PlanReview", () => {
 
   it("renders every section header", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={makeSections(jest.fn())}
           replanLabel="Re-direct"
           onReplan={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -165,13 +164,13 @@ describe("PlanReview", () => {
     const user = userEvent.setup();
     const onReplan = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={makeSections(jest.fn())}
           replanLabel="Re-direct"
           onReplan={onReplan}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Re-direct" }));
@@ -181,14 +180,14 @@ describe("PlanReview", () => {
 
   it("blocks re-plan while the plan generator is running", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={makeSections(jest.fn())}
           replanLabel="Re-direct"
           onReplan={jest.fn()}
           replanPending
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button", { name: "Re-direct" })).toBeDisabled();
@@ -198,7 +197,7 @@ describe("PlanReview", () => {
   // rows do not run together into one column of labelled fields.
   it("draws a section's groups as blocks with their own headings", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={[
             {
@@ -245,7 +244,7 @@ describe("PlanReview", () => {
             }
           ]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -267,7 +266,7 @@ describe("PlanReview", () => {
   it("focuses the field the add control just opened", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={[
             {
@@ -285,7 +284,7 @@ describe("PlanReview", () => {
             }
           ]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Add dialogue" }));
@@ -297,7 +296,7 @@ describe("PlanReview", () => {
   // empty box there that took no typing.
   it("offers no add control on a held field", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={[
             {
@@ -313,7 +312,7 @@ describe("PlanReview", () => {
             }
           ]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -358,9 +357,9 @@ describe("PlanReview", () => {
         );
       };
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Host />
-        </ThemeProvider>
+        </ThemeRoot>
       );
       return { onChange, onCommit };
     };
@@ -444,9 +443,9 @@ describe("PlanReview", () => {
 
   it("draws no remove control for a flow that does not support removal", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview sections={makeSections(jest.fn())} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
@@ -458,13 +457,13 @@ describe("PlanReview", () => {
     const user = userEvent.setup();
     const onRemoveSection = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={makeSections(jest.fn())}
           onRemoveSection={onRemoveSection}
           sectionNoun="beat"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(
@@ -478,7 +477,7 @@ describe("PlanReview", () => {
 
   it("uses a section's own remove label when it has one", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={[
             {
@@ -491,7 +490,7 @@ describe("PlanReview", () => {
           ]}
           onRemoveSection={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -505,13 +504,13 @@ describe("PlanReview", () => {
     const user = userEvent.setup();
     const onRemoveSection = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={[{ id: "beat-1", header: "Beat 1", rows: [] }]}
           onRemoveSection={onRemoveSection}
           sectionNoun="beat"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const control = screen.getByRole("button", { name: "Delete Beat 1" });
@@ -546,9 +545,9 @@ describe("PlanReview", () => {
       );
     };
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Host />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Delete Beat 2" }));
@@ -589,9 +588,9 @@ describe("advanced fields", () => {
 
   it("hides advanced fields behind a toggle that names the values set", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview sections={sections()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByLabelText("Action")).toBeInTheDocument();
     expect(screen.queryByLabelText("Production direction")).toBeNull();
@@ -610,7 +609,7 @@ describe("advanced fields", () => {
 
   it("summarizes a field by its own words, or leaves it out", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={[
             {
@@ -652,7 +651,7 @@ describe("advanced fields", () => {
             }
           ]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("4s")).toBeInTheDocument();
     expect(screen.getByText("“Not tonight.”")).toBeInTheDocument();
@@ -668,7 +667,7 @@ describe("PlanReview in view mode", () => {
     const onReplan = jest.fn();
     const onRemoveSection = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PlanReview
           sections={makeSections(onChange)}
           replanLabel="Re-direct"
@@ -677,7 +676,7 @@ describe("PlanReview in view mode", () => {
           sectionNoun="scene"
           readOnly
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.type(screen.getByLabelText("Shot 2 action"), " and foam");

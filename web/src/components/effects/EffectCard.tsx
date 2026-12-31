@@ -1,18 +1,11 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { AccountTreeOutlinedIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import type { Preset } from "@nodetool-ai/presets";
 
-import {
-  Box,
-  ContextMenu,
-  MenuItemPrimitive,
-  PresetCard,
-  SPACING,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { Box, ContextMenu, MenuItemPrimitive, PresetCard, ToolbarIconButton } from "../ui_primitives";
 import { presetText } from "../../utils/presetText";
+import "./EffectCard.css";
 
 interface EffectCardProps {
   preset: Preset;
@@ -34,9 +27,9 @@ const EffectCard = ({
   const closeMenu = useCallback(() => setAnchor(null), []);
 
   return (
-    <Box sx={{ position: "relative" }} data-effect-id={preset.id}>
+    <Box className="nt-web-effect-card-a4b985-sx-1" data-effect-id={preset.id}>
       <PresetCard preset={preset} selected={selected} onClick={onSelect} />
-      <Box sx={{ position: "absolute", top: SPACING.xs, right: SPACING.xs }}>
+      <Box className="nt-web-effect-card-a4b985-sx-2">
         <ToolbarIconButton
           icon={<MoreVertIcon fontSize="inherit" />}
           tooltip={t("effectsGallery.card.actions", { name })}

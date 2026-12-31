@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-game-toolbar-65d043-sx-1 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    column-gap: var(--nt-space-lg);
+  }
+
+  .nt-web-game-toolbar-65d043-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-game-toolbar-65d043-sx-3 {
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .nt-game-toolbar-play-active {
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+  }
+  .nt-game-toolbar-play-active:hover {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 85%, var(--nt-color-scrim));
+    color: var(--nt-color-primary-contrast);
+  }
+}

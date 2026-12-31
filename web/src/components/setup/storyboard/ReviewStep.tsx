@@ -31,36 +31,20 @@ import React, {
 import { useTranslation } from "react-i18next";
 import type { Shot } from "@nodetool-ai/protocol";
 
-import {
-  AlertBanner,
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  SPACING,
-  Text,
-  TextInput
-} from "../../ui_primitives";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useImportNotice } from "../../../hooks/storyboard/useImportNotice";
-import { useImportSource } from "../../../hooks/storyboard/useImportSource";
-import { sceneOrder } from "../../../lib/storyboard/sceneOrder";
+import { AlertBanner, Box, Caption, EditorButton, FlexColumn, FlexRow, GAP, Text, TextInput } from "../../ui_primitives";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useImportNotice } from "../../../editor_host/storyboard/useImportNotice";
+import { useImportSource } from "../../../editor_host/storyboard/useImportSource";
+import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { PlanReview } from "../PlanReview";
 import ErrorBanner from "../../support/ErrorBanner";
-import {
-  REVIEW_CONTENT_WIDTH,
-  REVIEW_ESTIMATE_WIDTH,
-  REVIEW_WIDE_WIDTH
-} from "../reviewStyles";
 import {
   productionFields,
   productionPatch,
   productionAuthoringBlocker,
   productionGenerationBlocker
 } from "../video/productionAuthoring";
-import { productionRequirementsFrom } from "../../../hooks/storyboard/productionContext";
+import { productionRequirementsFrom } from "../../../editor_host/storyboard/productionContext";
 import type { GenerationModel } from "../generationEstimate";
 import {
   forgetPreviousScreenplay,
@@ -71,6 +55,7 @@ import type {
   PlanReviewGroup,
   PlanReviewSection
 } from "../PlanReview";
+import "./ReviewStep.css";
 
 // The estimate pulls in the provider price tables, which nothing on this step
 // needs until it is on screen — the shell lazy-loads it the same way.
@@ -659,7 +644,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   return (
     <FlexColumn
       gap={GAP.comfortable}
-      sx={{ width: "100%", maxWidth: REVIEW_WIDE_WIDTH }}
+      className="nt-web-review-step-4bd2f2-sx-1"
     >
       {/* The heading and its size on the left, the step's one paid action on
           the right: the layout the script flow's review uses. */}
@@ -669,7 +654,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
         justify="space-between"
         wrap
       >
-        <FlexColumn gap={GAP.tight} sx={{ flex: "1 1 320px", minWidth: 0 }}>
+        <FlexColumn gap={GAP.tight} className="nt-web-review-step-4bd2f2-sx-2">
           <Text size="big" component="h2">
             {t("pass3_11.storyboard.review.title")}
           </Text>
@@ -681,7 +666,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
           </Caption>
           {/* The title is the board's name, not a section of the screenplay,
               so it sits with the heading as one labelled field. */}
-          <Box sx={{ maxWidth: REVIEW_CONTENT_WIDTH, pt: SPACING.md }}>
+          <Box className="nt-web-review-step-4bd2f2-sx-3">
             <TextInput
               label={t("pass3_11.storyboard.review.fields.title")}
               value={title}
@@ -693,7 +678,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
         <FlexColumn
           gap={GAP.tight}
           align="flex-end"
-          sx={{ flex: "0 1 auto", maxWidth: REVIEW_ESTIMATE_WIDTH }}
+          className="nt-web-review-step-4bd2f2-sx-4"
         >
           <EditorButton
             variant="outlined"

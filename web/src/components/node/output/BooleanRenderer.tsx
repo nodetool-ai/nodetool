@@ -1,20 +1,15 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useMemo } from "react";
-import { useTheme } from "@mui/material/styles";
+import React, { memo } from "react";
 import Actions from "./Actions";
-import { outputStyles } from "./styles";
-import { getSpacingPx, SPACING } from "../../ui_primitives";
+import { outputClassName } from "./styles";
 
 export const BooleanRenderer: React.FC<{
   value: boolean;
 }> = ({ value }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => outputStyles(theme), [theme]);
   const boolStr = String(value).toUpperCase();
   return (
-    <div className="output value" css={cssStyles}>
+    <div className={outputClassName(true, "output value")}>
       <Actions copyValue={boolStr} />
-      <p style={{ padding: getSpacingPx(SPACING.xl), color: "inherit" }}>{boolStr}</p>
+      <p className="nt-output-value-text">{boolStr}</p>
     </div>
   );
 };

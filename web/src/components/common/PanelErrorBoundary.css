@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-panel-error-boundary-2b19c4-sx-1 {
+    padding: var(--nt-space-lg);
+    min-height: 200px;
+    background-color: error.dark;
+    color: error.contrastText;
+  }
+}

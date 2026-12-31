@@ -12,14 +12,14 @@ import {
 } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import type { Shot } from "@nodetool-ai/protocol";
-import { useStoryboardStore, type StoryboardBoard } from "../StoryboardStore";
-import { syncShotClipToTimeline } from "../timelineSync";
+import { useStoryboardStore, type StoryboardBoard } from "../../../editor_host/storyboard/StoryboardStore";
+import { syncShotClipToTimeline } from "../../../editor_host/storyboardTimelineSync";
 import {
   useScriptStore,
   type ScriptSection,
   type ScriptTake
-} from "../../script/ScriptStore";
-import { syncLineClipToTimeline } from "../../script/timelineSync";
+} from "../../../editor_host/script/ScriptStore";
+import { syncLineClipToTimeline } from "../../../editor_host/scriptTimelineSync";
 import { trpcClient } from "../../../trpc/client";
 import { queryClient } from "../../../queryClient";
 import { asMock, stub } from "../../../test-utils/doubles";

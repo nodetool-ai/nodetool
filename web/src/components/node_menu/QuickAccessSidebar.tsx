@@ -2,18 +2,7 @@ import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import {
-  Box,
-  Caption,
-  Divider,
-  FlexColumn,
-  RailButton,
-  SPACING,
-  Text,
-  Tooltip,
-  TYPOGRAPHY,
-  getSpacingPx
-} from "../ui_primitives";
+import { Box, Caption, Divider, FlexColumn, RailButton, SPACING, Text, Tooltip } from "../ui_primitives";
 import {
   isMorePanelView,
   LEFT_PANEL_CATEGORY_TRANSLATION_KEYS,
@@ -24,6 +13,7 @@ import {
 } from "../../config/quickAccessCategories";
 import type { LeftPanelTopLevelCategory } from "../../config/quickAccessCategories";
 import type { LeftPanelView } from "../../stores/PanelStore";
+import "./QuickAccessSidebar.css";
 
 /** The full destination name used in tooltips and full-width surfaces. */
 export const railFullLabel = (
@@ -94,7 +84,7 @@ const QuickAccessButton = ({
       describeChild
       title={
         <FlexColumn gap={SPACING.micro}>
-          <Text component="span" sx={TYPOGRAPHY.sans.label}>
+          <Text component="span" className="nt-quick-access-tooltip-label">
             {fullLabel}
           </Text>
           <Caption component="span" color="secondary">
@@ -106,7 +96,7 @@ const QuickAccessButton = ({
       <Box
         component="span"
         data-rail-view={category.id}
-        sx={{ display: "flex", width: "100%" }}
+        className="nt-web-quick-access-sidebar-a809bb-sx-1"
       >
         <RailButton
           label={label}
@@ -169,12 +159,7 @@ const QuickAccessSidebar = memo<QuickAccessSidebarProps>(
         {tabDestinations.length > 0 && drawerDestinations.length > 0 && (
           <Divider
             spacing="compact"
-            sx={(theme) => ({
-              width: getSpacingPx(SPACING.xxxl),
-              alignSelf: "center",
-              flexShrink: 0,
-              borderColor: theme.vars.palette.c_overlay_strong
-            })}
+            className="nt-web-quick-access-sidebar-a809bb-sx-2"
           />
         )}
         {drawerDestinations.map(renderButton)}

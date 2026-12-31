@@ -6,6 +6,7 @@
  * generation recorded. Nothing rendered is thrown away, which is the whole
  * reason the losers stay on the document instead of being deleted.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import {
   act,
@@ -15,7 +16,6 @@ import {
   within
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { LayerVersion } from "@nodetool-ai/image-editor";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
@@ -26,7 +26,7 @@ const mockFailures = new Map<
   string,
   { kind: string; message: string; detail: string }
 >();
-jest.mock("../../../../hooks/sketch/useDirectGenJob", () => ({
+jest.mock("../../../../editor_host/sketch/hooks/useDirectGenJob", () => ({
   useDirectGenJob: () => ({ start, cancel: jest.fn() }),
   directGenFailure: (layerId: string) => mockFailures.get(layerId) ?? null,
   describeDirectGenFailure: (failure: {
@@ -36,11 +36,10 @@ jest.mock("../../../../hooks/sketch/useDirectGenJob", () => ({
     failure.detail ? `${failure.message} (${failure.detail})` : failure.message
 }));
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ContactSheet } from "../ContactSheet";
-import { useSketchStore } from "../../../sketch/state/useSketchStore";
-import { useSketchSessionStore } from "../../../../stores/sketch/SketchSessionStore";
-import { createDefaultDocument } from "../../../sketch/types";
+import { useSketchStore } from "../../../../editor_host/sketch/stores/SketchInstance";
+import { useSketchSessionStore } from "../../../../editor_host/sketch/stores/SketchSessionStore";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
 
 const version = (assetId: string): LayerVersion => ({
   id: `v-${assetId}`,
@@ -123,7 +122,7 @@ describe("actions on a variation that has not rendered", () => {
       } as never)
     );
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -133,7 +132,7 @@ describe("actions on a variation that has not rendered", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("status")).toHaveTextContent(
       "0 of 4 rendered · 4 still running"
@@ -177,7 +176,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
         })
       );
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ContactSheet
             layerIds={layerIds}
             onPick={onPick}
@@ -187,7 +186,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
             onSaveToLibrary={onSaveToLibrary}
             onOpenCanvas={onOpenCanvas}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       );
       const previews = screen.getAllByRole("group", {
         name: /Variation \d preview/
@@ -211,7 +210,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
   it("shows the picked layer, hides the others, and keeps every version", async () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -221,7 +220,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const picks = screen.getAllByRole("button", { name: "Sketch editor" });
@@ -253,7 +252,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
   it("picks a variation from a click on its still", () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -263,7 +262,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // The still ignores the pointer so the press reaches its preview.
@@ -274,7 +273,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
   it("regenerates one variation in place", async () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -284,7 +283,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getAllByRole("button", { name: "Regenerate" })[1]
@@ -304,7 +303,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
   it("regenerates with a fresh seed", async () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -314,7 +313,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const before = useSketchSessionStore.getState().bindings[layerIds[1]].seed;
     await userEvent.click(
@@ -336,7 +335,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
     expect(historyBefore).toBeGreaterThan(0);
     const [earlier, ...current] = layerIds;
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={current}
           siblingLayerIds={[earlier]}
@@ -347,7 +346,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getAllByRole("button", { name: "Sketch editor" })[0]
@@ -368,7 +367,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
   it("labels tiles with their layer names", () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds.slice(2)}
           onPick={onPick}
@@ -378,7 +377,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByRole("group", { name: "Variation 3 preview" })
@@ -393,7 +392,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
   it("names each tile's controls by its variation", async () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -403,7 +402,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const tile = screen.getByRole("group", { name: "Variation 2" });
     await userEvent.click(
@@ -415,7 +414,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
   it("offers the strip's follow-ups", async () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -425,7 +424,7 @@ describe("ContactSheet Pick (criterion 5)", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getByRole("button", { name: "Make more variations" })
@@ -482,7 +481,7 @@ describe("a failed batch", () => {
 
   const renderSheet = (layerIds: string[]) =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -492,7 +491,7 @@ describe("a failed batch", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   it("does nothing on a click on a preview with nothing rendered", () => {
@@ -555,7 +554,7 @@ describe("a failed batch", () => {
 describe("failure reasons", () => {
   const renderSheet = (layerIds: string[]) =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -565,7 +564,7 @@ describe("failure reasons", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   /** One landed, two failed for different reasons. */
@@ -639,7 +638,7 @@ describe("ContactSheet prices", () => {
   it("shows what another batch and one regenerate cost", () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -651,7 +650,7 @@ describe("ContactSheet prices", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("4 images · about $0.16")).toBeInTheDocument();
@@ -665,7 +664,7 @@ describe("ContactSheet failed follow-up", () => {
   it("offers Report when another batch could not start", () => {
     const layerIds = seedBatch();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContactSheet
           layerIds={layerIds}
           onPick={onPick}
@@ -676,7 +675,7 @@ describe("ContactSheet failed follow-up", () => {
           onSaveToLibrary={onSaveToLibrary}
           onOpenCanvas={onOpenCanvas}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
   });

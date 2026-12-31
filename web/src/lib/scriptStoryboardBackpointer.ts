@@ -11,7 +11,7 @@
  */
 
 import { trpcClient } from "../trpc/client";
-import { useScriptStore } from "../stores/script/ScriptStore";
+import { useScriptStore } from "../editor_host/script/ScriptStore";
 
 /**
  * Point `scriptId` at `storyboardId` (or clear it with `null`), CAS on the

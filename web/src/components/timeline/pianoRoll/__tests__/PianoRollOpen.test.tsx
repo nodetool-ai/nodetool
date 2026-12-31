@@ -6,37 +6,26 @@
  * through the real `TracksRegion` rather than by poking the UI store.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { TracksRegion } from "../../Tracks/TracksRegion";
-import { PianoRollPanel } from "../PianoRollPanel";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { PianoRollPanel, midiAudition } from "@nodetool-ai/timeline-editor/midi";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
 }));
-jest.mock("../../preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
-jest.mock("../../Tracks/useClipThumbnails", () => ({
-  useClipThumbnails: () => null
-}));
-jest.mock("../../Tracks/useAudioPeaks", () => ({
-  useAudioPeaks: () => ({ peaks: null, durationMs: null })
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
 
 beforeAll(() => {
   HTMLElement.prototype.setPointerCapture = jest.fn();
@@ -75,12 +64,12 @@ describe("opening the clip editor", () => {
     const user = userEvent.setup();
     const instance = createTimelineInstance();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <TracksRegion heightPx={400} />
           <PianoRollPanel />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     seed(instance);
 

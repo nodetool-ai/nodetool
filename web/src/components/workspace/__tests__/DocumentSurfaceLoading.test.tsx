@@ -6,13 +6,12 @@
  * really is empty. Each waits on its sync hook instead.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import userEvent from "@testing-library/user-event";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import StoryboardSurface from "../StoryboardSurface";
 import ScriptSurface from "../ScriptSurface";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { DocumentLoadState } from "../../../stores/documentSync";
 
 const boardTab = {
@@ -38,41 +37,54 @@ const scriptTab = {
   title: "Script"
 };
 
-jest.mock("@mui/material/useMediaQuery", () => () => false);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
+  useMediaQuery: () => false
+}));
 
 let storyboardLoadState: DocumentLoadState = "loading";
 let scriptLoadState: DocumentLoadState = "loading";
 
-const mockStoryboardSync = jest.fn<DocumentLoadState, unknown[]>(
-  () => storyboardLoadState
-);
-jest.mock("../../../hooks/storyboard/useStoryboardServerSync", () => ({
-  useStoryboardServerSync: (...args: unknown[]) => mockStoryboardSync(...args)
+const mockStoryboardSync = jest.fn(() => ({
+  ready: Promise.resolve(storyboardLoadState),
+  dispose: jest.fn()
 }));
-jest.mock("../../../hooks/script/useScriptServerSync", () => ({
-  useScriptServerSync: () => scriptLoadState
+jest.mock("../../../editor_host/storyboard/useStoryboardServerSync", () => ({
+  useWebStoryboardBinding: (documentId: string) => ({
+    documentId,
+    host: jest.requireActual("../../../editor_host/webEditorHost").getWebEditorHost(),
+    acquire: mockStoryboardSync
+  })
+}));
+jest.mock("../../../editor_host/script/useScriptServerSync", () => ({
+  useWebScriptBinding: (documentId: string) => ({
+    documentId,
+    host: jest.requireActual("../../../editor_host/webEditorHost").getWebEditorHost(),
+    acquire: () => ({ready: Promise.resolve(scriptLoadState), dispose: jest.fn()})
+  })
 }));
 
-jest.mock("../../../hooks/storyboard/useStoryboardAgentBridge", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboardAgentBridge", () => ({
   useStoryboardAgentBridge: jest.fn()
 }));
-jest.mock("../../../hooks/script/useScriptAgentBridge", () => ({
+jest.mock("../../../editor_host/script/useScriptAgentBridge", () => ({
   useScriptAgentBridge: jest.fn()
 }));
 jest.mock("../../../hooks/useDocumentUndoShortcuts", () => ({
   useDocumentUndoShortcuts: jest.fn()
 }));
-jest.mock("../../../stores/storyboard/StoryboardGenerationStore", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardGenerationStore", () => ({
   useStoryboardGenerationSubscriptions: jest.fn()
 }));
-jest.mock("../../../hooks/storyboard/useDirectScreenplay", () => ({
+jest.mock("../../../editor_host/storyboard/useDirectScreenplay", () => ({
   useDirectScreenplay: () => ({
     direct: jest.fn(),
     directing: false,
     error: null
   })
 }));
-jest.mock("../../../hooks/storyboard/useAssembleTimeline", () => ({
+jest.mock("../../../editor_host/storyboard/useAssembleTimeline", () => ({
   useAssembleTimeline: () => ({
     assemble: jest.fn(),
     assembling: false,
@@ -80,36 +92,36 @@ jest.mock("../../../hooks/storyboard/useAssembleTimeline", () => ({
   })
 }));
 
-jest.mock("../../storyboard/StoryboardBoard", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardBoard", () => ({
   __esModule: true,
   default: () => <div>storyboard board</div>
 }));
-jest.mock("../../storyboard/StoryboardQueueOverlay", () =>
+jest.mock("../../../editor_host/storyboard/StoryboardQueueOverlay", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
-jest.mock("../../storyboard/StoryboardAgentPanel", () =>
+jest.mock("../../../editor_host/storyboard/StoryboardAgentPanel", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
-jest.mock("../../script/ScriptDocumentPane", () => ({
+jest.mock("../../../editor_host/script/ScriptDocumentPane", () => ({
   __esModule: true,
   default: () => <div>script document</div>
 }));
-jest.mock("../../script/ScriptCastPanel", () =>
+jest.mock("../../../editor_host/script/ScriptCastPanel", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
-jest.mock("../../script/ScriptAgentPanel", () =>
+jest.mock("../../../editor_host/script/ScriptAgentPanel", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
 const withTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("document surfaces during the initial load", () => {
   it("retries a failed storyboard load without closing the tab", async () => {
     storyboardLoadState = "error";
     withTheme(<StoryboardSurface refId="board-1" mode="edit" active tab={boardTab} />);
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(mockStoryboardSync).toHaveBeenLastCalledWith("board-1", 1);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(mockStoryboardSync).toHaveBeenCalledTimes(2);
   });
 
   it("shows a spinner instead of an empty storyboard", () => {
@@ -120,20 +132,20 @@ describe("document surfaces during the initial load", () => {
     expect(screen.queryByText("storyboard board")).not.toBeInTheDocument();
   });
 
-  it("renders the storyboard once the load lands", () => {
+  it("renders the storyboard once the load lands", async () => {
     storyboardLoadState = "ready";
     withTheme(<StoryboardSurface refId="board-1" mode="edit" active tab={boardTab} />);
 
-    expect(screen.getByText("storyboard board")).toBeInTheDocument();
+    expect(await screen.findByText("storyboard board")).toBeInTheDocument();
     expect(screen.queryByText("Loading storyboard")).not.toBeInTheDocument();
   });
 
-  it("says so when a storyboard cannot be loaded", () => {
+  it("says so when a storyboard cannot be loaded", async () => {
     storyboardLoadState = "error";
     withTheme(<StoryboardSurface refId="board-1" mode="edit" active tab={boardTab} />);
 
     expect(
-      screen.getByText("Could not load this storyboard")
+      await screen.findByText("Could not load this storyboard")
     ).toBeInTheDocument();
   });
 
@@ -147,12 +159,12 @@ describe("document surfaces during the initial load", () => {
     expect(screen.queryByText("script document")).not.toBeInTheDocument();
   });
 
-  it("renders the script once the load lands", () => {
+  it("renders the script once the load lands", async () => {
     scriptLoadState = "ready";
     withTheme(
       <ScriptSurface refId="script-1" mode="edit" active tab={scriptTab} />
     );
 
-    expect(screen.getByText("script document")).toBeInTheDocument();
+    expect(await screen.findByText("script document")).toBeInTheDocument();
   });
 });

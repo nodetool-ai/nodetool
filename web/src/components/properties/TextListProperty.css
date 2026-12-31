@@ -1,0 +1,87 @@
+@layer nt.editors {
+  .text-list-property {
+    width: 100%;
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .text-list-property .property-label {
+    margin-bottom: var(--nt-space-sm);
+  }
+
+  .text-list-property .text-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+    margin-top: var(--nt-space-md);
+  }
+
+  .text-list-property .text-item {
+    position: relative;
+    width: 100%;
+    background-color: var(--nt-color-scrim-soft);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    transition: all var(--nt-motion-normal) ease;
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+  }
+
+  .text-list-property .text-item:hover {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .text-list-property .text-item:hover .remove-button {
+    opacity: 1;
+  }
+
+  .text-list-property .text-icon {
+    color: var(--nt-color-text-secondary);
+    --nt-icon-size: var(--nt-icon-size-md);
+    flex-shrink: 0;
+  }
+
+  .text-list-property .text-content {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .text-list-property .text-filename {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .text-list-property .remove-button {
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    padding: var(--nt-space-micro);
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+
+  .text-list-property .remove-button:hover {
+    background-color: var(--nt-color-error);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .text-list-property .remove-button .nt-icon {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .text-list-property .text-item,
+    .text-list-property .remove-button {
+      transition: none;
+    }
+  }
+}

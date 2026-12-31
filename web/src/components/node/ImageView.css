@@ -1,0 +1,84 @@
+@layer nt.editors {
+  .nt-image-view {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    min-height: 80px;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+    background-image:
+      linear-gradient(45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--nt-color-surface-overlay) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--nt-color-surface-overlay) 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  }
+
+  .nt-image-view .image-dimensions {
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-image-view:hover .image-dimensions {
+    opacity: 1;
+  }
+
+  .nt-image-view .image-view-actions {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: 40px;
+    z-index: var(--nt-z-dropdown);
+    display: flex;
+    gap: var(--nt-space-xs);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-image-view:hover .image-view-actions {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .nt-image-view .image-view-actions {
+      opacity: 1;
+    }
+  }
+
+  .nt-image-view > img,
+  .nt-image-view > canvas {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+  }
+
+  .nt-image-view-action-btn {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+    padding: var(--nt-space-xs);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-image-view-action-btn:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .nt-image-view-action-btn svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-image-view .image-dimensions,
+    .nt-image-view .image-view-actions {
+      transition: none;
+    }
+  }
+}

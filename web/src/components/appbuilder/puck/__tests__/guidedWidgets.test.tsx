@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ChoiceCardsWidget, StepperWidget, ApprovalWidget } from "../widgets";
 
 const mockSetValue = jest.fn();
@@ -21,7 +20,7 @@ jest.mock("../../../ui_primitives/ResponsiveImage", () => ({
   )
 }));
 const view = (child: React.ReactNode) =>
-  render(<ThemeProvider theme={mockTheme}>{child}</ThemeProvider>);
+  render(<ThemeRoot>{child}</ThemeRoot>);
 beforeEach(() => {
   jest.clearAllMocks();
   mockValue = undefined;
@@ -76,9 +75,9 @@ it("Stepper goes back to a done step and blocks it when back is not allowed", ()
 
   mockSetValue.mockClear();
   rerender(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StepperWidget id="steps" steps={steps} allowBack={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByRole("button", { name: "Step 1 of 2: Inputs, done" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Step 2 of 2: Review" })).toHaveAttribute(
@@ -118,7 +117,7 @@ it("renders reactive operation output choices and writes the selected value", ()
   expect(mockSetValue).toHaveBeenCalledWith("hero");
   expect(mockEmit).toHaveBeenCalledWith("change");
   mockOptions = [{ value: "detail", title: "Product detail" }];
-  mounted.rerender(<ThemeProvider theme={mockTheme}><ChoiceCardsWidget {...props} /></ThemeProvider>);
+  mounted.rerender(<ThemeRoot><ChoiceCardsWidget {...props} /></ThemeRoot>);
   expect(screen.queryByText("Product hero")).not.toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "Product detail" })).toBeInTheDocument();
 });

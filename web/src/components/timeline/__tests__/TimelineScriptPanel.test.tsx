@@ -7,18 +7,18 @@
  * selecting its clip.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import { TimelineScriptPanel } from "../TimelineScriptPanel";
+import { WebTimelineCrossEditorProvider } from "../../workspace/timelineCrossEditorBridge";
+import { TimelineScriptPanel } from "../../../editor_host/timeline/TimelineScriptPanel";
 import {
   createTimelineInstance,
   TimelineProvider
-} from "../../../stores/timeline/TimelineInstance";
-import { useScriptStore, type ScriptTake } from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/timeline/TimelineInstance";
+import { useScriptStore, type ScriptTake } from "../../../editor_host/script/ScriptStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 
 const mockUpdate = jest.fn();
@@ -42,7 +42,7 @@ jest.mock("../../../trpc/client", () => ({
 jest.mock("../../../hooks/useTimelineSequence", () => ({
   useTimeline: () => ({ data: { id: "seq-1", name: "Cut", projectId: "p1" } })
 }));
-jest.mock("../TranscriptPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/TranscriptPanel", () => ({
   TranscriptPanel: ({ headerAction }: { headerAction?: React.ReactNode }) => (
     <div data-testid="transcript-panel">{headerAction}</div>
   )
@@ -92,11 +92,13 @@ const renderPanel = () => {
     instance.doc.setState({ sequenceId: "seq-1", clips: [clip] });
   });
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={instance}>
-        <TimelineScriptPanel />
-      </TimelineProvider>
-    </ThemeProvider>
+    <ThemeRoot>
+      <WebTimelineCrossEditorProvider>
+        <TimelineProvider instance={instance}>
+          <TimelineScriptPanel />
+        </TimelineProvider>
+      </WebTimelineCrossEditorProvider>
+    </ThemeRoot>
   );
   return instance;
 };

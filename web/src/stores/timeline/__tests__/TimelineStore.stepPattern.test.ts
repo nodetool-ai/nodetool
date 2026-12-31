@@ -8,7 +8,7 @@ import {
   makeClip,
   patternFromText
 } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 describe("SQ1 Fix Round — TimelineStore step patterns (Wave 5)", () => {
   it("F20: trimClipStart passes document BPM to trimClip when computing patternPhaseTicks", () => {

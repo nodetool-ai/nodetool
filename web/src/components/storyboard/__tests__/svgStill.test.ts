@@ -3,7 +3,7 @@ import {
   isSvgUrl,
   stillPixelSize,
   svgRasterSize
-} from "../svgStill";
+} from "../../../editor_host/storyboard/svgStill";
 
 describe("isSvgUrl", () => {
   it("reads the extension off the path, ignoring a query or hash", () => {

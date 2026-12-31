@@ -41,6 +41,7 @@ import {
   leaveAsGuest,
   type GuestLinkDocument
 } from "../../lib/guestSession";
+import "./GuestPage.css";
 
 const TimelineSurface = React.lazy(
   () => import("../workspace/TimelineSurface")
@@ -50,8 +51,6 @@ const StoryboardSurface = React.lazy(
 );
 const ScriptSurface = React.lazy(() => import("../workspace/ScriptSurface"));
 const SketchSurface = React.lazy(() => import("../workspace/SketchSurface"));
-
-const JOIN_CARD_WIDTH = 400;
 
 /** How often an open document asks for the role the owner set. */
 const ROLE_REFRESH_MS = 30_000;
@@ -173,15 +172,15 @@ const GuestDocument = ({ document: joined }: { document: GuestLinkDocument }) =>
     );
   }
   return (
-    <FlexColumn gap={0} fullHeight fullWidth sx={{ minHeight: 0 }}>
+    <FlexColumn gap={0} fullHeight fullWidth className="nt-web-guest-page-948785-sx-1">
       <FlexRow
         component="header"
         align="center"
         justify="space-between"
         gap={SPACING.md}
-        sx={{ px: SPACING.md, py: SPACING.sm, flexShrink: 0 }}
+        className="nt-web-guest-page-948785-sx-2"
       >
-        <FlexRow align="center" gap={SPACING.sm} sx={{ minWidth: 0 }}>
+        <FlexRow align="center" gap={SPACING.sm} className="nt-web-guest-page-948785-sx-3">
           <TruncatedText>{document.name}</TruncatedText>
           <Chip
             size="small"
@@ -192,7 +191,7 @@ const GuestDocument = ({ document: joined }: { document: GuestLinkDocument }) =>
             }
           />
         </FlexRow>
-        <FlexRow align="center" gap={SPACING.sm} sx={{ minWidth: 0 }}>
+        <FlexRow align="center" gap={SPACING.sm} className="nt-web-guest-page-948785-sx-3">
           <TruncatedText>
             {t("shareDocument.guest.signedInAs", { name: guestName })}
           </TruncatedText>
@@ -205,7 +204,7 @@ const GuestDocument = ({ document: joined }: { document: GuestLinkDocument }) =>
           {t("shareDocument.guest.viewOnlyImage")}
         </AlertBanner>
       )}
-      <FlexColumn gap={0} sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <FlexColumn gap={0} className="nt-web-guest-page-948785-sx-4">
         <React.Suspense fallback={<LoadingSpinner />}>
           {/* The editors read the mode once, when they open. */}
           <GuestSurface key={role} document={document} />
@@ -230,7 +229,7 @@ const JoinForm = ({ documentName, joining, error, onJoin }: JoinFormProps) => {
     <Card
       variant="outlined"
       padding="spacious"
-      sx={{ width: "100%", maxWidth: JOIN_CARD_WIDTH }}
+      className="nt-web-guest-page-948785-sx-5"
     >
       <form
         onSubmit={(event) => {

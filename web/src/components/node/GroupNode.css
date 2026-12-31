@@ -1,0 +1,152 @@
+@layer nt.editors {
+  .nt-web-group-node {
+    position: relative;
+    box-shadow: none;
+    min-width: 200px;
+    min-height: 200px;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-group-node .group-header {
+    position: absolute;
+    left: 0;
+    right: 0;
+    pointer-events: auto;
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .nt-web-group-node .group-label {
+    position: absolute;
+    left: 0;
+    height: var(--nt-control-height-md);
+    align-items: center;
+    padding: 0;
+    transition: max-width var(--nt-motion-fast) ease;
+    transform-origin: bottom left;
+    z-index: var(--nt-z-dropdown);
+    cursor: move;
+    user-select: none;
+    pointer-events: auto;
+  }
+
+  .nt-web-group-node .group-label .title-sizer {
+    position: absolute;
+    visibility: hidden;
+    white-space: pre;
+    pointer-events: none;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+
+  .nt-web-group-node .group-label input {
+    box-sizing: content-box;
+    min-width: 1ch;
+    max-width: unset;
+    background-color: transparent;
+    outline: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+  }
+
+  .nt-web-group-node .group-label input:focus {
+    pointer-events: all;
+  }
+
+  .nt-web-group-node .group-actions {
+    position: absolute;
+    right: 0;
+    height: var(--nt-control-height-md);
+    align-items: center;
+    gap: var(--nt-space-sm);
+    transition: opacity var(--nt-motion-fast) ease;
+    padding: 0 var(--nt-space-sm);
+    transform-origin: bottom right;
+    z-index: var(--nt-z-dropdown);
+    pointer-events: auto;
+  }
+
+  .nt-web-group-node .group-actions .bypass-button,
+  .nt-web-group-node .group-actions .menu-button {
+    border: none;
+    background-color: var(--nt-color-overlay);
+    border-radius: var(--nt-radius-circle);
+    color: var(--nt-color-primary-contrast);
+    width: var(--nt-control-height-sm);
+    height: var(--nt-control-height-sm);
+    padding: 0;
+  }
+
+  .nt-web-group-node .group-actions .bypass-button:hover,
+  .nt-web-group-node .group-actions .menu-button:hover {
+    background-color: var(--nt-color-overlay-strong);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-group-node .group-actions .bypass-button svg,
+  .nt-web-group-node .group-actions .menu-button svg {
+    --nt-icon-size: var(--nt-icon-size-lg);
+  }
+
+  .nt-web-group-node .group-actions .run-button {
+    width: var(--nt-control-height-sm);
+    height: var(--nt-control-height-sm);
+    box-shadow: var(--nt-shadow-sm);
+  }
+
+  .nt-web-group-node .group-actions .run-button svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-web-group-node .help-text {
+    position: absolute;
+    bottom: calc(100% + var(--nt-space-xxxl));
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-surface-overlay);
+    box-shadow: var(--nt-shadow-sm);
+    border: 1px solid var(--nt-color-divider);
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border-radius: var(--nt-radius-sm);
+    font-size: var(--nt-font-size-label);
+    white-space: nowrap;
+    z-index: var(--nt-z-overlay);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--nt-motion-normal) var(--nt-motion-slow), visibility var(--nt-motion-normal) var(--nt-motion-slow);
+  }
+
+  .nt-web-group-node .help-text ul {
+    list-style-type: square;
+    padding: 0 0 0 var(--nt-space-md);
+    margin: 0 0 0 var(--nt-space-xl);
+  }
+
+  .nt-web-group-node .help-text li {
+    padding: 0;
+    margin: 0;
+  }
+
+  .nt-web-group-node .help-text.visible {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-group-node .group-label,
+    .nt-web-group-node .group-actions,
+    .nt-web-group-node .help-text {
+      transition: none;
+    }
+  }
+}

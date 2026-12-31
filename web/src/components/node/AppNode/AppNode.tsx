@@ -1,7 +1,6 @@
 import React, { memo, useMemo } from "react";
 import { Node, NodeProps } from "@xyflow/react";
-import { Box, FlexColumn, SPACING } from "../../ui_primitives";
-import { useTheme } from "@mui/material/styles";
+import { Box, FlexColumn } from "../../ui_primitives";
 import { NodeData } from "../../../stores/NodeData";
 import { NodeHeader } from "../NodeHeader";
 import { NodeErrors } from "../NodeErrors";
@@ -15,13 +14,13 @@ import { useNodeFocusStore } from "../../../stores/NodeFocusStore";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
 import { AppNodeContent } from "./AppNodeContent";
 import { APP_ACCENT_COLOR } from "../../../constants/nodeTypes";
+import "./AppNode.css";
 
 /**
  * Dedicated React Flow node for the App node: runs a mini app's workflow
  * operation, with the app's inputs and outputs as the node's ports.
  */
 const AppNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
-  const theme = useTheme();
   const { id, type, data, selected, parentId, dragging } = props;
   const workflow_id = data.workflow_id ?? "";
   const isFocused = useNodeFocusStore((state) => state.focusedNodeId === id);
@@ -48,25 +47,10 @@ const AppNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
 
   return (
     <FlexColumn
-      className="app-node"
-      sx={{
-        height: "100%",
-        minHeight: 100,
-        padding: "0 !important",
-        border: `1px solid ${APP_ACCENT_COLOR}40`,
-        borderRadius: theme.rounded.node,
-        backgroundColor: theme.vars.palette.c_node_bg,
-        boxShadow: selected
-          ? `0 0 0 2px ${APP_ACCENT_COLOR}`
-          : isFocused
-          ? `0 0 0 2px ${theme.vars.palette.warning.main}`
-          : "none",
-        outline: isFocused
-          ? `2px dashed ${theme.vars.palette.warning.main}`
-          : "none",
-        outlineOffset: "-2px",
-        "--node-primary-color": APP_ACCENT_COLOR
-      }}
+      className="app-node nt-web-app-node-cae982-sx-1"
+      data-selected={selected ? "true" : undefined}
+      data-focused={isFocused ? "true" : undefined}
+      style={{ "--node-primary-color": APP_ACCENT_COLOR } as React.CSSProperties}
     >
       {selected && (
         <NodeSelectionToolbar
@@ -79,7 +63,7 @@ const AppNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
       {/* This node draws its own body (no `.node-body.base-node`), so it also
           has to supply the 8px inset that class gives every other node's
           header — without it the icon sits flush against the border. */}
-      <Box sx={{ px: SPACING.md, pt: SPACING.md, flexShrink: 0 }}>
+      <Box className="nt-web-app-node-cae982-sx-2">
         <NodeHeader
           id={id}
           selected={selected}
@@ -100,12 +84,8 @@ const AppNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
         status={statusValue}
       />
       <FlexColumn
-        className="node-content-container"
-        sx={{
-          flex: "1 1 auto",
-          minHeight: 80,
-          width: "100%"
-        }}
+        className="node-content-container nt-web-app-node-cae982-sx-3"
+       
       >
         <AppNodeContent
           id={id}

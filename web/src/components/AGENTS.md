@@ -4,7 +4,9 @@
 
 ## UI Primitives — Mandatory
 
-**All UI must be built from primitives.** The `ui_primitives/` directory holds the reusable, theme-driven components. Read the **[Primitives Strategy](ui_primitives/STRATEGY.md)** before writing any frontend code.
+Build UI from [shared primitives](../../../packages/ui/README.md). The web
+entry supplies app settings and host behavior. Read the
+[Primitives Strategy](ui_primitives/STRATEGY.md) before writing frontend code.
 
 ### The Rule
 
@@ -61,12 +63,12 @@ When editing any component file for any reason, **also migrate** raw MUI usage i
 ### Creating New Primitives
 
 If no existing primitive fits your use case:
-1. Create the component in `ui_primitives/`
+1. Create the component in [the UI package](../../../packages/ui/src/ui_primitives/).
 2. Use `useTheme()` for all styling — no hardcoded values
 3. Support the `sx` prop for overrides
 4. Define a TypeScript props interface
-5. Export from `ui_primitives/index.ts`
-6. Add tests in `ui_primitives/__tests__/`
+5. Export from [the primitive entry](../../../packages/ui/src/ui_primitives/index.ts).
+6. Add Vitest tests in `packages/ui/tests/` and Jest tests for web adapters in `ui_primitives/__tests__/`.
 7. Update the [Strategy doc](ui_primitives/STRATEGY.md)
 
 ## General Rules
@@ -145,7 +147,7 @@ From shipped fixes in `node_editor/`, `node/`, and the Inspector:
 
 ## Styling
 
-See **[docs/DESIGN.md](../../../docs/DESIGN.md)** for the full design token reference and migration checklist. Summary of the mandatory rules:
+See **[docs/DESIGN.md](../../../docs/DESIGN.md)** for the full design token reference and migration checklist, and **[headless UI architecture](../../../docs/plans/headless-ui-architecture.md)** for the editor-package styling hierarchy (primitive prop, semantic variant, `@layer nt.editors` `.nt-*` CSS reading `--nt-*` tokens, and `style` only for runtime geometry or `--nt-*` variables). Measure decoupling progress with `npm run audit:editor-decoupling`, enforce the ratchet with `npm run lint:editor-architecture`, and use the mechanical codemods in `scripts/migrate-mui-to-ui.mjs`, `scripts/migrate-sx.mjs`, and `scripts/migrate-host-to-package.mjs` when migrating `F2`/`F3` or `editor_host/` files. Summary of the mandatory rules:
 
 - Use `sx` prop on primitives for one-off style overrides.
 - Use `styled()` only inside `ui_primitives/` for defining new primitives — not in regular component files.

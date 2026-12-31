@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   ALL_PROJECTS,
   useAssetGridStore
@@ -26,9 +25,9 @@ import AssetProjectFilter from "../AssetProjectFilter";
 
 const renderFilter = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetProjectFilter />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const openMenu = async (label: string) =>

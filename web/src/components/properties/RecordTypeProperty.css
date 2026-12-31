@@ -1,0 +1,36 @@
+@layer nt.editors {
+  .nt-web-record-type-property-1c9901-styles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+    padding: 0;
+    background-color: transparent;
+  }
+  .nt-web-record-type-property-1c9901-styles .button-group {
+    display: flex;
+    gap: var(--nt-space-md);
+    margin-bottom: var(--nt-space-md);
+  }
+  .nt-web-record-type-property-1c9901-styles button {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-scroll-hover);
+    border: 0;
+    display: flex;
+    align-items: center;
+    margin: 0;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-micro) var(--nt-space-xl) 0 var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+  }
+  .nt-web-record-type-property-1c9901-styles button:hover {
+    color: var(--nt-color-text);
+  }
+  .nt-web-record-type-property-1c9901-styles button svg {
+    font-size: var(--nt-font-size-label);
+    --nt-icon-size: var(--nt-font-size-label);
+  }
+  .nt-web-record-type-property-1c9901-styles .add-column-icon {
+    rotate: 90deg;
+  }
+}

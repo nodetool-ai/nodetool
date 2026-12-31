@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import {
   useCallback,
   useEffect,
@@ -9,9 +7,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { ContentCopyIcon } from "@nodetool-ai/ui/icons";
 
 import { trpcClient } from "../../trpc/client";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -28,20 +24,7 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import ErrorBanner from "../support/ErrorBanner";
 import { useClipboard } from "../../hooks/browser/useClipboard";
-import {
-  AlertBanner,
-  Button,
-  DocumentBar,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  MenuItemPrimitive,
-  ScrollArea,
-  getSpacingPx,
-  SPACING,
-  SaveStatus,
-  UndoRedoButtons
-} from "../ui_primitives";
+import { AlertBanner, DocumentBar, EditorButton, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, ScrollArea, SPACING, SaveStatus, UndoRedoButtons } from "../ui_primitives";
 import type { DocumentBarRender } from "../ui_primitives";
 import {
   DocumentMoreMenu,
@@ -50,6 +33,7 @@ import {
   useMonacoHistory
 } from "./documentBarParts";
 import { useDebouncedAutosave } from "./useDebouncedAutosave";
+import "./WorkspaceFileText.css";
 
 interface WorkspaceFileTextProps {
   workspaceId: string;
@@ -140,26 +124,6 @@ const extractWorkspaceFileConflict = (
 const workspaceFileTextKey = (workspaceId: string, path: string) =>
   ["workspaceFile", workspaceId, path] as const;
 
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    backgroundColor: theme.vars.palette.background.default,
-    ".file-body": {
-      flex: 1,
-      minHeight: 0
-    },
-    ".csv-note": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`
-    },
-    ".status": {
-      width: "100%",
-      height: "100%",
-      alignItems: "center",
-      justifyContent: "center"
-    }
-  });
-
 /**
  * The text half of a `workspace-file` tab: reads the file through
  * `workspace.readFile`, renders it per kind in view mode (markdown rendered,
@@ -181,8 +145,6 @@ const WorkspaceFileText = ({
   documentBar
 }: WorkspaceFileTextProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const paneStyles = useMemo(() => styles(theme), [theme]);
   const queryClient = useQueryClient();
   const addNotification = useNotificationStore(
     (state) => state.addNotification
@@ -552,7 +514,7 @@ const WorkspaceFileText = ({
         return (
           <ScrollArea
             direction="vertical"
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-web-workspace-file-text-ebfe1a-sx-1"
           >
             <MarkdownRenderer content={content} fillContainer />
           </ScrollArea>
@@ -615,7 +577,7 @@ const WorkspaceFileText = ({
   };
 
   return (
-    <FlexColumn css={paneStyles} sx={{ width: "100%", height: "100%" }}>
+    <FlexColumn className="nt-web-workspace-file-text-ebfe1a-styles" fullWidth fullHeight>
       {documentBar ? (
         documentBar(barSlots)
       ) : (
@@ -633,22 +595,22 @@ const WorkspaceFileText = ({
           compact
           action={
             <FlexRow gap={SPACING.xs} align="center">
-              <Button
+              <EditorButton
                 size="small"
                 variant="outlined"
                 disabled={isSaving}
                 onClick={handleReloadFromDisk}
               >
                 Reload from disk
-              </Button>
-              <Button
+              </EditorButton>
+              <EditorButton
                 size="small"
                 variant="contained"
                 disabled={isSaving || truncated}
                 onClick={handleOverwriteDisk}
               >
                 Overwrite disk
-              </Button>
+              </EditorButton>
             </FlexRow>
           }
         >

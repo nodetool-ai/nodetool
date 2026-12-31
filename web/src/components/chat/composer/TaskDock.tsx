@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * The agent's task list, docked on top of the composer.
  *
@@ -7,32 +6,20 @@
  * the fixed-width right rails, which squeezed the conversation on narrow
  * windows and had to swap places with it on phones.
  */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import { RadioButtonUncheckedIcon, CheckCircleIcon, ExpandLessIcon } from "@nodetool-ai/ui/icons";
 import {
-  BORDER_RADIUS,
   Collapse,
-  FONT_SIZE_SANS,
   LoadingSpinner,
-  MOTION,
-  SPACING,
   ScrollArea,
-  Text,
-  getSpacingPx,
-  reducedMotion
+  Text
 } from "../../ui_primitives";
 import type { TaskUpdate, TodoItem } from "../../../stores/ApiTypes";
+import "./TaskDock.css";
 
 /** Tall enough for about eight rows before the list scrolls. */
 const LIST_MAX_HEIGHT = "min(40vh, 320px)";
-const PROGRESS_TRACK_WIDTH = 48;
-const PROGRESS_TRACK_HEIGHT = 3;
 const SPINNER_SIZE = 14;
 
 export interface TaskDockList {
@@ -92,128 +79,6 @@ export const currentTaskIndex = (items: readonly TodoItem[]): number => {
   return next >= 0 ? next : items.length - 1;
 };
 
-const styles = (theme: Theme) =>
-  css({
-    // A tab that slides out of the composer's top edge: inset from the
-    // composer's corners, open at the bottom so the two read as one object.
-    width: `calc(100% - ${getSpacingPx(SPACING.xxl)} * 2)`,
-    alignSelf: "center",
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    borderRadius: `${BORDER_RADIUS.xl} ${BORDER_RADIUS.xl} 0 0`,
-    border: `1px solid ${theme.vars.palette.grey[600]}`,
-    borderBottom: "none",
-    background: theme.vars.palette.background.paper,
-    [theme.getColorSchemeSelector("dark")]: {
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderBottom: "none",
-      background: theme.vars.palette.background.default
-    },
-    overflow: "hidden",
-    [theme.breakpoints.down("sm")]: {
-      width: `calc(100% - ${getSpacingPx(SPACING.lg)} * 2)`
-    },
-
-    ".task-dock-bar": {
-      all: "unset",
-      boxSizing: "border-box",
-      width: "100%",
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
-      cursor: "pointer",
-      color: theme.vars.palette.text.primary,
-      transition: MOTION.background,
-      "&:hover": { background: theme.vars.palette.c_overlay_subtle },
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: -2
-      }
-    },
-    ".task-dock-current": {
-      flex: 1,
-      minWidth: 0,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".task-dock-count": {
-      flexShrink: 0,
-      color: theme.vars.palette.text.secondary,
-      fontVariantNumeric: "tabular-nums"
-    },
-    ".task-dock-track": {
-      flexShrink: 0,
-      width: PROGRESS_TRACK_WIDTH,
-      height: PROGRESS_TRACK_HEIGHT,
-      borderRadius: BORDER_RADIUS.pill,
-      background: theme.vars.palette.divider,
-      overflow: "hidden"
-    },
-    ".task-dock-fill": {
-      height: "100%",
-      borderRadius: BORDER_RADIUS.pill,
-      background: theme.vars.palette.primary.main,
-      transition: `width ${MOTION.slow}`,
-      ...reducedMotion({ transition: "none" })
-    },
-    ".task-dock-fill.done": { background: theme.vars.palette.success.main },
-    ".task-dock-chevron": {
-      flexShrink: 0,
-      fontSize: FONT_SIZE_SANS.title,
-      color: theme.vars.palette.text.secondary,
-      transition: MOTION.transform,
-      ...reducedMotion({ transition: "none" })
-    },
-    "&.expanded .task-dock-chevron": { transform: "rotate(180deg)" },
-
-    ".task-dock-list": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.xs)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".task-dock-heading": {
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.md)}`
-    },
-    ".task-dock-description": {
-      color: theme.vars.palette.text.secondary,
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical",
-      overflow: "hidden"
-    },
-    ".task-dock-item": {
-      display: "flex",
-      alignItems: "flex-start",
-      gap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.md,
-      lineHeight: 1.35
-    },
-    ".task-dock-item.in_progress": {
-      background: `rgb(${theme.vars.palette.primary.mainChannel} / 0.10)`
-    },
-    ".task-dock-icon": {
-      flexShrink: 0,
-      fontSize: FONT_SIZE_SANS.body,
-      marginTop: getSpacingPx(SPACING.micro),
-      // The spinner sits in an icon-sized box so every row's text lines up.
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: "1em",
-      height: "1em"
-    },
-    ".task-dock-icon.pending": { color: theme.vars.palette.text.disabled },
-    ".task-dock-icon.completed": { color: theme.vars.palette.success.main },
-    ".task-dock-text": { flex: 1, minWidth: 0, wordBreak: "break-word" },
-    ".task-dock-text.completed": {
-      textDecoration: "line-through",
-      opacity: 0.55
-    }
-  });
-
 const StatusIcon = ({ status }: { status: TodoItem["status"] }) => {
   if (status === "in_progress") {
     return (
@@ -237,8 +102,6 @@ interface TaskDockProps {
 export const TaskDock = memo(
   ({ todos, taskUpdate, defaultExpanded = false }: TaskDockProps) => {
     const { t } = useTranslation();
-    const theme = useTheme();
-    const cssStyles = useMemo(() => styles(theme), [theme]);
     const [expanded, setExpanded] = useState(defaultExpanded);
     const listId = useId();
     const currentRowRef = useRef<HTMLDivElement>(null);
@@ -273,7 +136,6 @@ export const TaskDock = memo(
     return (
       <section
         className={`task-dock${expanded ? " expanded" : ""}`}
-        css={cssStyles}
         aria-label={t("i18n-next23.chat.taskDock.label")}
       >
         <Collapse in={expanded} timeout="auto" unmountOnExit>

@@ -3,26 +3,25 @@
  * zoom, and each track header keeps its type, name and one show or mute
  * toggle. Outside an editor in Simple mode every control stays.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { TimelineSimpleModeContext } from "../../../../stores/timeline/TimelineEditorMode";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { TimelineSimpleModeContext } from "../../../../editor_host/timeline/TimelineEditorMode";
 
 const renderRegion = (simple: boolean) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TimelineSimpleModeContext.Provider value={simple}>
           <TracksRegion heightPx={400} onGenerate={jest.fn()} />
         </TimelineSimpleModeContext.Provider>
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 function seedTracks(): { video: string; audio: string } {
@@ -67,13 +66,13 @@ describe("TracksRegion in Simple mode", () => {
 
   it("returns to the pointer tool on entering Simple mode", () => {
     const tree = (simple: boolean) => (
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider>
           <TimelineSimpleModeContext.Provider value={simple}>
             <TracksRegion heightPx={400} />
           </TimelineSimpleModeContext.Provider>
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const { rerender } = render(tree(false));
     act(() => useTimelineUIStore.getState().setActiveTool("cut"));

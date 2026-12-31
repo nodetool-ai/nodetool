@@ -3,29 +3,9 @@ import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  Divider,
-  Text,
-  ToolbarIconButton,
-  Box,
-  ContextMenu,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  InputAdornment,
-  TextField,
-  ICON_SIZE
-} from "../ui_primitives";
+import { Divider, Text, ToolbarIconButton, Box, ContextMenu, TextInput } from "../ui_primitives";
 import { PREVIEW_NODE_TYPE, REROUTE_NODE_TYPE } from "../../constants/nodeTypes";
-import { useTheme } from "@mui/material/styles";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import AltRouteIcon from "@mui/icons-material/AltRoute";
-import SaveAltIcon from "@mui/icons-material/SaveAlt";
-import SearchIcon from "@mui/icons-material/Search";
-import ClearIcon from "@mui/icons-material/Clear";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { VisibilityIcon, DataObjectIcon, AltRouteIcon, SaveAltIcon, SearchIcon, ClearIcon, DeleteOutlineIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useDynamicOutput } from "../../hooks/nodes/useDynamicOutput";
 import { useReactFlow, type XYPosition } from "@xyflow/react";
@@ -48,12 +28,13 @@ import {
   outputQuickActionsFor,
   type OutputQuickAction
 } from "../../config/outputQuickActions";
+import "./OutputContextMenu.css";
 
 const NODE_ROW_HEIGHT = 28;
+const VIRTUAL_SCROLL_OVERSCAN_NORMAL = 25;
 
 const OutputContextMenu: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const {
     nodeId,
     menuPosition,
@@ -403,7 +384,7 @@ const OutputContextMenu: React.FC = () => {
     getScrollElement: () => scrollRef.current,
     estimateSize: () => NODE_ROW_HEIGHT,
     initialRect: { height: 160, width: 320 },
-    overscan: theme.virtualScroll.overscan.normal,
+    overscan: VIRTUAL_SCROLL_OVERSCAN_NORMAL,
     getItemKey: (index) => rankedConnectableNodes[index]?.node_type ?? index
   });
 
@@ -502,15 +483,13 @@ const OutputContextMenu: React.FC = () => {
         position={menuPosition}
         transformOrigin={{ vertical: "top", horizontal: "left" }}
         marginThreshold={0}
-        paperSx={{
-          maxHeight: `calc(100vh - ${menuPosition.y}px)`,
-          overflow: "hidden"
-        }}
+        maxHeight={`calc(100vh - ${menuPosition.y}px)`}
+        paperClassName="nt-web-output-context-menu-paper"
         minWidth="320px"
         transitionDuration={200}
       >
-        <Box sx={{ px: 1, py: 0.5 }}>
-          <TextField
+        <Box className="nt-web-output-context-menu-1966e7-sx-1">
+          <TextInput
             inputRef={searchInputRef}
             size="small"
             fullWidth
@@ -520,46 +499,22 @@ const OutputContextMenu: React.FC = () => {
             onClick={(event) => event.stopPropagation()}
             onKeyDown={handleSearchKeyDown}
             aria-label={t("screen_editor.searchConnectableNodes")}
-            sx={{
-              "& .MuiOutlinedInput-root": {
-                backgroundColor: "action.disabledBackground",
-                borderRadius: BORDER_RADIUS.md,
-                fontSize: "var(--fontSizeSmall)",
-                height: 30,
-                "& .MuiOutlinedInput-notchedOutline": {
-                  borderColor: "action.selected"
-                },
-                "&:hover .MuiOutlinedInput-notchedOutline": {
-                  borderColor: "action.focus"
-                },
-                "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-                  borderColor: theme.vars.palette.primary.main
-                }
-              },
-              "& .MuiInputBase-input": {
-                fontSize: "var(--fontSizeSmall)",
-                py: 0.5
-              }
-            }}
+            className="nt-web-output-context-menu-search"
             slotProps={{
               input: {
                 startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon
-                      sx={{ color: "action.disabled", fontSize: ICON_SIZE.sm }}
-                    />
-                  </InputAdornment>
+                  <SearchIcon
+                    className="nt-web-output-context-menu-1966e7-sx-2"
+                  />
                 ),
                 endAdornment: searchTerm ? (
-                  <InputAdornment position="end">
-                    <ToolbarIconButton
-                      aria-label={t("screen_editor.clearSearch")}
-                      onClick={handleClearSearch}
-                      size="small"
-                      icon={<ClearIcon sx={{ fontSize: ICON_SIZE.sm }} />}
-                      nodrag={false}
-                    />
-                  </InputAdornment>
+                  <ToolbarIconButton
+                    aria-label={t("screen_editor.clearSearch")}
+                    onClick={handleClearSearch}
+                    size="small"
+                    icon={<ClearIcon size="sm" />}
+                    nodrag={false}
+                  />
                 ) : null
               }
             }}
@@ -632,38 +587,22 @@ const OutputContextMenu: React.FC = () => {
         {showStaticActions && <Divider />}
         <Box
           ref={scrollRef}
-          sx={{
-            maxHeight: 360,
-            minHeight: rankedConnectableNodes.length === 0 ? 80 : 160,
-            overflowX: "hidden",
-            overflowY: "auto",
-            px: 0,
-            "& .node-item-container": { py: 0 },
-            "& .node": {
-              margin: `0 ${getSpacingPx(SPACING.xs)}`,
-              padding: `0 ${getSpacingPx(SPACING.micro)}`,
-              borderRadius: BORDER_RADIUS.sm,
-              cursor: "pointer",
-              "&:hover": { backgroundColor: theme.vars.palette.action.hover },
-              ".node-button": { padding: 0 },
-              ".icon-bg": { padding: 0, width: "16px", height: "16px" },
-              ".icon-bg svg": { fontSize: "var(--fontSizeSmall)", width: "12px", height: "12px" }
-            }
-          }}
+          className={
+            rankedConnectableNodes.length === 0
+              ? "nt-web-output-context-menu-1966e7-sx-3 nt-web-output-context-menu-1966e7-sx-3--empty"
+              : "nt-web-output-context-menu-1966e7-sx-3"
+          }
         >
           {rankedConnectableNodes.length === 0 ? (
-            <Box sx={{ p: 2, textAlign: "center", color: "text.secondary" }}>
+            <Box className="nt-web-output-context-menu-1966e7-sx-4">
               <Text size="small">
                 {t("screen_editor.noNodesMatch", { query: searchTerm })}
               </Text>
             </Box>
           ) : (
             <Box
-              sx={{
-                height: virtualizer.getTotalSize(),
-                position: "relative",
-                width: "100%"
-              }}
+              style={{ height: virtualizer.getTotalSize() }}
+              className="nt-web-output-context-menu-1966e7-sx-5"
             >
               {virtualizer.getVirtualItems().map((virtualItem) => {
                 const nodeMetadata = rankedConnectableNodes[virtualItem.index];

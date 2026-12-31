@@ -1,14 +1,15 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
+import { FolderOutlinedIcon as FolderIcon } from "@nodetool-ai/ui/icons";
 
-import { Caption, FlexRow, SPACING, getSpacingPx } from "../ui_primitives";
+import { Caption, FlexRow, SPACING } from "../ui_primitives";
 import { NodeData } from "../../stores/NodeData";
 import { useProjectFolder } from "../../hooks/useProjectFolder";
 import {
   LOOSE_PROJECT_ID,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
+import "./SaveDestinationHint.css";
 
 /** The last segment of a host path, or null for a folder in cloud storage. */
 const folderName = (path: string | null): string | null =>
@@ -41,22 +42,13 @@ const SaveDestinationHint: React.FC<SaveDestinationHintProps> = React.memo(
     const label = folder ? (folderName(folder.path) ?? projectName) : null;
     return (
       <FlexRow
-        className="save-destination-hint"
+        className="save-destination-hint nt-web-save-destination-hint-25f8a2-sx-1"
         align="center"
         gap={SPACING.xs}
-        sx={{
-          padding: `0 ${getSpacingPx(SPACING.md)}`,
-          minWidth: 0,
-          color: "var(--palette-grey-400)"
-        }}
       >
-        <FolderIcon sx={{ fontSize: "var(--fontSizeSmaller)" }} />
+        <FolderIcon className="nt-web-save-destination-hint-25f8a2-sx-2" />
         <Caption
-          sx={{
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap"
-          }}
+          className="nt-web-save-destination-hint-25f8a2-sx-3"
           title={folder?.path ?? undefined}
         >
           {label ?? t("projectFolder.name")}

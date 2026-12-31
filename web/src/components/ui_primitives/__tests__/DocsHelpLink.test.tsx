@@ -1,13 +1,11 @@
+import { ThemeRoot, DocsHelpLink } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import { DocsHelpLink } from "../DocsHelpLink";
 import { DOCS_BASE_URL, DOCS_PATHS } from "../../../config/docsLinks";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const renderWithTheme = (component: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 describe("DocsHelpLink", () => {
   it("links to the topic's documentation page in a new tab", () => {

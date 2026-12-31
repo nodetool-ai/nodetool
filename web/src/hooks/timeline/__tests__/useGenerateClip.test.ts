@@ -4,13 +4,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 
 import { trpcClient } from "../../../__mocks__/trpcClientMock";
 import { queryClient } from "../../../queryClient";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineGenerationStore } from "../../../stores/timeline/TimelineGenerationStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineGenerationStore } from "../../../editor_host/timeline/TimelineGenerationStore";
 import useErrorStore from "../../../stores/ErrorStore";
 import {
   __resetGenerateClipSubscriptionsForTests,
   useGenerateClip
-} from "../useGenerateClip";
+} from "../../../editor_host/timeline/useGenerateClip";
 
 const subscribeMock = jest.fn();
 const ensureConnectionMock = jest.fn(async () => {});
@@ -293,7 +293,7 @@ describe("useGenerateClip", () => {
     });
     useTimelineGenerationStore
       .getState()
-      .registerJob(clip.id, "job-noasset", "wf-1");
+      .registerJob(clip.id, "job-noasset", "wf-1", { timeline: useTimelineStore });
 
     subscribeMock.mockImplementation(
       ((jobId: string, handler: (message: Record<string, unknown>) => void) => {
@@ -308,7 +308,7 @@ describe("useGenerateClip", () => {
 
     // No output_update arrives before the terminal job_update.
     const { handleJobMessage, __setJobContextForTests } = await import(
-      "../useGenerateClip"
+      "../../../editor_host/timeline/useGenerateClip"
     );
     __setJobContextForTests("job-noasset", {
       clipId: clip.id,
@@ -443,7 +443,7 @@ describe("useGenerateClip", () => {
       clips: [clip],
       markers: []
     });
-    useTimelineGenerationStore.getState().registerJob(clip.id, "job-cancel", "wf-2");
+    useTimelineGenerationStore.getState().registerJob(clip.id, "job-cancel", "wf-2", { timeline: useTimelineStore });
 
     subscribeMock.mockImplementation(
       ((jobId: string, handler: (message: Record<string, unknown>) => void) => {

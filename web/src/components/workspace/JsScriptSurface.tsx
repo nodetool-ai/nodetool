@@ -1,12 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { useCallback, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState
+} from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
-import CodeIcon from "@mui/icons-material/Code";
-import TerminalIcon from "@mui/icons-material/Terminal";
-import TuneIcon from "@mui/icons-material/Tune";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { CodeIcon, TerminalIcon, TuneIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import {
   useWorkspaceTabsStore,
@@ -16,15 +17,19 @@ import {
 import {
   useJsScriptName,
   useJsScriptStore
-} from "../../stores/jsScript/JsScriptStore";
-import { useJsScriptServerSync } from "../../hooks/jsScript/useJsScriptServerSync";
-import { useCloudWindowJsScriptDrafts } from "../../hooks/jsScript/useCloudWindowJsScriptDrafts";
-import { useJsScriptAgentBridge } from "../../hooks/jsScript/useJsScriptAgentBridge";
-import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
+} from "@nodetool-ai/jsscript-editor/store";
 import {
-  getJsScriptAgentHandler,
-  hasJsScriptAgentHandler
-} from "../jsScript/jsScriptAgentBridge";
+  JsScriptEditor,
+  createJsScriptInstance,
+  type JsScriptViewProps
+} from "@nodetool-ai/jsscript-editor";
+import { editorHostKey } from "@nodetool-ai/editor-kit/host";
+import { useJsScriptBindings } from "../../editor_host/jsScript/useJsScriptBindings";
+import { useWebEditorHost } from "../../editor_host/webEditorHost";
+import { toggleCommandMenuFromShortcut } from "../menus/commandMenuShortcut";
+import { useCloudWindowJsScriptDrafts } from "../../editor_host/jsScript/useCloudWindowJsScriptDrafts";
+import { useJsScriptAgentBridge } from "../../editor_host/jsScript/useJsScriptAgentBridge";
+import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
 import {
   Box,
   ConflictBanner,
@@ -36,14 +41,15 @@ import {
   AssistantToggle
 } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
-import JsScriptEditorPane from "../jsScript/JsScriptEditorPane";
-import JsScriptSettingsPanel from "../jsScript/JsScriptSettingsPanel";
-import JsScriptAgentPanel from "../jsScript/JsScriptAgentPanel";
-import JsScriptRunConsole from "../jsScript/JsScriptRunConsole";
-import type { JsScriptRunRequest } from "../jsScript/JsScriptRunDialog";
+import JsScriptEditorPane from "@nodetool-ai/jsscript-editor/JsScriptEditorPane";
+import JsScriptSettingsPanel from "@nodetool-ai/jsscript-editor/JsScriptSettingsPanel";
+import JsScriptAgentPanel from "../../editor_host/jsScript/JsScriptAgentPanel";
+import JsScriptRunConsole from "../../editor_host/jsScript/JsScriptRunConsole";
+import type { JsScriptRunRequest } from "../../editor_host/jsScript/JsScriptRunDialog";
 import ResizableSideDock from "../chat/assistant/ResizableSideDock";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import "./JsScriptSurface.css";
 
 interface JsScriptSurfaceProps {
   refId: string;
@@ -59,7 +65,6 @@ type DockTab = "settings" | "assistant";
 type MobilePane = "code" | "console" | "settings" | "assistant";
 
 const DOCK_WIDTH = 340;
-const CONSOLE_HEIGHT = 220;
 
 const MOBILE_PANES: readonly MobilePane[] = [
   "code",
@@ -69,56 +74,79 @@ const MOBILE_PANES: readonly MobilePane[] = [
 ];
 
 const isMobilePane = (value: string): value is MobilePane =>
-  (MOBILE_PANES as readonly string[]).includes(value);
+  MOBILE_PANES.some((pane) => pane === value);
 
-/**
- * Workspace surface for a JS script tab. `refId` is the js_scripts row id. It
- * ensures the script exists in the singleton store, mounts server sync
- * (load + autosave), registers the agent bridge for the `ui_jsscript_*` tools,
- * keeps the tab label in sync, and lays out the Code-assistant layout as a full
- * document editor: Monaco on the left, a dock with the execution envelope or
- * the assistant on the right, and the run console below.
- *
- * The document bar spans the surface. The run console fills it with the save
- * status, Run and Test; the surface adds the Script settings and Assistant
- * toggles, which pick the dock's panel or close it.
- *
- * On phones neither the 340px dock nor the 220px console leaves room for the
- * editor, so the four regions collapse to a single pane with a segmented
- * switcher. Every pane stays mounted (toggled via `display`) so Monaco's model,
- * the console output, and the assistant thread survive a switch.
- */
-const JsScriptSurface = ({
-  refId,
-  mode,
-  active,
-  tab
-}: JsScriptSurfaceProps) => {
+const WorkspaceContext = createContext<JsScriptSurfaceProps | null>(null);
+
+/** Keep the same editor instance and Monaco model across workspace pane changes. */
+function JsScriptSurface(props: JsScriptSurfaceProps) {
+  const owner = editorHostKey(useWebEditorHost(), props.refId);
+  return <WorkspaceEditor key={owner} {...props} />;
+}
+
+function WorkspaceEditor(props: JsScriptSurfaceProps) {
+  const { refId, mode } = props;
+  const [instance] = useState(createJsScriptInstance);
+  const bindings = useJsScriptBindings(refId, instance, mode === "view");
+  return (
+    <WorkspaceContext.Provider value={props}>
+      <JsScriptEditor
+        {...bindings}
+        documentId={refId}
+        instance={instance}
+        slots={{ layout: WorkspaceLayout }}
+      />
+    </WorkspaceContext.Provider>
+  );
+}
+
+function WorkspaceLayout({
+  documentId: refId,
+  loadState,
+  instance,
+  readOnly
+}: JsScriptViewProps) {
+  const workspace = useContext(WorkspaceContext);
+  if (!workspace) {
+    throw new Error("Missing JS script workspace.");
+  }
+  const { active, tab } = workspace;
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const ensureScript = useJsScriptStore((state) => state.ensureScript);
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const undo = useJsScriptStore((state) => state.undo);
   const redo = useJsScriptStore((state) => state.redo);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
   const name = useJsScriptName(refId);
-  const readOnly = mode === "view";
   const [dockTab, setDockTab] = useState<DockTab | null>("settings");
   const [mobilePane, setMobilePane] = useState<MobilePane>("code");
   const mobileTabs = [
-    { value: "code", label: t("i18n-next51.jsScript.code"), icon: <CodeIcon /> },
-    { value: "console", label: t("i18n-next51.jsScript.run"), icon: <TerminalIcon /> },
-    { value: "settings", label: t("i18n-next51.jsScript.script"), icon: <TuneIcon /> },
-    { value: "assistant", label: t("i18n-next51.jsScript.assistant"), icon: <AutoAwesomeIcon /> }
+    {
+      value: "code",
+      label: t("i18n-next51.jsScript.code"),
+      icon: <CodeIcon />
+    },
+    {
+      value: "console",
+      label: t("i18n-next51.jsScript.run"),
+      icon: <TerminalIcon />
+    },
+    {
+      value: "settings",
+      label: t("i18n-next51.jsScript.script"),
+      icon: <TuneIcon />
+    },
+    {
+      value: "assistant",
+      label: t("i18n-next51.jsScript.assistant"),
+      icon: <AutoAwesomeIcon />
+    }
   ];
 
-  useEffect(() => {
-    ensureScript(refId);
-  }, [ensureScript, refId]);
-
-  const loadState = useJsScriptServerSync(refId);
   useCloudWindowJsScriptDrafts(refId);
-  useJsScriptAgentBridge(refId);
+  const handler = useJsScriptAgentBridge(
+    refId,
+    loadState === "ready" && !readOnly
+  );
 
   useDocumentUndoShortcuts({
     active,
@@ -133,13 +161,13 @@ const JsScriptSurface = ({
   }, [setTabTitle, refId, name, t]);
 
   // External writes the dirty draft refused — offered per merge unit.
-  const conflicts = useDocumentConflicts("jsscript", refId);
-  const conflictBanner = conflicts.items.length > 0 && (
+  const conflicts = useDocumentConflicts("jsscript", refId, instance.conflicts);
+  const conflictBanner = !readOnly && conflicts.items.length > 0 && (
     <ConflictBanner
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{ mx: SPACING.md, flexShrink: 0 }}
+      className="nt-web-js-script-surface-44b3b1-sx-1"
     />
   );
 
@@ -147,11 +175,10 @@ const JsScriptSurface = ({
   // console and the assistant cannot execute a script two different ways.
   const handleRun = useCallback(
     (request: JsScriptRunRequest) => {
-      if (!hasJsScriptAgentHandler(refId)) return;
-      void getJsScriptAgentHandler(refId)
+      void handler
         .run(request.inputs, request.inputStreams)
         .catch((error: unknown) => {
-          useJsScriptStore.getState().setLastRun(refId, {
+          instance.store.getState().setLastRun(refId, {
             ok: false,
             logs: [],
             error: error instanceof Error ? error.message : String(error),
@@ -159,17 +186,14 @@ const JsScriptSurface = ({
           });
         });
     },
-    [refId]
+    [instance, handler, refId]
   );
 
   const handleTest = useCallback(() => {
-    if (!hasJsScriptAgentHandler(refId)) return;
-    void getJsScriptAgentHandler(refId)
-      .test()
-      .catch((error: unknown) => {
-        console.error("JS script test run failed", error);
-      });
-  }, [refId]);
+    void handler.test().catch((error: unknown) => {
+      console.error("JS script test run failed", error);
+    });
+  }, [handler]);
 
   // Panel toggles for the bar's View slot. Phones reach the panels through
   // the pane switcher instead.
@@ -208,7 +232,13 @@ const JsScriptSurface = ({
     );
   }
 
-  const editor = <JsScriptEditorPane scriptId={refId} readOnly={readOnly} />;
+  const editor = (
+    <JsScriptEditorPane
+      scriptId={refId}
+      readOnly={readOnly}
+      onCommandMenu={toggleCommandMenuFromShortcut}
+    />
+  );
   const runConsole = (
     <JsScriptRunConsole
       scriptId={refId}
@@ -226,8 +256,9 @@ const JsScriptSurface = ({
 
   if (isMobile) {
     return (
-      <FlexColumn fullHeight sx={{ minHeight: 0 }}>
+      <FlexColumn fullHeight className="nt-web-js-script-surface-44b3b1-sx-2">
         {barHost}
+        {conflictBanner}
         <TabGroup
           tabs={mobileTabs}
           value={mobilePane}
@@ -238,24 +269,16 @@ const JsScriptSurface = ({
           }}
           size="small"
           fullWidth
-          sx={{
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-js-script-surface-44b3b1-sx-3"
         />
-        <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+        <Box className="nt-web-js-script-surface-44b3b1-sx-4">
           {MOBILE_PANES.map((pane) => (
             <FlexColumn
               key={pane}
               fullWidth
-              padding={pane === "code" ? 1 : 0}
-              sx={{
-                position: "absolute",
-                inset: 0,
-                minHeight: 0,
-                overflow: "hidden",
-                display: mobilePane === pane ? "flex" : "none"
-              }}
+              padding={pane === "code" ? SPACING.xs : 0}
+              style={{ display: mobilePane === pane ? "flex" : "none" }}
+              className="nt-web-js-script-surface-44b3b1-sx-5"
             >
               {pane === "code"
                 ? editor
@@ -272,23 +295,22 @@ const JsScriptSurface = ({
   }
 
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0 }}>
+    <FlexColumn fullHeight className="nt-web-js-script-surface-44b3b1-sx-2">
       {barHost}
-      <FlexRow sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn fullHeight sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <FlexRow className="nt-web-js-script-surface-44b3b1-sx-6">
+        <FlexColumn fullHeight className="nt-web-js-script-surface-44b3b1-sx-7">
           {conflictBanner}
-          <FlexColumn fullWidth padding={1} sx={{ flex: 1, minHeight: 0 }}>
+          <FlexColumn
+            fullWidth
+            padding={SPACING.xs}
+            className="nt-web-js-script-surface-44b3b1-sx-6"
+          >
             {editor}
           </FlexColumn>
 
           <FlexColumn
             fullWidth
-            sx={{
-              height: CONSOLE_HEIGHT,
-              flexShrink: 0,
-              minHeight: 0,
-              borderTop: `1px solid ${theme.vars.palette.divider}`
-            }}
+            className="nt-web-js-script-surface-44b3b1-sx-8"
           >
             {runConsole}
           </FlexColumn>
@@ -302,7 +324,7 @@ const JsScriptSurface = ({
           >
             <FlexColumn
               fullWidth
-              sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+              className="nt-web-js-script-surface-44b3b1-sx-9"
             >
               {dockTab === "settings" ? settings : assistant}
             </FlexColumn>
@@ -311,6 +333,6 @@ const JsScriptSurface = ({
       </FlexRow>
     </FlexColumn>
   );
-};
+}
 
 export default JsScriptSurface;

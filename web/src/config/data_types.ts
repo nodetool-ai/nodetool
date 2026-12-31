@@ -46,7 +46,7 @@ export interface DataType {
   /**
    * Fallback text colour. Re‑evaluated later for WCAG contrast.
    */
-  textColor: "#fff" | "#111" | "#eee" | "dark" | "var(--palette-action-active)";
+  textColor: "#fff" | "#111" | "#eee" | "dark" | "var(--nt-color-action-active)";
   icon?: string;
 }
 
@@ -94,7 +94,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to media files or documents stored in the asset library.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -106,7 +106,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Audio data for playback, processing, or generation. Supports WAV, MP3, and other formats.",
     color: colour("audio"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -118,7 +118,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Video data for playback, editing, or generation. Supports MP4, WebM, and other formats.",
     color: colour("video"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -130,7 +130,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a sketch document. Can be opened and edited in the sketch editor and passed between nodes.",
     color: colour("spatial"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -142,7 +142,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a timeline sequence. Can be opened and edited in the timeline editor and passed between nodes.",
     color: colour("video"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -154,7 +154,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a script. Can be opened and edited in the script editor and passed between nodes.",
     color: colour("audio"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -166,7 +166,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a storyboard. Can be opened and edited in the storyboard editor and passed between nodes.",
     color: colour("video"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -178,7 +178,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a mini app. Can be opened and edited in the app builder and passed between nodes.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -190,7 +190,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a JavaScript script document. Can be opened and edited in the code editor and passed between nodes.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -202,7 +202,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "A character, location, style or prop from the reference library, injected into prompts to hold a look consistent across shots.",
     color: colour("texture"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -214,7 +214,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "An image pinned to a time in a generated video. Several keyframes connect to one keyframe model input.",
     color: colour("video"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -226,7 +226,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "A character or object a video model keeps consistent, given as a frontal image with extra views or as a video. The prompt refers to it as @name.",
     color: colour("texture"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -238,7 +238,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "One shot of a multi-shot video: a prompt and a duration. Chained Shots set the order.",
     color: colour("video"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -250,7 +250,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "One asset slot a game template declares — a sprite sheet, a tileset, a background, a sound effect or a music loop — carrying the sizes and counts it needs.",
     color: colour("spatial"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -262,7 +262,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "A generated asset accepted for a native game slot: its grid, frame ranges, and loop flags.",
     color: colour("spatial"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -274,7 +274,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Logical true or false value. Used for conditions, toggles, and binary choices.",
     color: colour("boolean"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -286,7 +286,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Partial data from a streaming response. Used in real-time chat and generation workflows.",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -298,7 +298,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Control-voltage signal for modular synthesis — a streaming float32 chunk carrying pitch, gate, or modulation data. Interoperable with audio chunk streams.",
     color: colour("event"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -310,7 +310,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Tabular data with rows and columns. Used for CSV data, analytics, and data processing.",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -322,7 +322,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Editable Markdown document in the project. Connect its text output to text and AI nodes, or pass the document to Save Document.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -334,7 +334,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Key-value pairs collection. Used for structured data, configurations, and JSON objects.",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -346,7 +346,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "A predefined set of named options. Used for dropdowns and fixed-choice selections.",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -358,7 +358,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to an uploaded file. Used for file inputs and attachments.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -370,7 +370,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Decimal number with fractional precision. Used for measurements, percentages, and ratios.",
     color: colour("scalar"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -382,7 +382,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a folder in the asset library. Used for batch processing multiple files.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -394,7 +394,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Image data for display, editing, or generation. Supports PNG, JPEG, WebP, and other formats.",
     color: colour("texture"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -406,7 +406,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Whole number without decimals. Used for counts, indices, and discrete quantities.",
     color: "#0891B2",
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -418,7 +418,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Ordered collection of items. Used for arrays, sequences, and batch processing.",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -430,7 +430,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Text value for labels, names, and short text. Use Text type for longer content.",
     color: colour("textual"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -442,7 +442,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Multi-dimensional numerical array. Used for ML model inputs, embeddings, and computations.",
     color: colour("matrix"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -454,7 +454,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Extended text content for documents, prompts, and multi-line strings.",
     color: colour("textual"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -466,7 +466,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Value that can be one of several specified types. Enables flexible type handling.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -478,7 +478,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to an LLM for text generation, chat, and language understanding tasks.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -490,7 +490,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to an embedding model for generating vector embeddings from text or images.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -502,7 +502,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to an automatic speech recognition model for transcribing audio.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -514,7 +514,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a reranking model that scores documents against a query.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -526,7 +526,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Raw binary data (e.g. downloaded file bodies). Typically converted to assets or decoded downstream.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -538,7 +538,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a vector / document collection used for retrieval and indexing (e.g. RAG).",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -550,7 +550,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Font asset reference (e.g. for video subtitles or rasterized text overlays). Behaves like other asset-backed pins.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -562,7 +562,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Structured width/height (and related) dimensions for generation or preprocessing nodes.",
     color: colour("scalar"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -574,7 +574,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a local GGUF / llama.cpp–compatible checkpoint for LlamaCpp-backed nodes.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -586,7 +586,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a Hugging Face/transformers-compatible Llama-family model selector.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -598,7 +598,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Chat message with role and content. Used in conversation flows and chat interfaces.",
     color: colour("textual"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -610,7 +610,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a Mistral model for nodes that expose provider-specific selectors.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -622,7 +622,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Provider selector for 3D generation APIs (e.g. Meshy), distinct from an output model_3d asset.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -646,7 +646,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Agent task with goals and context. Used for autonomous AI agent workflows.",
     color: colour("event"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -658,7 +658,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Conversation thread containing a sequence of messages for chat interactions.",
     color: colour("textual"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -670,7 +670,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a machine learning model file or repository for inference.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -682,7 +682,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to an image generation or processing model for visual AI tasks.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -694,7 +694,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Cached Transformers.js / ONNX hub model selectors. Ports use runtime-specific names such as tjs.text_generation or tjs.text_classification; they behave like model references for browser-side inference.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -706,7 +706,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "PyTorch-backed tensor blob (often latents). Used mainly by Hugging Face–side nodes and Python interoperability.",
     color: colour("matrix"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -718,7 +718,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a text-to-speech model for speech synthesis pipelines.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -730,7 +730,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a text-to-music model for music generation pipelines.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -742,7 +742,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a model that rewrites a recording: voice change, isolation, stem separation, super-resolution.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -754,7 +754,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to a video generation or processing model selector.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -766,7 +766,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Reference to another workflow. Used for nesting and composing complex pipelines.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -778,7 +778,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Date and time value with timezone support. Used for scheduling and timestamps.",
     color: colour("scalar"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -789,7 +789,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     label: "Date",
     description: "Calendar date without a time component.",
     color: colour("scalar"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -801,7 +801,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Generic structured object. Used for complex data that doesn't fit other types.",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -813,7 +813,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "Structured JSON data. Used for nested objects, configuration, and API payloads.",
     color: colour("collection"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -825,7 +825,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "3D model data for visualization or processing. Supports GLB and GLTF.",
     color: colour("reference"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",
@@ -837,7 +837,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     description:
       "NumPy array for numerical computing. Used for scientific data and ML operations.",
     color: colour("matrix"),
-    textColor: "var(--palette-action-active)",
+    textColor: "var(--nt-color-action-active)",
     name: "",
     slug: "",
     namespace: "",

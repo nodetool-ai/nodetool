@@ -1,21 +1,5 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React from "react";
 
-import HomeIcon from "@mui/icons-material/Home";
-import SearchIcon from "@mui/icons-material/Search";
-import ExtensionIcon from "@mui/icons-material/Extension";
-import MemoryIcon from "@mui/icons-material/Memory";
-import HubIcon from "@mui/icons-material/Hub";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import ScatterPlotIcon from "@mui/icons-material/ScatterPlot";
-import ChatIcon from "@mui/icons-material/Chat";
-import BoltIcon from "@mui/icons-material/Bolt";
-import MovieFilterIcon from "@mui/icons-material/MovieFilter";
-import ApiIcon from "@mui/icons-material/Api";
-import StarIcon from "@mui/icons-material/Star";
 
 import openaiIcon from "../../icons/providers/openai.svg";
 import anthropicIcon from "../../icons/providers/anthropic.svg";
@@ -31,8 +15,9 @@ import deepseekColorIcon from "../../icons/providers/deepseek-color.svg";
 import xaiIcon from "../../icons/providers/xai.svg";
 import elevenlabsIcon from "../../icons/providers/elevenlabs.svg";
 
+import { type IconComponent, HomeIcon, SearchIcon, ExtensionIcon, MemoryIcon, HubIcon, AutoAwesomeIcon, ScatterPlotIcon, ChatIcon, BoltIcon, MovieFilterIcon, ApiIcon, StarIcon } from "@nodetool-ai/ui/icons";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
-import { MOTION, BORDER_RADIUS, ICON_SIZE } from "../ui_primitives";
+import "./NamespaceIcon.css";
 
 type SvgEntry = {
   kind: "svg";
@@ -44,7 +29,7 @@ type SvgEntry = {
 
 type MuiEntry = {
   kind: "mui";
-  Component: React.ComponentType<{ fontSize?: "inherit" | "small" }>;
+  Component: IconComponent;
 };
 
 type IconEntry = SvgEntry | MuiEntry;
@@ -87,40 +72,8 @@ const FALLBACK_ENTRY: MuiEntry = { kind: "mui", Component: ApiIcon };
 
 const HOME_ENTRY: MuiEntry = { kind: "mui", Component: HomeIcon };
 
-const iconBoxStyles = css({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: 16,
-  height: 16,
-  flexShrink: 0,
-  lineHeight: 0,
-  "& img": {
-    width: "100%",
-    height: "100%",
-    objectFit: "contain"
-  },
-  "& .MuiSvgIcon-root": {
-    fontSize: ICON_SIZE.sm
-  }
-});
-
 // Rounded badge that frames the real provider/namespace icon, giving the
 // sidebar a consistent app-launcher look regardless of icon shape.
-const badgeStyles = (theme: Theme) =>
-  css({
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: 26,
-    height: 26,
-    flexShrink: 0,
-    borderRadius: BORDER_RADIUS.md,
-    backgroundColor: theme.vars.palette.action.hover,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    transition: `${MOTION.background}, border-color ${MOTION.fast}`
-  });
-
 interface NamespaceIconProps {
   namespace: string;
 }
@@ -139,10 +92,9 @@ const renderEntry = (entry: IconEntry, isDarkMode: boolean) => {
 
 const NamespaceBadge: React.FC<{ entry: IconEntry }> = ({ entry }) => {
   const isDarkMode = useIsDarkMode();
-  const theme = useTheme();
   return (
-    <span css={badgeStyles(theme)} className="namespace-icon">
-      <span css={iconBoxStyles} className="namespace-icon-glyph">
+    <span className="namespace-icon nt-web-namespace-icon-c078ea-badge-styles">
+      <span className="namespace-icon-glyph">
         {renderEntry(entry, isDarkMode)}
       </span>
     </span>

@@ -11,7 +11,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import {
   addOperation,
   addResource,
@@ -32,24 +32,8 @@ import {
 
 import { trpcClient } from "../../trpc/client";
 import { workflowListQueryKey } from "../../serverState/workflowQueryKeys";
-import {
-  Box,
-  Caption,
-  Card,
-  CollapsibleSection,
-  DeleteButton,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  LabeledSwitch,
-  ScrollArea,
-  SelectField,
-  Text,
-  TextInput,
-  NumberField,
-  BORDER_RADIUS,
-  SPACING
-} from "../ui_primitives";
+import { Box, Caption, Card, CollapsibleSection, DeleteButton, EditorButton, FlexColumn, FlexRow, LabeledSwitch, ScrollArea, SelectField, Text, TextInput, NumberField, SPACING } from "../ui_primitives";
+import "./AppDataPanel.css";
 
 interface AppDataPanelProps {
   meta: AppDocMeta;
@@ -112,7 +96,7 @@ const EntryCard: React.FC<{
   <Card
     variant="outlined"
     padding="none"
-    sx={{ p: SPACING.md, borderRadius: BORDER_RADIUS.md }}
+    className="nt-web-app-data-panel-62b9df-sx-1"
   >
     <FlexColumn gap={SPACING.sm} fullWidth>
       <FlexRow
@@ -121,12 +105,12 @@ const EntryCard: React.FC<{
         gap={SPACING.sm}
         fullWidth
       >
-        <Box sx={{ minWidth: 0 }}>
+        <Box className="nt-web-app-data-panel-62b9df-sx-2">
           <Text size="small" weight={500} truncate>
             {title}
           </Text>
           {subtitle ? (
-            <Caption color="secondary" sx={{ display: "block" }}>
+            <Caption color="secondary" className="nt-web-app-data-panel-62b9df-sx-3">
               {subtitle}
             </Caption>
           ) : null}

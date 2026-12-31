@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import KeyboardShortcutsView from "../KeyboardShortcutsView";
 import OnScreenKeyboard from "../OnScreenKeyboard";
 import { keyboardLayouts } from "../keyboard_layouts";
@@ -10,9 +9,9 @@ const renderView = (
   props: React.ComponentProps<typeof KeyboardShortcutsView> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <KeyboardShortcutsView {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("OnScreenKeyboard", () => {

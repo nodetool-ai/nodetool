@@ -3,7 +3,7 @@
  * after decode (F13), the buffer cache is keyed by asset and URL (F29), and a
  * streamed element re-syncs when it really starts playing (F59).
  */
-import { AudioGraph, audioBufferCacheKey } from "../AudioGraph";
+import { AudioGraph, audioBufferCacheKey } from "@nodetool-ai/timeline-editor/preview";
 
 function mockGain() {
   return {
@@ -122,18 +122,14 @@ describe("buffer cache key (F29)", () => {
 
   it("decodes again when a relinked asset keeps its id but changes URL", async () => {
     const { ctx } = mockContext();
-    const graph = new AudioGraph(ctx as never);
-    const fetchMock = jest.fn(async () => ({
-      ok: true,
-      arrayBuffer: async () => new ArrayBuffer(8)
-    }));
-    (globalThis as { fetch: unknown }).fetch = fetchMock;
+    const readBytes = jest.fn(async () => new ArrayBuffer(8));
+    const graph = new AudioGraph(ctx as unknown as BaseAudioContext, { media: { readBytes } });
     await graph.loadBuffer("a", "/v1.wav");
     await graph.loadBuffer("a", "/v1.wav");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readBytes).toHaveBeenCalledTimes(1);
     await graph.loadBuffer("a", "/v2.wav");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/v2.wav");
+    expect(readBytes).toHaveBeenCalledTimes(2);
+    expect(readBytes).toHaveBeenLastCalledWith({ asset_id: "a", uri: "/v2.wav" }, undefined);
   });
 });
 

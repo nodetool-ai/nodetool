@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-timeline-layout-menu-c27cf2-sx-1 {
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-timeline-layout-menu-c27cf2-sx-1:hover {
+    color: var(--nt-color-text);
+  }
+}

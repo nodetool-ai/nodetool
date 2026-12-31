@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import TextEditorModal from "../TextEditorModal";
 
 // Stub Monaco with a textarea so the editor can be driven without the real bundle.
@@ -32,7 +31,7 @@ jest.mock("../../chat/containers/ChatView", () =>
 );
 
 const renderModal = (onChange: (text: string) => void) => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <TextEditorModal
       value="start"
       language="json"
@@ -40,7 +39,7 @@ const renderModal = (onChange: (text: string) => void) => (
       onChange={(next) => onChange(next)}
       onClose={jest.fn()}
     />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 describe("TextEditorModal", () => {

@@ -1,0 +1,146 @@
+@layer nt.editors {
+  .nt-web-storyboard-board-300310-sx-1 {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-storyboard-board-300310-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-storyboard-board-300310-sx-3:empty {
+    display: none;
+  }
+
+  .nt-web-storyboard-board-300310-sx-4 {
+    width: 100%;
+  }
+
+  .nt-web-storyboard-board-300310-sx-5 {
+    width: 100%;
+    max-width: 40ch;
+  }
+
+  .nt-web-storyboard-board-300310-sx-6 {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    height: auto;
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-storyboard-board-300310-sx-7 {
+    min-width: 0;
+  }
+
+  .nt-storyboard-batch-button-full {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-storyboard-quiet-button {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-storyboard-quiet-button:hover {
+    color: var(--nt-color-text);
+  }
+
+  .nt-storyboard-content {
+    padding: var(--nt-space-xl);
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-storyboard-content {
+      padding: var(--nt-space-md);
+      gap: var(--nt-space-md);
+    }
+  }
+
+  .nt-storyboard-content--cut {
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+  }
+
+  @media (min-width: 861px) {
+    .nt-storyboard-settings-rail {
+      padding-left: var(--nt-space-xl);
+      border-left: 1px solid var(--nt-color-divider);
+    }
+  }
+
+  .nt-storyboard-model-field .select-model-button {
+    min-height: var(--nt-control-height-lg);
+  }
+
+  .nt-storyboard-preview-cut-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .nt-storyboard-shot-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 34ch), 1fr));
+    gap: var(--nt-space-xl);
+    align-items: stretch;
+  }
+
+  .nt-storyboard-scene-grid {
+    position: relative;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .nt-storyboard-shot-slot {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nt-storyboard-shot-slot:hover .shot-insert-point,
+  .nt-storyboard-shot-slot:focus-within .shot-insert-point {
+    opacity: 1;
+  }
+
+  .nt-storyboard-add-shot-card {
+    width: 100%;
+    align-self: start;
+    aspect-ratio: 16 / 9;
+    min-height: 10rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-lg);
+    border-radius: var(--nt-radius-lg);
+    border: 1px dashed var(--nt-color-divider);
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+    font: inherit;
+    --nt-icon-size: var(--nt-space-xxl);
+  }
+
+  .nt-storyboard-add-shot-card:hover {
+    border-color: var(--nt-color-primary);
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-storyboard-add-shot-card:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-storyboard-edit-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: var(--nt-z-overlay);
+    background-color: var(--nt-color-bg);
+  }
+}

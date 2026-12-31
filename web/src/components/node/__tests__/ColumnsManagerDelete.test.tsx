@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { ColumnDef } from "../../../stores/ApiTypes";
 import ColumnsManager from "../ColumnsManager";
 
@@ -19,13 +18,13 @@ describe("ColumnsManager delete", () => {
     const onChange = jest.fn();
     const onDeleteColumn = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ColumnsManager
           columns={[column("name"), column("age"), column("city")]}
           onChange={onChange}
           onDeleteColumn={onDeleteColumn}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getAllByRole("button", { name: /delete/i })[0]);

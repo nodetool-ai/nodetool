@@ -1,13 +1,8 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import {
-  Button, Caption, Dialog, FlexColumn, FlexRow, Text,
-  BORDER_RADIUS, ICON_SIZE, SPACING
-} from "../ui_primitives";
+import { LockOutlinedIcon } from "@nodetool-ai/ui/icons";
+import { Caption, Dialog, EditorButton, FlexColumn, FlexRow, Text, SPACING } from "../ui_primitives";
 import { useSecrets } from "../../hooks/useSecrets";
 import { useProviders } from "../../hooks/useProviders";
 import useProviderOnboardingStore, {
@@ -30,6 +25,7 @@ import {
   providersForCapability,
   signInForCapability
 } from "./providerOnboardingCatalog";
+import "./ProviderOnboardingDialog.css";
 
 /** Curated rows shown before the rest move behind "More providers". */
 const FEATURED_LIMIT = 5;
@@ -108,8 +104,8 @@ const ProviderListActions: React.FC<ProviderListActionsProps> = ({
   const { t } = useTranslation();
   return (
     <>
-      <Button variant="text" color="inherit" onClick={onOpenSettings} sx={{ mr: "auto" }}>{t("batch2_7.providerOnboarding.allProviders")}</Button>
-      <Button variant="contained" onClick={onDone}>{t("batch2_7.providerOnboarding.done")}</Button>
+      <EditorButton variant="text" color="inherit" onClick={onOpenSettings} className="nt-web-provider-onboarding-dialog-99b84c-sx-1">{t("batch2_7.providerOnboarding.allProviders")}</EditorButton>
+      <EditorButton variant="contained" onClick={onDone}>{t("batch2_7.providerOnboarding.done")}</EditorButton>
     </>
   );
 };
@@ -128,7 +124,6 @@ const ProviderOnboardingDialog: React.FC = () => {
 
 const OpenProviderOnboardingDialog: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const { capability, stepCapabilities, reason, authFailure, highlightSecretKey, step, setStep, dismiss } =
     useProviderOnboardingStore(useShallow((s) => ({
       capability: s.capability, stepCapabilities: s.stepCapabilities,
@@ -209,11 +204,6 @@ const OpenProviderOnboardingDialog: React.FC = () => {
   }, [dismiss]);
   const handleNext = useCallback(() => setStep("extension"), [setStep]);
   const handleBack = useCallback(() => setStep("providers"), [setStep]);
-  const frame = {
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.lg,
-    overflow: "hidden"
-  };
 
   if (local && step === "extension") {
     return (
@@ -225,9 +215,9 @@ const OpenProviderOnboardingDialog: React.FC = () => {
         title={t("batch2_7.providerOnboarding.addExtensionTitle")}
         actions={
           <>
-            <Button variant="text" color="inherit" onClick={handleBack} sx={{ mr: "auto" }}>{t("i18n-next118.providerOnboarding.back")}</Button>
-            <Button variant="text" color="inherit" onClick={handleOpenExtensionSettings}>{t("batch2_7.providerOnboarding.setUpInSettings")}</Button>
-            <Button variant="contained" onClick={dismiss}>{t("batch2_7.providerOnboarding.done")}</Button>
+            <EditorButton variant="text" color="inherit" onClick={handleBack} className="nt-web-provider-onboarding-dialog-99b84c-sx-1">{t("i18n-next118.providerOnboarding.back")}</EditorButton>
+            <EditorButton variant="text" color="inherit" onClick={handleOpenExtensionSettings}>{t("batch2_7.providerOnboarding.setUpInSettings")}</EditorButton>
+            <EditorButton variant="contained" onClick={dismiss}>{t("batch2_7.providerOnboarding.done")}</EditorButton>
           </>
         }
       >
@@ -253,7 +243,7 @@ const OpenProviderOnboardingDialog: React.FC = () => {
     >
       {local ? <LocalCloseOnceConnected /> : <CloseOnceConnected />}
       <FlexColumn gap={SPACING.xxl}>
-        <Text sx={{ maxWidth: "60ch" }}>
+        <Text className="nt-web-provider-onboarding-dialog-99b84c-sx-2">
           {reason ?? authFailureReason ?? (forStep
             ? configuredKeys.size > 0
               ? t("batch2_7.providerOnboarding.stepPrompt")
@@ -266,7 +256,7 @@ const OpenProviderOnboardingDialog: React.FC = () => {
                 }))}
         </Text>
         {(listed.length > 0 || showGeminiPlan) && (
-          <FlexColumn sx={frame}>
+          <FlexColumn className="nt-provider-onboarding-frame">
             {listed.map((provider) => (
               <ProviderOnboardingCard
                 key={provider.id}
@@ -290,12 +280,12 @@ const OpenProviderOnboardingDialog: React.FC = () => {
         />
         {showLocal && <LocalModelsRow />}
         {showComfy && (
-          <FlexColumn sx={frame}>
+          <FlexColumn className="nt-provider-onboarding-frame">
             <LocalComfyConnect onStarted={dismiss} />
           </FlexColumn>
         )}
         <FlexRow gap={SPACING.md} align="center">
-          <LockOutlinedIcon sx={{ fontSize: ICON_SIZE.md, color: theme.vars.palette.text.secondary }} />
+          <LockOutlinedIcon className="nt-web-provider-onboarding-dialog-99b84c-sx-3" />
           <Caption>
             {t("batch2_7.providerOnboarding.billingAndSecurity", {
               defaultValue:

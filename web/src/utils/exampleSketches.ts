@@ -4,8 +4,8 @@ import {
 } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import {
   createDefaultDocument
-} from "../components/sketch/types/document";
-import { createVectorLayer } from "../components/sketch/vectorLayer";
+} from "@nodetool-ai/sketch-editor/model";
+import { createVectorLayer } from "@nodetool-ai/sketch-editor/model";
 
 export interface ExampleSketch {
   readonly category: "NodeTool" | "Ads" | "Movies" | "Art studies";

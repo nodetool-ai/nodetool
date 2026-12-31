@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ComponentPreview - Isolated component viewer for documentation screenshots.
  *
@@ -13,23 +12,7 @@
 import React, { Suspense, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams, Link } from "react-router-dom";
-import { useTheme } from "@mui/material/styles";
-import {
-  Text,
-  Caption,
-  LoadingSpinner,
-  Surface,
-  Box,
-  FlexColumn,
-  Code,
-  FlexRow,
-  Panel,
-  TextInput,
-  SelectField,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING
-} from "../ui_primitives";
+import { Text, Caption, LoadingSpinner, Surface, Box, FlexColumn, Code, FlexRow, Panel, TextInput, SelectField, SPACING } from "../ui_primitives";
 import {
   DataframeRef,
   NodeMetadata,
@@ -44,6 +27,7 @@ import { useProviderOnboardingStore } from "../../stores/ProviderOnboardingStore
 import { DIALOG_PREVIEWS } from "./DialogPreviews";
 import PreviewProgressStates from "./ProgressPreviews";
 import PreviewModelPicker from "./ModelPickerPreview";
+import "./ComponentPreview.css";
 
 const CostsDashboard = React.lazy(() => import("../costs/CostsDashboard"));
 const ModelListIndex = React.lazy(
@@ -215,7 +199,7 @@ const FullscreenBox: React.FC<{
   preview: string;
   children: React.ReactNode;
 }> = ({ preview, children }) => (
-  <Box data-preview={preview} sx={{ width: "100%", minHeight: "100vh" }}>
+  <Box data-preview={preview} className="nt-web-component-preview-a51bc4-sx-1">
     <Suspense fallback={<LoadingSpinner />}>{children}</Suspense>
   </Box>
 );
@@ -383,7 +367,7 @@ const SAMPLE_IMAGE_B =
 // ─── Individual preview renderers ─────────────────────────────────────────────
 
 const PreviewCosts: React.FC = () => (
-  <Box data-preview="costs" sx={{ width: "100%", height: "100vh" }}>
+  <Box data-preview="costs" className="nt-web-component-preview-a51bc4-sx-2">
     <Suspense fallback={<LoadingSpinner />}>
       <CostsDashboard />
     </Suspense>
@@ -397,7 +381,6 @@ const PreviewModels: React.FC = () => (
 );
 
 const PreviewModelOnboarding: React.FC = () => {
-  const theme = useTheme();
   const setSource = useModelManagerStore((s) => s.setSource);
   const setStats = useSystemStatsStore((s) => s.setStats);
   useEffect(() => {
@@ -417,13 +400,7 @@ const PreviewModelOnboarding: React.FC = () => {
   return (
     <Box
       data-preview="model-onboarding"
-      sx={{
-        width: "100%",
-        minHeight: "100vh",
-        p: SPACING.xl,
-        bgcolor: theme.vars.palette.background.default,
-        color: theme.vars.palette.text.primary
-      }}
+      className="nt-web-component-preview-a51bc4-sx-3 nt-web-component-preview-bg-default-text"
     >
       <Suspense fallback={<LoadingSpinner />}>
         <ModelOnboarding onDownload={() => undefined} />
@@ -441,7 +418,7 @@ const PreviewAssets: React.FC = () => (
 const PreviewConfirmDialog: React.FC = () => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_14" });
   return (
-    <Box data-preview="confirm-dialog" sx={{ width: "100%", height: "100vh" }}>
+    <Box data-preview="confirm-dialog" className="nt-web-component-preview-a51bc4-sx-2">
       <Suspense fallback={null}>
         <ConfirmDialog
           open
@@ -459,7 +436,7 @@ const PreviewConfirmDialog: React.FC = () => {
 };
 
 const PreviewColorPicker: React.FC = () => (
-  <Box data-preview="color-picker" sx={{ width: "100%", height: "100vh" }}>
+  <Box data-preview="color-picker" className="nt-web-component-preview-a51bc4-sx-2">
     <Suspense fallback={null}>
       <ColorPickerModal
         color="#7c5cff"
@@ -472,7 +449,7 @@ const PreviewColorPicker: React.FC = () => (
 );
 
 const PreviewTextEditor: React.FC = () => (
-  <Box data-preview="text-editor" sx={{ width: "100%", height: "100vh" }}>
+  <Box data-preview="text-editor" className="nt-web-component-preview-a51bc4-sx-2">
     <Suspense fallback={null}>
       <TextEditorModal
         value={SAMPLE_PROMPT}
@@ -489,7 +466,7 @@ const PreviewTextEditor: React.FC = () => (
 );
 
 const PreviewDataframeEditor: React.FC = () => (
-  <Box data-preview="dataframe-editor" sx={{ width: "100%", height: "100vh" }}>
+  <Box data-preview="dataframe-editor" className="nt-web-component-preview-a51bc4-sx-2">
     <Suspense fallback={null}>
       <DataframeEditorModal
         value={SAMPLE_DATAFRAME}
@@ -507,7 +484,7 @@ const PreviewImageCompare: React.FC = () => {
   return (
     <Box
       data-preview="image-compare"
-      sx={{ width: "100%", height: "100vh", position: "relative" }}
+      className="nt-web-component-preview-a51bc4-sx-4"
     >
       <Suspense fallback={<LoadingSpinner />}>
         <ImageComparer
@@ -523,24 +500,18 @@ const PreviewImageCompare: React.FC = () => {
 
 const PreviewRecommendedModels: React.FC = () => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_14" });
-  const theme = useTheme();
   return (
     <Box
       data-preview="recommended-models"
-      sx={{
-        width: "100%",
-        minHeight: "100vh",
-        p: SPACING.xl,
-        bgcolor: theme.vars.palette.background.paper
-      }}
+      className="nt-web-component-preview-a51bc4-sx-3 nt-web-component-preview-bg-surface"
     >
-      <Text size="big" weight={600} sx={{ mb: SPACING.xs, display: "block" }}>
+      <Text size="big" weight={600} className="nt-web-component-preview-a51bc4-sx-5">
         {t("recommendedModels.title")}
       </Text>
       <Text
         size="small"
         color="secondary"
-        sx={{ mb: SPACING.lg, display: "block" }}
+        className="nt-web-component-preview-a51bc4-sx-6"
       >
         {t("recommendedModels.description")}
       </Text>
@@ -555,7 +526,7 @@ const PreviewRecommendedModels: React.FC = () => {
 };
 
 const PreviewDeleteModel: React.FC = () => (
-  <Box data-preview="delete-model" sx={{ width: "100%", height: "100vh" }}>
+  <Box data-preview="delete-model" className="nt-web-component-preview-a51bc4-sx-2">
     <Suspense fallback={null}>
       <DeleteModelDialog
         modelId="stabilityai/stable-diffusion-xl-base-1.0"
@@ -573,7 +544,7 @@ const PreviewDownloadManager: React.FC = () => {
   return (
     <Box
       data-preview="download-manager"
-      sx={{ width: "100%", height: "100vh" }}
+      className="nt-web-component-preview-a51bc4-sx-2"
     >
       <Suspense fallback={null}>
         <DownloadManagerDialog />
@@ -583,7 +554,6 @@ const PreviewDownloadManager: React.FC = () => {
 };
 
 const PreviewNodeReadme: React.FC = () => {
-  const theme = useTheme();
   // Prefer real metadata from the store if it has loaded — otherwise fall back
   // to the bundled sample so the preview always renders meaningful content.
   const metadata = useMetadataStore((s) => s.metadata);
@@ -598,23 +568,9 @@ const PreviewNodeReadme: React.FC = () => {
   return (
     <Box
       data-preview="node-readme"
-      sx={{
-        width: "100%",
-        minHeight: "100vh",
-        p: SPACING.xl,
-        bgcolor: theme.vars.palette.background.default
-      }}
+      className="nt-web-component-preview-a51bc4-sx-3 nt-web-component-preview-bg-default"
     >
-      <Box
-        sx={{
-          maxWidth: 720,
-          mx: "auto",
-          bgcolor: theme.vars.palette.background.paper,
-          borderRadius: BORDER_RADIUS.xs,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          overflow: "hidden"
-        }}
-      >
+      <Box className="nt-web-component-preview-a51bc4-sx-7">
         <Suspense fallback={<LoadingSpinner />}>
           <NodeInfo nodeMetadata={sample} showConnections={true} />
         </Suspense>
@@ -624,7 +580,7 @@ const PreviewNodeReadme: React.FC = () => {
 };
 
 const PreviewWorkflowForm: React.FC = () => (
-  <Box data-preview="workflow-form" sx={{ width: "100%", height: "100vh" }}>
+  <Box data-preview="workflow-form" className="nt-web-component-preview-a51bc4-sx-2">
     <Suspense fallback={null}>
       <WorkflowFormModal
         open
@@ -637,7 +593,7 @@ const PreviewWorkflowForm: React.FC = () => (
 );
 
 const PreviewWorkflowDelete: React.FC = () => (
-  <Box data-preview="workflow-delete" sx={{ width: "100%", height: "100vh" }}>
+  <Box data-preview="workflow-delete" className="nt-web-component-preview-a51bc4-sx-2">
     <Suspense fallback={null}>
       <WorkflowDeleteDialog
         open
@@ -656,7 +612,7 @@ const PreviewProviderOnboarding: React.FC = () => {
   return (
     <Box
       data-preview="provider-onboarding"
-      sx={{ width: "100%", height: "100vh" }}
+      className="nt-web-component-preview-a51bc4-sx-2"
     >
       <Suspense fallback={null}>
         <ProviderOnboardingDialog />
@@ -675,7 +631,7 @@ const PreviewFormControls: React.FC = () => {
     { value: "square", label: t("formControls.square") }
   ];
   return (
-    <Box data-preview="form-controls" sx={{ width: 560, p: SPACING.xl }}>
+    <Box data-preview="form-controls" className="nt-web-component-preview-a51bc4-sx-8">
       <Panel padding="normal">
         <FlexColumn gap={SPACING.lg}>
           <FlexRow gap={SPACING.md} align="flex-end">
@@ -731,33 +687,24 @@ const PreviewFormControls: React.FC = () => {
 
 const PreviewIndex: React.FC = () => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_14" });
-  const theme = useTheme();
   return (
     <Box
-      sx={{
-        p: SPACING.xl,
-        bgcolor: theme.vars.palette.background.default,
-        minHeight: "100vh"
-      }}
+      className="nt-web-component-preview-a51bc4-sx-9 nt-web-component-preview-bg-default"
     >
-      <Text size="big" weight={600} sx={{ mb: SPACING.xs, display: "block" }}>
+      <Text size="big" weight={600} className="nt-web-component-preview-a51bc4-sx-5">
         {t("index.title")}
       </Text>
       <Text
         size="small"
         color="secondary"
-        sx={{ mb: SPACING.xl, display: "block" }}
+        className="nt-web-component-preview-a51bc4-sx-10"
       >
         {t("index.description")} <Code>/preview/:id</Code>{" "}
         {t("index.routeHelp")}
       </Text>
 
       <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-          gap: SPACING.md
-        }}
+        className="nt-web-component-preview-a51bc4-sx-11"
       >
         {PREVIEWS.map((p) => (
           <Link
@@ -771,32 +718,24 @@ const PreviewIndex: React.FC = () => {
           >
             <Surface
               elevation={0}
-              sx={{
-                p: SPACING.lg,
-                border: `1px solid ${theme.vars.palette.divider}`,
-                "&:hover": {
-                  borderColor: theme.vars.palette.primary.main,
-                  boxShadow: `0 0 0 2px rgb(${theme.vars.palette.primary.mainChannel} / 0.13)`
-                },
-                transition: `${MOTION.border}, ${MOTION.shadow}`
-              }}
+              className="nt-web-component-preview-a51bc4-sx-12"
             >
               <Text
                 size="normal"
                 weight={600}
-                sx={{ mb: SPACING.micro, display: "block" }}
+                className="nt-web-component-preview-a51bc4-sx-13"
               >
                 {t(p.labelKey)}
               </Text>
               <Text
                 size="small"
                 color="secondary"
-                sx={{ mb: SPACING.xs, display: "block" }}
+                className="nt-web-component-preview-a51bc4-sx-5"
               >
                 {t(p.descriptionKey)}
               </Text>
               {p.viewport && (
-                <Caption sx={{ color: "text.disabled" }}>
+                <Caption className="nt-web-component-preview-a51bc4-sx-14">
                   {p.viewport.width} × {p.viewport.height}
                 </Caption>
               )}
@@ -805,7 +744,7 @@ const PreviewIndex: React.FC = () => {
         ))}
       </Box>
 
-      <Box sx={{ mt: SPACING.xxl }}>
+      <Box className="nt-web-component-preview-a51bc4-sx-15">
         <Text size="small" color="secondary">
           <strong>{t("index.playwrightUsage")}</strong>
           <br />
@@ -852,7 +791,6 @@ const COMPONENT_MAP: Record<string, React.FC> = {
 const ComponentPreview: React.FC = () => {
   const { component } = useParams<{ component?: string }>();
   const { t } = useTranslation("translation", { keyPrefix: "batch2_14" });
-  const theme = useTheme();
 
   if (!component) {
     return <PreviewIndex />;
@@ -863,17 +801,13 @@ const ComponentPreview: React.FC = () => {
   if (!PreviewComponent) {
     return (
       <Box
-        sx={{
-          p: SPACING.xl,
-          bgcolor: theme.vars.palette.background.default,
-          minHeight: "100vh"
-        }}
+        className="nt-web-component-preview-a51bc4-sx-9 nt-web-component-preview-bg-default"
       >
         <Text
           size="normal"
           weight={600}
           color="error"
-          sx={{ mb: SPACING.md, display: "block" }}
+          className="nt-web-component-preview-a51bc4-sx-16"
         >
           {t("unknownPreview", { component })}
         </Text>
@@ -889,11 +823,7 @@ const ComponentPreview: React.FC = () => {
   return (
     <Box
       data-preview-root
-      sx={{
-        width: "100%",
-        minHeight: "100vh",
-        bgcolor: theme.vars.palette.background.default
-      }}
+      className="nt-web-component-preview-a51bc4-sx-1 nt-web-component-preview-bg-default"
     >
       <PreviewComponent />
     </Box>

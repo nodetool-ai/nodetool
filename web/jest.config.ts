@@ -52,7 +52,157 @@ export default {
     "^@nodetool-ai/analytics$": "<rootDir>/../packages/analytics/src/index.ts",
     "^@nodetool-ai/app-runtime$":
       "<rootDir>/../packages/app-runtime/src/index.ts",
-    "^@nodetool-ai/document-cores-wasm$":
+    "^@nodetool-ai/editor-host-server$":
+      "<rootDir>/../packages/editor-host-server/src/index.ts",
+    "^@nodetool-ai/editor-host-server/(.*)$":
+      "<rootDir>/../packages/editor-host-server/src/$1",
+    "^@nodetool-ai/editor-host-memory$":
+      "<rootDir>/../packages/editor-host-memory/src/index.ts",
+    "^@nodetool-ai/editor-host-memory/(.*)$":
+      "<rootDir>/../packages/editor-host-memory/src/$1",
+    "^@nodetool-ai/editor-kit/conflicts$":
+      "<rootDir>/../packages/editor-kit/src/ConflictStore.ts",
+    "^@nodetool-ai/script-editor/store$":
+      "<rootDir>/../packages/script-editor/src/ScriptStore.ts",
+    "^@nodetool-ai/script-editor/live$":
+      "<rootDir>/../packages/script-editor/src/scriptLiveSession.ts",
+    "^@nodetool-ai/storyboard-editor/store$":
+      "<rootDir>/../packages/storyboard-editor/src/StoryboardStore.ts",
+    "^@nodetool-ai/storyboard-editor/live$":
+      "<rootDir>/../packages/storyboard-editor/src/storyboardLiveSession.ts",
+    "^@nodetool-ai/jsscript-editor/store$":
+      "<rootDir>/../packages/jsscript-editor/src/JsScriptStore.ts",
+    "^@nodetool-ai/jsscript-editor/live$":
+      "<rootDir>/../packages/jsscript-editor/src/jsScriptLiveSession.ts",
+    "^@nodetool-ai/editor-kit$":
+      "<rootDir>/../packages/editor-kit/src/index.ts",
+    "^@nodetool-ai/editor-kit/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/editor-kit/(.*)$":
+      "<rootDir>/../packages/editor-kit/src/$1",
+    "^@nodetool-ai/ui$":
+      "<rootDir>/../packages/ui/src/index.ts",
+    // The app opts into the theme's browser-only font stylesheet and layered token sheets.
+    "^@nodetool-ai/ui/fonts$": "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/ui/(?:styles|tokens|layers)\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/ui/(.*)$":
+      "<rootDir>/../packages/ui/src/$1",
+    "^@nodetool-ai/document-client$":
+      "<rootDir>/../packages/document-client/src/index.ts",
+    "^@nodetool-ai/document-client/(.*)$":
+      "<rootDir>/../packages/document-client/src/$1",
+    "^@nodetool-ai/audio-editor$":
+      "<rootDir>/../packages/audio-editor/src/index.ts",
+    "^@nodetool-ai/audio-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/audio-editor/(.*)$":
+      "<rootDir>/../packages/audio-editor/src/$1",
+    "^@nodetool-ai/jsscript-editor$":
+      "<rootDir>/../packages/jsscript-editor/src/index.ts",
+    "^@nodetool-ai/jsscript-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/jsscript-editor/(.*)$":
+      "<rootDir>/../packages/jsscript-editor/src/$1",
+    "^@nodetool-ai/script-editor$":
+      "<rootDir>/../packages/script-editor/src/index.ts",
+    "^@nodetool-ai/script-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/script-editor/(.*)$":
+      "<rootDir>/../packages/script-editor/src/$1",
+    "^@nodetool-ai/storyboard-editor$":
+      "<rootDir>/../packages/storyboard-editor/src/index.ts",
+    "^@nodetool-ai/storyboard-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/storyboard-editor/(.*)$":
+      "<rootDir>/../packages/storyboard-editor/src/$1",
+    "^@nodetool-ai/sketch-editor$":
+      "<rootDir>/../packages/sketch-editor/src/index.ts",
+    "^@nodetool-ai/sketch-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/sketch-editor/(.*)$":
+      "<rootDir>/../packages/sketch-editor/src/$1",
+    "^@nodetool-ai/document-editor$":
+      "<rootDir>/../packages/document-editor/src/index.ts",
+    "^@nodetool-ai/document-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/document-editor/(.*)$":
+      "<rootDir>/../packages/document-editor/src/$1",
+    "^@nodetool-ai/model3d-editor$":
+      "<rootDir>/../packages/model3d-editor/src/index.ts",
+    "^@nodetool-ai/model3d-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/model3d-editor/(.*)$":
+      "<rootDir>/../packages/model3d-editor/src/$1",
+    "^@nodetool-ai/timeline-editor$":
+      "<rootDir>/../packages/timeline-editor/src/index.tsx",
+    "^@nodetool-ai/timeline-editor/store$":
+      "<rootDir>/../packages/timeline-editor/src/stores/TimelineStore.ts",
+    "^@nodetool-ai/timeline-editor/live$":
+      "<rootDir>/../packages/timeline-editor/src/stores/timelineLiveSession.ts",
+    "^@nodetool-ai/timeline-editor/instance$":
+      "<rootDir>/../packages/timeline-editor/src/stores/TimelineInstance.tsx",
+    "^@nodetool-ai/timeline-editor/instruments$":
+      "<rootDir>/../packages/timeline-editor/src/components/daw/devices/fablesynthDevices.ts",
+    "^@nodetool-ai/timeline-editor/services$":
+      "<rootDir>/../packages/timeline-editor/src/services.ts",
+    "^@nodetool-ai/timeline-editor/viewer$":
+      "<rootDir>/../packages/timeline-editor/src/TimelineViewer.tsx",
+    "^@nodetool-ai/timeline-editor/readTimeline$":
+      "<rootDir>/../packages/timeline-editor/src/readTimeline.ts",
+    "^@nodetool-ai/timeline-editor/bindings$":
+      "<rootDir>/../packages/timeline-editor/src/bindings.ts",
+    "^@nodetool-ai/timeline-editor/midi$":
+      "<rootDir>/../packages/timeline-editor/src/midi.ts",
+    "^@nodetool-ai/timeline-editor/daw$":
+      "<rootDir>/../packages/timeline-editor/src/daw.ts",
+    "^@nodetool-ai/timeline-editor/inspector$":
+      "<rootDir>/../packages/timeline-editor/src/inspector.ts",
+    "^@nodetool-ai/timeline-editor/transcript$":
+      "<rootDir>/../packages/timeline-editor/src/transcript.ts",
+    "^@nodetool-ai/timeline-editor/preview$":
+      "<rootDir>/../packages/timeline-editor/src/preview.ts",
+    "^@nodetool-ai/timeline-editor/stores$":
+      "<rootDir>/../packages/timeline-editor/src/stores.ts",
+    "^@nodetool-ai/timeline-editor/tracks$":
+      "<rootDir>/../packages/timeline-editor/src/tracks.ts",
+    "^@nodetool-ai/timeline-editor/render$":
+      "<rootDir>/../packages/timeline-editor/src/render.ts",
+    "^@nodetool-ai/timeline-editor/hooks$":
+      "<rootDir>/../packages/timeline-editor/src/hooks.ts",
+    "^@nodetool-ai/timeline-editor/perf$":
+      "<rootDir>/../packages/timeline-editor/src/perf.ts",
+    "^@nodetool-ai/timeline-editor/operations$":
+      "<rootDir>/../packages/timeline-editor/src/operations.ts",
+    "^@nodetool-ai/timeline-editor/probeMediaDuration$":
+      "<rootDir>/../packages/timeline-editor/src/probeMediaDuration.ts",
+    "^@nodetool-ai/timeline-editor/components/render/TimelineRenderer$":
+      "<rootDir>/../packages/timeline-editor/src/components/render/TimelineRenderer.ts",
+    "^@nodetool-ai/timeline-editor/components/render/encodeAudio$":
+      "<rootDir>/../packages/timeline-editor/src/components/render/encodeAudio.ts",
+    "^@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore$":
+      "<rootDir>/../packages/timeline-editor/src/hooks/useLoadTimelineIntoStore.ts",
+    "^@nodetool-ai/timeline-editor/hooks/useTimelineExport$":
+      "<rootDir>/../packages/timeline-editor/src/hooks/useTimelineExport.ts",
+    "^@nodetool-ai/timeline-editor/styles\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/timeline-editor/harmony\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/timeline-editor/fonts\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/timeline-editor/fablesynth-editor\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/timeline-core$":
+      "<rootDir>/../packages/timeline-core/src/index.ts",
+    "^@nodetool-ai/timeline-core/(.*)$":
+      "<rootDir>/../packages/timeline-core/src/$1",
+    "^@nodetool-ai/canvas-core$":
+      "<rootDir>/../packages/canvas-core/src/index.ts",
+    "^@nodetool-ai/canvas-core/(.*)$":
+      "<rootDir>/../packages/canvas-core/src/$1",
+    "^@nodetool-ai/canvas-stage$":
+      "<rootDir>/../packages/canvas-stage/src/index.ts",
+    "^@nodetool-ai/canvas-stage/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
+    "^@nodetool-ai/canvas-stage/(.*)$":
+      "<rootDir>/../packages/canvas-stage/src/$1",
+    "^@nodetool-ai/document-cores-wasm(?:/(?:smoke|workflow|script|storyboard|timeline|extras))?$":
       "<rootDir>/src/__mocks__/documentCoresWasm.ts",
     "^@nodetool-ai/document-services/optimistic$":
       "<rootDir>/../packages/document-services/src/optimistic/index.ts",
@@ -141,6 +291,16 @@ export default {
       "<rootDir>/../packages/kie-nodes/src/generated/kie-node-type-pricing.json",
     "^@nodetool/kie-unit-pricing-catalog$":
       "<rootDir>/../packages/model-pricing/src/generated/kie-unit-pricing.json",
+    // Handle Vite workers before the generic ESM extension rewrite.
+    "^.*selection/magicWandAsync(?:\\.js)?$": "<rootDir>/src/__mocks__/magicWandAsync.ts",
+    "^.*utils/histogram/histogramAsync(?:\\.js)?$": "<rootDir>/src/__mocks__/histogramAsync.ts",
+    // Spawns a Vite module worker from a static `import.meta.url`, which the
+    // CommonJS transform cannot parse; the mock answers a render request the
+    // way the worker does so midiRender's worker path runs under Jest.
+    "^\\./midiRenderWorkerClient(?:\\.js)?$":
+      "<rootDir>/src/__mocks__/midiRenderWorkerClient.ts",
+    "^\\.\\./midiRenderWorkerClient(?:\\.js)?$":
+      "<rootDir>/src/__mocks__/midiRenderWorkerClient.ts",
     // Strip .js extensions from TypeScript ESM imports (packages use .js in source imports per ESM convention)
     "^(\\.{1,2}/.+)\\.js$": "$1",
     "^canvas$": "<rootDir>/src/__mocks__/canvas.ts",
@@ -170,13 +330,6 @@ export default {
       "<rootDir>/src/__mocks__/supabaseBuildTimeEnv.ts",
     "^.*lib/supabaseBuildTimeEnv$":
       "<rootDir>/src/__mocks__/supabaseBuildTimeEnv.ts",
-    // Spawns a Vite module worker from a static `import.meta.url`, which the
-    // CommonJS transform cannot parse; the mock answers a render request the
-    // way the worker does so midiRender's worker path runs under Jest.
-    "^\\./midiRenderWorkerClient$":
-      "<rootDir>/src/__mocks__/midiRenderWorkerClient.ts",
-    "^\\.\\./midiRenderWorkerClient$":
-      "<rootDir>/src/__mocks__/midiRenderWorkerClient.ts",
     "^@google/model-viewer$": "<rootDir>/src/__mocks__/modelViewerMock.ts",
     "^react-markdown$": "<rootDir>/src/__mocks__/reactMarkdownMock.tsx",
     "^remark-gfm$": "<rootDir>/src/__mocks__/emptyModule.ts",
@@ -185,10 +338,6 @@ export default {
     "^rehype-katex$": "<rootDir>/src/__mocks__/emptyModule.ts",
     "^@xyflow/react$": "<rootDir>/src/__mocks__/xyflowReact.tsx",
     "^.*contexts/WorkflowManagerContext$": "<rootDir>/src/__mocks__/WorkflowManagerContext.tsx",
-    "^.*selection/magicWandAsync$": "<rootDir>/src/__mocks__/magicWandAsync.ts",
-    "^.*selection/magicWandAsync\\.js$": "<rootDir>/src/__mocks__/magicWandAsync.ts",
-    "^.*utils/histogram/histogramAsync$": "<rootDir>/src/__mocks__/histogramAsync.ts",
-    "^.*utils/histogram/histogramAsync\\.js$": "<rootDir>/src/__mocks__/histogramAsync.ts",
     "^react-pdf$": "<rootDir>/src/__mocks__/emptyModule.ts",
     "^react-pdf/.*$": "<rootDir>/src/__mocks__/emptyModule.ts",
     "^.*components/asset_viewer/PDFViewer$": "<rootDir>/src/__mocks__/emptyModule.ts",

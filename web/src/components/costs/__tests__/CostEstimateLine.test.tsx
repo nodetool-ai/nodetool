@@ -2,17 +2,16 @@
  * The compact cost line: what it shows, and when it shows nothing at all.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import CostEstimateLine from "../CostEstimateLine";
 
 const renderLine = (props: React.ComponentProps<typeof CostEstimateLine>) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CostEstimateLine {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("CostEstimateLine", () => {

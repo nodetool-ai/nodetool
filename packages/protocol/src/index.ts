@@ -58,6 +58,7 @@ export * from "./style-presets.js";
 export * from "./screenplay-authoring.js";
 export * from "./storyboard-markdown.js";
 export * from "./markdown-blocks.js";
+export * from "./markdown-block-metadata.js";
 export * from "./script-authoring.js";
 export * from "./script-link.js";
 export * from "./script-fill.js";

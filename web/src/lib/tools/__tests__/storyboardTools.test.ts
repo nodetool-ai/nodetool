@@ -10,8 +10,8 @@ import {
   type StoryboardAgentHandler,
   type StoryboardShotNode,
   type StoryboardSnapshot
-} from "../../../components/storyboard/storyboardAgentBridge";
-import { registerStoryboardSaver } from "../../../hooks/storyboard/storyboardSaveRegistry";
+} from "../../../editor_host/storyboard/storyboardAgentBridge";
+import { registerStoryboardSaver } from "../../../editor_host/storyboard/storyboardSaveRegistry";
 import "../builtin/storyboard";
 
 const shotNode = (

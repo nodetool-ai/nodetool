@@ -30,6 +30,7 @@ import {
   ToggleOption
 } from "../ui_primitives";
 import { toolDisplayName } from "../../utils/toolDisplayName";
+import "./ToolPermissionsSettings.css";
 
 /** How many groups open by default when no search filter is active. */
 const DEFAULT_OPEN_GROUPS = 2;
@@ -135,8 +136,8 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
       >
         {t("toolPermissions.title")}
       </Text>
-      <FlexRow align="flex-start" justify="space-between" gap={SPACING.lg} wrap sx={{ mb: SPACING.xl }}>
-        <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexRow align="flex-start" justify="space-between" gap={SPACING.lg} wrap className="nt-web-tool-permissions-settings-5020bf-sx-1">
+        <FlexColumn gap={SPACING.xs} className="nt-web-tool-permissions-settings-5020bf-sx-2">
           <Caption color="secondary">{t("toolPermissions.intro")}</Caption>
           <Caption color="secondary">{t("toolPermissions.modes")}</Caption>
         </FlexColumn>
@@ -146,7 +147,7 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
             color="inherit"
             density="compact"
             onClick={handleToggleAll}
-            sx={{ flexShrink: 0 }}
+            className="nt-web-tool-permissions-settings-5020bf-sx-3"
           >
             {allExpanded
               ? t("toolPermissions.collapseAll", "Collapse all")
@@ -157,7 +158,7 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
 
       {failure !== null && (
         <ErrorBanner
-          sx={{ mb: SPACING.lg }}
+          className="nt-web-tool-permissions-settings-5020bf-sx-4"
           report={{
             source: "operation-failure",
             summary: "Saving a tool permission failed",
@@ -173,7 +174,7 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
 
       {error && (
         <ErrorBanner
-          sx={{ mb: SPACING.lg }}
+          className="nt-web-tool-permissions-settings-5020bf-sx-4"
           report={{
             source: "operation-failure",
             summary: "Loading tool permissions failed",
@@ -240,7 +241,7 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
                   </FlexRow>
                 }
               >
-                <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.md }}>
+                <FlexColumn gap={SPACING.md} className="nt-web-tool-permissions-settings-5020bf-sx-5">
                   {group.tools.map((tool, toolIndex) => {
                     const labelId = `tool-permission-${tool.name}`;
                     return (
@@ -250,17 +251,13 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
                         align="center"
                         justify="space-between"
                         wrap
-                        sx={
+                        className={
                           toolIndex > 0
-                            ? {
-                                pt: SPACING.md,
-                                borderTop: "1px solid",
-                                borderColor: "divider"
-                              }
+                            ? "nt-tool-permission-row--divided"
                             : undefined
                         }
                       >
-                        <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+                        <FlexColumn gap={SPACING.micro} className="nt-web-tool-permissions-settings-5020bf-sx-2">
                           <Text id={labelId} title={tool.name}>
                             {toolDisplayName(tool.name)}
                           </Text>
@@ -278,7 +275,7 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
                           onChange={(_event, value: ToolPermissionRule | null) =>
                             choose(tool.name, value)
                           }
-                          sx={{ flexShrink: 0 }}
+                          className="nt-web-tool-permissions-settings-5020bf-sx-3"
                         >
                           <ToggleOption value="always_allow">
                             {t("toolPermissions.alwaysAllow")}

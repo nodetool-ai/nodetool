@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * RuntimeInstallDialog
  *
@@ -10,24 +9,9 @@
  */
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  Dialog,
-  FlexColumn,
-  FlexRow,
-  Text,
-  Chip,
-  LoadingSpinner,
-  AlertBanner,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE
-} from "../ui_primitives";
-import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import { Dialog, FlexColumn, FlexRow, Text, Chip, LoadingSpinner, AlertBanner, SPACING } from "../ui_primitives";
+import { DownloadOutlinedIcon, CheckCircleOutlineIcon, ErrorOutlineIcon } from "@nodetool-ai/ui/icons";
 import {
   RUNTIME_LABELS,
   ensureRuntimeStatuses,
@@ -36,6 +20,7 @@ import {
 import { useOpenPackageManager } from "../../hooks/useOpenPackageManager";
 import { createErrorMessage } from "../../utils/errorHandling";
 import type { MissingRuntime } from "../../hooks/useWorkflowRuntimeCheck";
+import "./RuntimeInstallDialog.css";
 
 type RuntimeStatus = "pending" | "installing" | "installed" | "failed";
 
@@ -103,7 +88,6 @@ const RuntimeInstallDialog: React.FC<RuntimeInstallDialogProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const openPackageManager = useOpenPackageManager();
   const [installing, setInstalling] = useState(false);
   const [rowStates, setRowStates] = useState<Record<string, RuntimeRowState>>(
@@ -204,11 +188,7 @@ const RuntimeInstallDialog: React.FC<RuntimeInstallDialogProps> = ({
 
         <FlexColumn
           gap={SPACING.micro}
-          sx={{
-            backgroundColor: theme.vars.palette.action.disabledBackground,
-            borderRadius: BORDER_RADIUS.md,
-            padding: getSpacingPx(SPACING.xs),
-          }}
+          className="nt-web-runtime-install-dialog-bd1fbb-sx-1"
         >
           {missing.map((rt) => {
             const state = rowStates[rt.id] ?? { status: "pending" };
@@ -235,15 +215,8 @@ const RuntimeInstallDialog: React.FC<RuntimeInstallDialogProps> = ({
             size="smaller"
             color="primary"
             onClick={installing ? undefined : handleOpenPackageManager}
-            sx={{
-              alignSelf: "flex-start",
-              background: "none",
-              border: "none",
-              cursor: installing ? "default" : "pointer",
-              padding: 0,
-              textDecoration: "underline",
-              opacity: installing ? 0.5 : 1,
-            }}
+            data-installing={installing ? "true" : undefined}
+            className="nt-web-runtime-install-dialog-bd1fbb-sx-2"
           >
             {t("i18n-next32.runtimeInstall.openPackageManager")}
           </Text>
@@ -267,10 +240,7 @@ const RuntimeRow: React.FC<RuntimeRowProps> = ({ name, status, error }) => {
       align="center"
       justify="space-between"
       fullWidth
-      sx={{
-        padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
-        borderRadius: BORDER_RADIUS.sm,
-      }}
+      className="nt-web-runtime-install-dialog-bd1fbb-sx-3"
     >
       <FlexColumn gap={SPACING.micro}>
         <FlexRow gap={SPACING.xs} align="center">
@@ -278,15 +248,15 @@ const RuntimeRow: React.FC<RuntimeRowProps> = ({ name, status, error }) => {
             <LoadingSpinner inline size={16} />
           ) : status === "installed" ? (
             <CheckCircleOutlineIcon
-              sx={{ fontSize: ICON_SIZE.sm, color: "var(--palette-success-main)" }}
+              className="nt-web-runtime-install-dialog-bd1fbb-sx-4"
             />
           ) : status === "failed" ? (
             <ErrorOutlineIcon
-              sx={{ fontSize: ICON_SIZE.sm, color: "var(--palette-error-main)" }}
+              className="nt-web-runtime-install-dialog-bd1fbb-sx-5"
             />
           ) : (
             <DownloadOutlinedIcon
-              sx={{ fontSize: ICON_SIZE.sm, color: "var(--palette-text-secondary)" }}
+              className="nt-web-runtime-install-dialog-bd1fbb-sx-6"
             />
           )}
           <Text size="small" weight={500}>

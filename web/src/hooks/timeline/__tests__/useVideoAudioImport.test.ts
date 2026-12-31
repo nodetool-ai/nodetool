@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, jest } from "@jest/globals";
 import { makeClip } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import type { Asset } from "../../../stores/ApiTypes";
-import { importVideoWithAudio } from "../useVideoAudioImport";
+import { importVideoWithAudio } from "../../../editor_host/timeline/hooks/useVideoAudioImport";
 
 /** The slice of `Response` the video-audio import path reads back. */
 type AudioExtractionResponse = {

@@ -1,30 +1,15 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useReactFlow } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import {
   Divider,
   MobileBottomSheet,
-  SPACING,
-  getSpacingPx,
   ListGroup,
-  ListItemRow,
-  ListSubheader,
-  menuGroupHeaderStyles
+  ListItemRow
 } from "../ui_primitives";
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
+import "./MobilePaneMenu.css";
 
-import SouthEastIcon from "@mui/icons-material/SouthEast";
-import FitScreenIcon from "@mui/icons-material/FitScreen";
-import AddCommentIcon from "@mui/icons-material/AddComment";
-import GroupWorkIcon from "@mui/icons-material/GroupWork";
-import TextFieldsIcon from "@mui/icons-material/TextFields";
-import NumbersIcon from "@mui/icons-material/Numbers";
-import ChatIcon from "@mui/icons-material/Chat";
-import ImageIcon from "@mui/icons-material/Image";
-import SupportAgentIcon from "@mui/icons-material/SupportAgent";
+import { SouthEastIcon, FitScreenIcon, AddCommentIcon, GroupWorkIcon, TextFieldsIcon, NumbersIcon, ChatIcon, ImageIcon, SupportAgentIcon } from "@nodetool-ai/ui/icons";
 
 import { useCopyPaste } from "../../hooks/handlers/useCopyPaste";
 import { useClipboard } from "../../hooks/browser/useClipboard";
@@ -37,25 +22,6 @@ import {
 } from "../../utils/nodeUtils";
 import { shallow } from "zustand/shallow";
 
-const styles = (theme: Theme) =>
-  css({
-    padding: `0 ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
-    ".menu-item": {
-      margin: `${getSpacingPx(SPACING.micro)} 0`
-    },
-    ".menu-item .MuiListItemIcon-root": {
-      color: theme.vars.palette.text.secondary
-    },
-    "& .MuiListSubheader-root": {
-      ...menuGroupHeaderStyles(theme),
-      backgroundColor: "transparent",
-      paddingTop: getSpacingPx(SPACING.sm),
-      paddingBottom: getSpacingPx(SPACING.xs)
-    }
-  });
-
-const dividerSx = { margin: `${getSpacingPx(SPACING.lg)} 0` } as const;
-
 interface MobilePaneMenuProps {
   open: boolean;
   onClose: () => void;
@@ -63,7 +29,6 @@ interface MobilePaneMenuProps {
 
 const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { handlePaste } = useCopyPaste();
   const reactFlowInstance = useReactFlow();
   const { isClipboardValid } = useClipboard();
@@ -154,9 +119,9 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
       title={t("screens4_4.mobilePane.title")}
       ariaLabel={t("screens4_4.mobilePane.ariaLabel")}
     >
-      <div className="menu-content" css={styles(theme)}>
+      <div className="menu-content nt-mobile-pane-menu">
         <ListGroup compact>
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.actions")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.actions")}</li>
           <ListItemRow
             className="menu-item"
             onClick={handlePasteAction}
@@ -173,9 +138,9 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
             secondary={t("screens4_4.mobilePane.centerNodes")}
           />
 
-          <Divider sx={dividerSx} />
+          <Divider className="nt-mobile-pane-menu__divider" />
 
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.aiNodes")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.aiNodes")}</li>
           <ListItemRow
             className="menu-item"
             onClick={addAgentNode}
@@ -184,9 +149,9 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
             secondary={t("screens4_4.mobilePane.agentDescription")}
           />
 
-          <Divider sx={dividerSx} />
+          <Divider className="nt-mobile-pane-menu__divider" />
 
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.inputNodes")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.inputNodes")}</li>
           <ListItemRow
             className="menu-item"
             onClick={() => addInputNode("StringInput")}
@@ -223,9 +188,9 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
             secondary={t("screens4_4.mobilePane.imageFileDescription")}
           />
 
-          <Divider sx={dividerSx} />
+          <Divider className="nt-mobile-pane-menu__divider" />
 
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.organization")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.organization")}</li>
           <ListItemRow
             className="menu-item"
             onClick={addComment}

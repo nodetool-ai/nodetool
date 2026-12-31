@@ -760,5 +760,74 @@ describe("canvasPersistence", () => {
         expect(cycleIssues).toHaveLength(2);
       }
     });
+
+    it("ASTRA2-2: round-trips optional locked: true and locked: false item fields across save and reload", async () => {
+      const invalidateSpy = jest
+        .spyOn(queryClient, "invalidateQueries")
+        .mockResolvedValue(undefined);
+      let savedBody = "";
+      assetUpdateMutate.mockImplementation(
+        async (input: { id: string; data?: string }) => {
+          savedBody = input.data ?? "";
+          return { id: input.id, updated_at: "2026-01-03T00:00:00.000Z" };
+        }
+      );
+
+      const doc: CanvasDocument = {
+        ...emptyDocument(hex("c"), "proj-from-asset"),
+        title: "Locked Items",
+        items: [
+          {
+            id: "note-locked",
+            type: "note",
+            x: 10,
+            y: 20,
+            width: 180,
+            height: 80,
+            content: "Stay put",
+            locked: true,
+            createdBy: "user"
+          },
+          {
+            id: "note-unlocked",
+            type: "note",
+            x: 220,
+            y: 20,
+            width: 180,
+            height: 80,
+            content: "Move freely",
+            locked: false,
+            createdBy: "user"
+          },
+          {
+            id: "note-default",
+            type: "note",
+            x: 420,
+            y: 20,
+            width: 180,
+            height: 80,
+            content: "Unspecified lock",
+            createdBy: "user"
+          }
+        ]
+      };
+
+      await saveServerCanvas(doc, "2026-01-02T00:00:00.000Z");
+      const serialized = JSON.parse(savedBody) as unknown;
+
+      mockAssetResponse(serialized);
+      const reloaded = await loadServerCanvas(hex("c"));
+      expect(reloaded.doc.items).toEqual([
+        expect.objectContaining({ id: "note-locked", locked: true }),
+        expect.objectContaining({ id: "note-unlocked", locked: false }),
+        expect.objectContaining({ id: "note-default" })
+      ]);
+      expect(reloaded.doc.items[2].locked).toBeUndefined();
+
+      // parseCanvasDocument also accepts both locked boolean values directly.
+      const parsed = parseCanvasDocument(serialized);
+      expect(parsed.items.map((item) => item.locked)).toEqual([true, false, undefined]);
+      invalidateSpy.mockRestore();
+    });
   });
 });

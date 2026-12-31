@@ -1,25 +1,24 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   createTimelineInstance,
   TimelineProvider,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineInstance";
+} from "../../../../editor_host/timeline/TimelineInstance";
 import {
   timelineTemporalOf,
   type TimelineStoreApi
-} from "../../../../stores/timeline/TimelineStore";
-import { useTimelineHistoryBatch } from "../../../../stores/timeline/useTimelineHistoryBatch";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import {
   ReframeFocusOverlay,
   reframeViewportPointToSource,
   sourcePointToReframeViewport
-} from "../ReframeFocusOverlay";
+} from "@nodetool-ai/timeline-editor/preview";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;
@@ -81,11 +80,11 @@ function renderHarness(): TimelineStoreApi {
   });
   timelineTemporalOf(instance.doc).clear();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <Harness />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const overlay = screen.getByRole("slider", { name: "Reframe focus point" });
   jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
@@ -106,7 +105,7 @@ describe("ReframeFocusOverlay", () => {
   it("authors focus with the keyboard", () => {
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReframeFocusOverlay
           x={0.5}
           y={0.5}
@@ -115,7 +114,7 @@ describe("ReframeFocusOverlay", () => {
           frameHeight={100}
           onChange={onChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.keyDown(
@@ -146,7 +145,7 @@ describe("ReframeFocusOverlay", () => {
   it("maps the displayed crop back into source coordinates", () => {
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReframeFocusOverlay
           x={0.8}
           y={0.5}
@@ -159,7 +158,7 @@ describe("ReframeFocusOverlay", () => {
           frameHeight={200}
           onChange={onChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const overlay = screen.getByRole("slider", {
       name: "Reframe focus point"

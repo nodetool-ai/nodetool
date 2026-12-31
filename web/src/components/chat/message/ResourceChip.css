@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-resource-chip-4449b4-sx-1 {
+    vertical-align: middle;
+    max-width: 100%;
+    margin: 0 var(--nt-space-micro);
+    border-radius: var(--nt-radius-pill);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    cursor: default;
+  }
+
+  .nt-web-resource-chip-4449b4-sx-1[data-navigable="true"] {
+    cursor: pointer;
+  }
+
+  .nt-resource-chip-thumb {
+    object-fit: cover;
+    border-radius: var(--nt-radius-xs);
+  }
+}

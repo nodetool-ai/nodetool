@@ -12,9 +12,9 @@
  */
 import { computeChatStateAt } from "../../chat/chatReplay";
 import Papa from "papaparse";
-import { useJsScriptStore } from "../../../stores/jsScript/JsScriptStore";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { createJsScriptStore } from "@nodetool-ai/jsscript-editor/store";
+import { createScriptStore } from "@nodetool-ai/script-editor/store";
+import { createStoryboardStore } from "@nodetool-ai/storyboard-editor/store";
 import { appAssistantCast } from "../appAssistantCast";
 import {
   isDocDemoCast,
@@ -40,8 +40,11 @@ const EXPECTED_SURFACES: DocSurface[] = [
   "app"
 ];
 
+const useScriptStore = createScriptStore();
+const useStoryboardStore = createStoryboardStore();
+const useJsScriptStore = createJsScriptStore();
 const seeded = (cast: DocDemoCast, timeMs: number): void => {
-  seedDocState(cast, docStateAt(cast, timeMs), timeMs);
+  seedDocState(cast, docStateAt(cast, timeMs), timeMs, useJsScriptStore, useScriptStore, useStoryboardStore);
 };
 
 it("JS saved CSV cases reproduce the demonstrated clean sum and NaN repair", () => {
@@ -130,7 +133,7 @@ describe("document casts — coverage", () => {
 
 describe("document casts — the surfaces get their data", () => {
   afterEach(() => {
-    for (const cast of docCasts) disposeDocState(cast);
+    for (const cast of docCasts) disposeDocState(cast, useJsScriptStore, useScriptStore, useStoryboardStore);
   });
 
   it("sketch: the vignette layer is added, then dialed in", () => {
@@ -342,7 +345,7 @@ describe("document casts — the surfaces get their data", () => {
     seeded(storyboardAssistantCast, 20000);
     seeded(jsScriptAssistantCast, 15000);
 
-    for (const cast of docCasts) disposeDocState(cast);
+    for (const cast of docCasts) disposeDocState(cast, useJsScriptStore, useScriptStore, useStoryboardStore);
 
     expect(
       useScriptStore.getState().getScript(scriptAssistantCast.docId)

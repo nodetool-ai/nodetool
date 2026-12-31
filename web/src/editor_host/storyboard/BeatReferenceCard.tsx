@@ -1,0 +1,167 @@
+/**
+ * One project reference on the beat sheet: a 16:9 picture over a footer with
+ * the entity's name, kind and descriptor. A press shows the beats that use the
+ * entity, or adds it to the beat being edited. The picture's label says which.
+ */
+
+import React, { memo } from "react";
+import { useTranslation } from "react-i18next";
+import { CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
+import type { Entity } from "@nodetool-ai/protocol";
+
+import {
+  ENTITY_KIND_COLOR,
+  ENTITY_KIND_ICON
+} from "../../components/entities/entityKind";
+import { Box, FlexColumn, FlexRow, HoverActionGroup, MediaLabel, ResponsiveImage, ToolbarIconButton, TruncatedText, SPACING } from "../../components/ui_primitives";
+import { keepFieldFocus } from "./BeatMention";
+import "./BeatReferenceCard.css";
+
+export interface BeatReferenceCardProps {
+  entity: Entity;
+  /** How many beats use this entity. */
+  beatCount: number;
+  /** The beat or mention under the pointer uses this entity. */
+  highlighted: boolean;
+  /** The sheet is focused on the beats that use this entity. */
+  pinned: boolean;
+  /** A beat is being edited, so a press adds this entity to it. */
+  inserting: boolean;
+  readOnly: boolean;
+  onPress: (entity: Entity) => void;
+  onHoverEntity: (entityId: string | null) => void;
+  onRemove: (entity: Entity) => void;
+}
+
+const REVEAL_ON = ".beat-ref-card:is(:hover, :focus-within)";
+
+const BeatReferenceCardInner: React.FC<BeatReferenceCardProps> = ({
+  entity,
+  beatCount,
+  highlighted,
+  pinned,
+  inserting,
+  readOnly,
+  onPress,
+  onHoverEntity,
+  onRemove
+}) => {
+  const { t } = useTranslation();
+  const tone = ENTITY_KIND_COLOR[entity.kind];
+  const Icon = ENTITY_KIND_ICON[entity.kind];
+  const reference = entity.reference_images?.[0];
+  const name = entity.name || t("screens4_13.storyboard.entityTiles.untitled");
+  const removeLabel = t("screens4_20.storyboardEntitiesField.removeLabel", {
+    name
+  });
+  const pressLabel = inserting
+    ? t("storyboardBeatSheet.insertNamed", {
+        name,
+        defaultValue: "Insert {{name}} in this beat"
+      })
+    : t("storyboardBeatSheet.showBeatsWith", {
+        name,
+        defaultValue: "Show beats with {{name}}"
+      });
+
+  return (
+    <Box
+      className="beat-ref-card nt-web-beat-reference-card-fb91e0-sx-1"
+      data-testid={`beat-ref-card-${entity.id}`}
+      data-tone={tone}
+      data-highlighted={highlighted || undefined}
+      onMouseEnter={() => onHoverEntity(entity.id)}
+      onMouseLeave={() => onHoverEntity(null)}
+    >
+      <Box
+        component="button"
+        type="button"
+        aria-label={pressLabel}
+        aria-pressed={inserting ? undefined : pinned}
+        data-pinned={pinned || undefined}
+        data-highlighted={highlighted || undefined}
+        className="nt-beat-ref-card-button"
+        onMouseDown={inserting ? keepFieldFocus : undefined}
+        onClick={() => onPress(entity)}
+        onFocus={() => onHoverEntity(entity.id)}
+        onBlur={() => onHoverEntity(null)}
+      >
+        <Box
+          className="nt-web-beat-reference-card-fb91e0-sx-2"
+        >
+          {reference ? (
+            <ResponsiveImage
+              locator={reference}
+              preferThumbnail
+              alt=""
+              aspectRatio="16 / 9"
+              fit="cover"
+              // Portrait references keep the head in frame.
+              className="nt-web-beat-reference-card-fb91e0-sx-3"
+            />
+          ) : (
+            <FlexRow
+              align="center"
+              justify="center"
+              data-testid={`beat-ref-placeholder-${entity.id}`}
+              className="nt-web-beat-reference-card-fb91e0-sx-4"
+            >
+              <Icon fontSize="large" aria-hidden />
+            </FlexRow>
+          )}
+          <MediaLabel
+            aria-hidden
+            corner="bottom-left"
+            className="nt-web-beat-reference-card-fb91e0-sx-5"
+          >
+            {inserting
+              ? t("storyboardBeatSheet.insert", { defaultValue: "Insert" })
+              : t("storyboardBeatSheet.beatCount", {
+                  count: beatCount,
+                  defaultValue:
+                    beatCount === 1 ? "{{count}} beat" : "{{count}} beats"
+                })}
+          </MediaLabel>
+        </Box>
+        <FlexColumn
+          gap={SPACING.micro}
+          className="nt-web-beat-reference-card-fb91e0-sx-6"
+        >
+          <TruncatedText className="nt-beat-ref-card-name">{name}</TruncatedText>
+          <FlexRow align="center" gap={SPACING.sm} className="nt-web-beat-reference-card-fb91e0-sx-7">
+            <Box aria-hidden className="nt-beat-ref-card-dot" />
+            <TruncatedText
+              className="nt-web-beat-reference-card-fb91e0-sx-8"
+            >
+              {[
+                t(`screens4_23.entities.kinds.${entity.kind}`),
+                entity.descriptor
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </TruncatedText>
+          </FlexRow>
+        </FlexColumn>
+      </Box>
+      {!readOnly && (
+        <HoverActionGroup
+          triggerSelector={REVEAL_ON}
+          className="nt-web-beat-reference-card-fb91e0-sx-9"
+        >
+          <ToolbarIconButton
+            icon={<CloseIcon />}
+            tooltip={removeLabel}
+            ariaLabel={removeLabel}
+            onClick={() => onRemove(entity)}
+            className="nt-web-beat-reference-card-fb91e0-sx-10"
+          />
+        </HoverActionGroup>
+      )}
+    </Box>
+  );
+};
+
+export const BeatReferenceCard = memo(BeatReferenceCardInner);
+BeatReferenceCard.displayName = "BeatReferenceCard";
+
+export default BeatReferenceCard;

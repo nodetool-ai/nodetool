@@ -4,16 +4,15 @@
  * `ui_script_set_line_text` and `ui_script_set_speaker` tools call, which is
  * what keeps the two paths from drifting (criterion 6).
  */
-import { render, screen } from "@testing-library/react";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 import {
   setScriptAgentHandler,
   type ScriptAgentHandler
-} from "../../../../components/script/scriptAgentBridge";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+} from "../../../../editor_host/script/scriptAgentBridge";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { ReviewStep } from "../ReviewStep";
 import { generationEstimate } from "../../generationEstimate";
 
@@ -96,13 +95,13 @@ const seed = (): void => {
 
 const renderStep = (onRewrite = jest.fn(), onOpenEditor = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ReviewStep
         scriptId={SCRIPT_ID}
         onRewrite={onRewrite}
         onOpenEditor={onOpenEditor}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onRewrite, onOpenEditor };
 };
@@ -185,11 +184,15 @@ describe("script ReviewStep", () => {
     });
   });
 
-  it("says what a rewrite will cost before it is pressed (F23)", () => {
+  it("says what a rewrite will cost before it is pressed (F23)", async () => {
     renderStep();
-    expect(
-      screen.getByRole("group", { name: "Before you generate" })
-    ).toHaveAttribute("title", expect.stringContaining("Rewrite 6 words"));
+    const summary = screen.getByRole("group", { name: "Before you generate" });
+    act(() => {
+      summary.focus();
+    });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      /Rewrite 6 words/
+    );
   });
 
   it("prices the script a rewrite sends, not only the brief (F7)", () => {
@@ -205,14 +208,14 @@ describe("script ReviewStep", () => {
     const onRewrite = jest.fn();
     const onOpenEditor = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           scriptId={SCRIPT_ID}
           onRewrite={onRewrite}
           onOpenEditor={onOpenEditor}
           readOnly
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Rewrite" })).toBeDisabled();
     expect(
@@ -262,14 +265,14 @@ describe("script ReviewStep", () => {
 
   it("locks the lines while a rewrite replaces them (F8)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           scriptId={SCRIPT_ID}
           onRewrite={jest.fn()}
           onOpenEditor={jest.fn()}
           rewriting
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByDisplayValue("Welcome back.")).toHaveAttribute(
@@ -288,14 +291,14 @@ describe("script ReviewStep", () => {
 
   it("shows why the last rewrite failed (F6)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           scriptId={SCRIPT_ID}
           onRewrite={jest.fn()}
           onOpenEditor={jest.fn()}
           error="The writer timed out."
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The writer timed out."

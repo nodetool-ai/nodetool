@@ -5,7 +5,7 @@ import {
   isWrittenFrom,
   writerSignature,
   writerSignaturePatch
-} from "../scriptWriteSignature";
+} from "../../../editor_host/script/scriptWriteSignature";
 
 const setup = (): ScriptSetup => ({ brief: "", format: "dialogue" }) as ScriptSetup;
 

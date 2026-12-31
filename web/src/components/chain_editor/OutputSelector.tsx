@@ -1,24 +1,10 @@
-/** @jsxImportSource @emotion/react */
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
-import {
-  Box,
-  EditorMenu,
-  EditorMenuItem,
-  MOTION,
-  BORDER_RADIUS,
-  ListItemIcon,
-  ListItemText,
-  activateOnKey,
-  ICON_SIZE
-} from "../ui_primitives";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import CheckIcon from "@mui/icons-material/Check";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import { Text } from "../ui_primitives";
+import { Box, EditorMenu, MenuItemPrimitive, Text, activateOnKey } from "../ui_primitives";
+import { AccountTreeOutlinedIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import type { OutputSlot } from "../../stores/ApiTypes";
+import "./OutputSelector.css";
 
 interface OutputSelectorProps {
   outputs: OutputSlot[];
@@ -33,7 +19,6 @@ function formatType(type: { type: string; type_args: Array<{ type: string }> }):
 
 export const OutputSelector: React.FC<OutputSelectorProps> = React.memo(function OutputSelector({ outputs, selectedOutput, onSelect }) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const selected = outputs.find((o) => o.name === selectedOutput);
 
@@ -51,50 +36,31 @@ export const OutputSelector: React.FC<OutputSelectorProps> = React.memo(function
         aria-haspopup="menu"
         aria-expanded={Boolean(anchorEl)}
         aria-label={t("pass3_1.outputSelector.selectOutput")}
-        sx={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 1,
-          px: 1,
-          py: 0.5,
-          borderRadius: BORDER_RADIUS.xs,
-          border: `1px solid ${theme.vars.palette.primary.main}30`,
-          backgroundColor: `${theme.vars.palette.primary.main}12`,
-          cursor: "pointer",
-          "&:hover": { backgroundColor: `${theme.vars.palette.primary.main}20` },
-          transition: MOTION.all,
-        }}
+        className="nt-web-output-selector-f683b3-sx-1"
       >
-        <AccountTreeOutlinedIcon sx={{ fontSize: ICON_SIZE.xs, color: theme.vars.palette.primary.main }} />
-        <Text size="smaller" weight={600} sx={{ color: theme.vars.palette.primary.main }}>
+        <AccountTreeOutlinedIcon className="nt-web-output-selector-f683b3-sx-2" />
+        <Text size="smaller" weight={600} className="nt-output-selector-label">
           {t("pass3_1.outputSelector.outputLabel", { output: selected?.name ?? selectedOutput })}
         </Text>
-        <Text size="smaller" sx={{ color: `${theme.vars.palette.primary.main}99` }}>{selected ? formatType(selected.type) : ""}</Text>
-        <ExpandMoreIcon sx={{ fontSize: ICON_SIZE.xs, color: theme.vars.palette.primary.main }} />
+        <Text size="smaller" className="nt-output-selector-type">{selected ? formatType(selected.type) : ""}</Text>
+        <ExpandMoreIcon className="nt-web-output-selector-f683b3-sx-2" />
       </Box>
 
       <EditorMenu
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
         onClose={() => setAnchorEl(null)}
-        paperSx={{ minWidth: 220 }}
+        slotProps={{ paper: { style: { minWidth: 220 } } }}
       >
         {outputs.map((o) => (
-          <EditorMenuItem
+          <MenuItemPrimitive
             key={o.name}
-            selected={o.name === selectedOutput}
+            label={o.name}
+            secondary={formatType(o.type)}
+            checkable="radio"
+            checked={o.name === selectedOutput}
             onClick={() => { onSelect(o.name); setAnchorEl(null); }}
-          >
-            <ListItemText
-              primary={o.name}
-              secondary={formatType(o.type)}
-            />
-            {o.name === selectedOutput && (
-              <ListItemIcon>
-                <CheckIcon />
-              </ListItemIcon>
-            )}
-          </EditorMenuItem>
+          />
         ))}
       </EditorMenu>
     </>

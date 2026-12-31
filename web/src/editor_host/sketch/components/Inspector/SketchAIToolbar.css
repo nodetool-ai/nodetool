@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-sketch-aitoolbar-029578-sx-1 {
+    flex-wrap: wrap;
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+}

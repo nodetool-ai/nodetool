@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-agent-access-section-905f11-sx-1 {
+    flex: 1;
+  }
+
+  .nt-web-agent-access-section-905f11-sx-2 {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  .nt-web-agent-access-section-905f11-sx-3 {
+    flex: 0 1 160px;
+    min-width: 140px;
+  }
+
+  .nt-web-agent-access-section-905f11-sx-4 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nt-web-agent-access-section-905f11-sx-5 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-agent-access-section-905f11-sx-6 {
+    flex-shrink: 0;
+  }
+}

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import NodeExecutionTime from "../NodeExecutionTime";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("NodeExecutionTime", () => {
   const defaultProps = {
@@ -13,7 +12,7 @@ describe("NodeExecutionTime", () => {
   };
 
   const renderWithTheme = (component: React.ReactElement) => {
-    return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+    return render(<ThemeRoot>{component}</ThemeRoot>);
   };
 
   beforeEach(() => {

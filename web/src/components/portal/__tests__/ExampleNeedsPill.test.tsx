@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { I18nextProvider } from "react-i18next";
-import mockTheme from "../../../__mocks__/themeMock";
 import { createAppI18n } from "../../../i18n/i18n";
 import { useSecrets } from "../../../hooks/useSecrets";
 import ExampleNeedsPill from "../ExampleNeedsPill";
@@ -23,11 +22,11 @@ const renderPill = (
   locale: Parameters<typeof createAppI18n>[0] = "en"
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <I18nextProvider i18n={createAppI18n(locale)}>
         <ExampleNeedsPill needs={needs} />
       </I18nextProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const imageNeeds: ExampleNeeds = { modelKinds: ["image_model"], requiredSettings: [] };

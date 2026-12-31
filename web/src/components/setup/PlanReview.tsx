@@ -12,38 +12,17 @@
 
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ClearIcon from "@mui/icons-material/Clear";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import type { SxProps, Theme } from "@mui/material/styles";
+import { ClearIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  SelectField,
-  SPACING,
-  SPACING_PX,
-  Text,
-  TextArea,
-  TextInput,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, GAP, SelectField, Text, TextArea, TextInput, ToolbarIconButton } from "../ui_primitives";
 import type { SelectOption } from "../ui_primitives";
 import {
-  REVIEW_BLOCK,
-  REVIEW_COMPACT_MAX_WIDTH,
-  REVIEW_COMPACT_WIDTH,
-  REVIEW_CONTENT_WIDTH,
-  REVIEW_FLEX_MIN_WIDTH,
-  REVIEW_SCENE,
-  REVIEW_SCENE_RAIL,
-  REVIEW_SCENE_RAIL_CONTENT,
-  REVIEW_SELECT_WIDTH,
-  REVIEW_WIDE_WIDTH
+  REVIEW_BLOCK_CLASS,
+  REVIEW_SCENE_CLASS,
+  REVIEW_SCENE_RAIL_CLASS,
+  REVIEW_SCENE_RAIL_CONTENT_CLASS
 } from "./reviewStyles";
+import "./PlanReview.css";
 
 export interface PlanReviewField {
   id: string;
@@ -346,38 +325,6 @@ const PlanReviewControl: React.FC<{ row: PlanReviewField }> = ({ row }) => {
 };
 
 /**
- * A field's box: how much of the line it takes, and how far in it sits.
- *
- * `packed` is a line of nothing but short fields — a shot's properties. They
- * share that line evenly instead of holding fixed columns, because a fixed
- * column is sized for the shortest value and clips every longer one.
- */
-const fieldSx = (row: PlanReviewField, packed: boolean): SxProps<Theme> => {
-  const box: Record<string, unknown> = {};
-  if (row.compact) {
-    // It keeps its narrow column while the line holds, and takes the full
-    // width once the line has wrapped.
-    box.flex = `${packed ? 1 : 0} 1 ${REVIEW_COMPACT_WIDTH}px`;
-    box.minWidth = `min(100%, ${REVIEW_COMPACT_WIDTH}px)`;
-    if (packed) {
-      box.maxWidth = `${REVIEW_COMPACT_MAX_WIDTH}px`;
-    }
-  } else {
-    // The basis is what wraps the line: below it there is no room for both
-    // fields, so the row stacks instead of clipping the text.
-    box.flex = `1 1 ${REVIEW_FLEX_MIN_WIDTH}px`;
-    box.minWidth = 0;
-    if (row.options) {
-      box.maxWidth = `${REVIEW_SELECT_WIDTH}px`;
-    }
-  }
-  if (row.indent) {
-    box.pl = `${SPACING_PX.xxl}px`;
-  }
-  return box;
-};
-
-/**
  * What a collapsed set of advanced fields holds, so a value the creator chose
  * is never hidden without a trace: a select away from its first option, or a
  * text field with text in it.
@@ -414,10 +361,17 @@ const PackedLines: React.FC<{ rows: readonly PlanReviewField[] }> = ({
           gap={GAP.normal}
           align="flex-start"
           wrap
-          sx={{ width: "100%" }}
+          fullWidth
         >
           {line.map((row) => (
-            <Box key={row.id} sx={fieldSx(row, packed)}>
+            <Box
+              key={row.id}
+              className="nt-plan-review-field"
+              data-compact={row.compact ? "true" : undefined}
+              data-packed={packed ? "true" : undefined}
+              data-options={row.options ? "true" : undefined}
+              data-indent={row.indent ? "true" : undefined}
+            >
               <PlanReviewControl row={row} />
             </Box>
           ))}
@@ -453,7 +407,8 @@ const PlanReviewLines: React.FC<{ rows: readonly PlanReviewField[] }> = ({
           onClick={() => setOpen((value) => !value)}
           endIcon={
             <ExpandMoreIcon
-              sx={{ transform: open ? "rotate(180deg)" : "none" }}
+              className="nt-plan-review-expand-icon"
+              data-open={open ? "true" : undefined}
             />
           }
         >
@@ -470,18 +425,18 @@ const PlanReviewLines: React.FC<{ rows: readonly PlanReviewField[] }> = ({
 
 /** One bounded, compact shot inside its scene. */
 const PlanReviewBlock: React.FC<{ group: PlanReviewGroup }> = ({ group }) => (
-  <FlexColumn gap={GAP.normal} sx={REVIEW_BLOCK}>
+  <FlexColumn gap={GAP.normal} className={REVIEW_BLOCK_CLASS}>
     <FlexRow gap={GAP.normal} align="baseline">
-      <Text size="small" component="h4" sx={{ flexShrink: 0 }}>
+      <Text size="small" component="h4" className="nt-web-plan-review-1c3670-sx-1">
         {group.header}
       </Text>
       {group.meta ? (
-        <Caption color="muted" sx={{ minWidth: 0 }}>
+        <Caption color="muted" className="nt-web-plan-review-1c3670-sx-2">
           {group.meta}
         </Caption>
       ) : null}
       {group.aside ? (
-        <Caption color="secondary" sx={{ ml: "auto", flexShrink: 0 }}>
+        <Caption color="secondary" className="nt-web-plan-review-1c3670-sx-3">
           {group.aside}
         </Caption>
       ) : null}
@@ -529,7 +484,8 @@ const RemoveSectionControl: React.FC<{
           onRemove(section.id);
         }
       }}
-      sx={{ ml: "auto", alignSelf: "center", opacity: last ? 0.5 : 1 }}
+      data-last={last ? "true" : undefined}
+      className="nt-web-plan-review-1c3670-sx-4"
     />
   );
 };
@@ -574,12 +530,7 @@ export const PlanReviewHeading: React.FC<PlanReviewHeadingProps> = ({
     gap={GAP.normal}
     align="baseline"
     wrap
-    sx={{
-      borderBottom: "1px solid",
-      borderColor: "divider",
-      pb: `${SPACING_PX.sm}px`,
-      maxWidth: REVIEW_CONTENT_WIDTH
-    }}
+    className="nt-web-plan-review-1c3670-sx-5"
   >
     <PlanReviewHeader header={header} subheader={subheader} />
     {children}
@@ -595,19 +546,19 @@ const PlanReviewSceneSection: React.FC<{
   section: PlanReviewSection;
   remove?: React.ReactNode;
 }> = ({ section, remove }) => (
-  <Box component="section" sx={REVIEW_SCENE}>
-    <FlexRow align="stretch" sx={{ flexWrap: { xs: "wrap", md: "nowrap" } }}>
-      <Box sx={REVIEW_SCENE_RAIL}>
+  <Box component="section" className={REVIEW_SCENE_CLASS}>
+    <FlexRow align="stretch" className="nt-plan-review-scene-row">
+      <Box className={REVIEW_SCENE_RAIL_CLASS}>
         {/* The scene's name and setting stay beside its shots while a long
             scene scrolls past, so the shot being read is never cut off from
             where it is set. */}
-        <FlexColumn gap={GAP.comfortable} sx={REVIEW_SCENE_RAIL_CONTENT}>
+        <FlexColumn gap={GAP.comfortable} className={REVIEW_SCENE_RAIL_CONTENT_CLASS}>
           <FlexRow gap={GAP.normal} align="baseline">
             <FlexRow
               gap={GAP.normal}
               align="baseline"
               wrap
-              sx={{ minWidth: 0 }}
+              className="nt-web-plan-review-1c3670-sx-2"
             >
               <PlanReviewHeader
                 header={section.header}
@@ -623,7 +574,7 @@ const PlanReviewSceneSection: React.FC<{
       </Box>
       <FlexColumn
         gap={GAP.comfortable}
-        sx={{ flex: 1, minWidth: 0, padding: SPACING.lg }}
+        className="nt-web-plan-review-1c3670-sx-6"
       >
         {section.groups?.map((group) => (
           <PlanReviewBlock key={group.id} group={group} />
@@ -704,10 +655,8 @@ const PlanReviewInternal: React.FC<PlanReviewProps> = ({
   return (
     <FlexColumn
       gap={grouped ? GAP.spacious : GAP.normal}
-      sx={{
-        width: "100%",
-        maxWidth: grouped ? REVIEW_WIDE_WIDTH : REVIEW_CONTENT_WIDTH
-      }}
+      data-grouped={grouped ? "true" : undefined}
+      className="nt-web-plan-review-1c3670-sx-7"
     >
       {sections.map((section) =>
         section.groups && section.groups.length > 0 ? (
@@ -725,7 +674,7 @@ const PlanReviewInternal: React.FC<PlanReviewProps> = ({
               {removeControl(section)}
             </PlanReviewHeading>
             {section.rows.length > 0 ? (
-              <Box sx={{ maxWidth: REVIEW_CONTENT_WIDTH }}>
+              <Box className="nt-plan-review-flat-rows">
                 <PlanReviewLines rows={section.rows} />
               </Box>
             ) : null}

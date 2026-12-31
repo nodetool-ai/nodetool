@@ -1,21 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
-import KeyboardCommandKeyIcon from "@mui/icons-material/KeyboardCommandKey";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import RedoIcon from "@mui/icons-material/Redo";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import SkipNextIcon from "@mui/icons-material/SkipNext";
-import StopIcon from "@mui/icons-material/Stop";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import UndoIcon from "@mui/icons-material/Undo";
-import VideogameAssetOutlinedIcon from "@mui/icons-material/VideogameAssetOutlined";
+import { AccountTreeOutlinedIcon, FileDownloadOutlinedIcon, FileUploadOutlinedIcon, KeyboardCommandKeyIcon, OpenInNewIcon, PauseIcon, PlayArrowIcon, RedoIcon, RestartAltIcon, SkipNextIcon, StopIcon, TuneOutlinedIcon, UndoIcon, VideogameAssetOutlinedIcon, ArchiveOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 
 import { Divider, EditorButton, FlexRow, MenuItemPrimitive, SaveState, SaveStatus, SPACING, Text, Toolbar, ToolbarDivider, ToolbarIconButton,
   UndoRedoButtons, type DocumentBarRender, type SaveStatusValue,
@@ -25,6 +11,7 @@ import { DocumentMoreMenu } from "../../workspace/documentBarParts";
 import { useGameCommandShortcut } from "./useGameCommands";
 import GameExportButton from "./GameExportButton";
 import type { GameExportTarget } from "../../../utils/gameExportZip";
+import "./GameToolbar.css";
 
 interface GameToolbarProps {
   name: string;
@@ -86,7 +73,7 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
   const transport = <FlexRow gap={SPACING.micro} align="center" role="group" aria-label={t("screen_game.toolbar.playControls")}>
       <ToolbarIconButton icon={playing ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
         tooltip={playing ? t("screen_game.toolbar.pause") : t("screen_game.toolbar.play")} onClick={onPlay} disabled={loading} active={playSession}
-        sx={playSession ? { bgcolor: "primary.main", color: "primary.contrastText", "&:hover": { bgcolor: "primary.dark", color: "primary.contrastText" } } : undefined} />
+        className={playSession ? "nt-game-toolbar-play-active" : undefined} />
       <ToolbarIconButton icon={<SkipNextIcon fontSize="small" />} tooltip={t("screen_game.toolbar.step")} onClick={onStep} disabled={playing || loading || !playSession} />
       <ToolbarIconButton icon={<StopIcon fontSize="small" />} tooltip={t("screen_game.toolbar.stop")} onClick={onStop} disabled={loading || !playSession} />
       {onRestart && <ToolbarIconButton icon={<RestartAltIcon fontSize="small" />} tooltip={t("screen_game.toolbar.restartFromTickZero")} onClick={onRestart} disabled={loading || !playSession} />}
@@ -133,11 +120,9 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
       });
   }
 
-  return <Toolbar component="header" sx={{
-    display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", columnGap: SPACING.lg
-  }}>
-    <FlexRow gap={SPACING.sm} align="center" sx={{ minWidth: 0 }}>
-      <VideogameAssetOutlinedIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+  return <Toolbar component="header" className="nt-web-game-toolbar-65d043-sx-1">
+    <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-toolbar-65d043-sx-2">
+      <VideogameAssetOutlinedIcon fontSize="small" className="nt-web-game-toolbar-65d043-sx-3" />
       <Text weight={500} truncate title={name}>{name}</Text>
       <GameSaveState saveStatus={saveStatus} />
       {(onUndo || onRedo) && <>
@@ -149,7 +134,7 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
 
     {transport}
 
-    <FlexRow gap={SPACING.xs} align="center" justify="flex-end" sx={{ minWidth: 0 }}>
+    <FlexRow gap={SPACING.xs} align="center" justify="flex-end" className="nt-web-game-toolbar-65d043-sx-2">
       <ToolbarIconButton icon={<FileDownloadOutlinedIcon fontSize="small" />} tooltip={t("screen_game.toolbar.savePlayState")} onClick={onSave} disabled={loading || !playSession} />
       <ToolbarIconButton icon={<FileUploadOutlinedIcon fontSize="small" />} tooltip={t("screen_game.toolbar.loadPlayState")} onClick={onLoad} disabled={loading || !playSession} />
       <ToolbarIconButton icon={<OpenInNewIcon fontSize="small" />} tooltip={t("screen_game.toolbar.playInNewTab")} component="a"

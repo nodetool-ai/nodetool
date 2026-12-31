@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { StatusOutput } from "@nodetool-ai/protocol/api-schemas/search.js";
 
 import LibrarySearchStatusPanel from "../LibrarySearchStatusPanel";
@@ -46,9 +45,9 @@ it("renders one calm semantic status line with human-readable local model name a
   const mutateAsync = jest.fn(async () => ({ items: 5 }));
   rebuildHook.mockReturnValue({ mutateAsync, isPending: false });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LibrarySearchStatusPanel />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(
     screen.getByText(
@@ -85,9 +84,9 @@ it("renders one calm keyword status line and one primary action when semantic se
     isError: false
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LibrarySearchStatusPanel />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   expect(
@@ -120,9 +119,9 @@ it("reports passages sent to a remote provider only when cloud semantic embeddin
     isError: false
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LibrarySearchStatusPanel />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   expect(
@@ -136,9 +135,9 @@ it("reports passages sent to a remote provider only when cloud semantic embeddin
 it("reports a status that failed to load", () => {
   statusHook.mockReturnValue({ data: undefined, isLoading: false, isError: true });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LibrarySearchStatusPanel />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByRole("alert")).toHaveTextContent("Could not read the library search status.");
 });

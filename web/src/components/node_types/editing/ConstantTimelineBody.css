@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-constant-timeline-body-f2562e-body-styles.constant-timeline-body {
+    position: relative;
+    min-height: 0;
+  }
+  .nt-web-constant-timeline-body-f2562e-body-styles .constant-timeline-body__preview {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+  }
+  .nt-web-constant-timeline-body-f2562e-body-styles .constant-timeline-body__fields {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .nt-web-constant-timeline-body-f2562e-body-styles .constant-timeline-body__fields .input-property {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+}

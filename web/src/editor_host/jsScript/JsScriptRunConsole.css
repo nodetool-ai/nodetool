@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-js-script-run-console-1ee85f-sx-1 {
+    min-height: 0;
+    flex: 1;
+  }
+
+  .nt-web-js-script-run-console-1ee85f-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+}

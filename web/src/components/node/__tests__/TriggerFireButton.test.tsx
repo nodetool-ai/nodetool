@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import ThemeNodetool from "../../../components/themes/ThemeNodetool";
 import TriggerFireButton from "../TriggerFireButton";
 import {
   parseWebhookBody,
@@ -47,12 +46,12 @@ describe("TriggerFireButton", () => {
 
   it("fires ManualTrigger immediately with a triggerEvent targeting the node", () => {
     render(
-      <ThemeProvider theme={ThemeNodetool}>
+      <ThemeRoot>
         <TriggerFireButton
           id="start"
           nodeType="nodetool.triggers.ManualTrigger"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -71,12 +70,12 @@ describe("TriggerFireButton", () => {
 
   it("opens the test payload dialog for WebhookTrigger, validates JSON, and fires the envelope", () => {
     render(
-      <ThemeProvider theme={ThemeNodetool}>
+      <ThemeRoot>
         <TriggerFireButton
           id="hook"
           nodeType="nodetool.triggers.WebhookTrigger"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -130,9 +129,9 @@ describe("TriggerFireButton", () => {
 
   it("opens the test email dialog for EmailTrigger and emits { source: 'email', email }", () => {
     render(
-      <ThemeProvider theme={ThemeNodetool}>
+      <ThemeRoot>
         <TriggerFireButton id="mail" nodeType="lib.mail.EmailTrigger" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -178,12 +177,12 @@ describe("TriggerFireButton", () => {
 
   it("opens the test file watch dialog for FileWatchTrigger prefilled from node.data.path", () => {
     render(
-      <ThemeProvider theme={ThemeNodetool}>
+      <ThemeRoot>
         <TriggerFireButton
           id="watch"
           nodeType="nodetool.triggers.FileWatchTrigger"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
@@ -35,9 +34,13 @@ jest.mock("../../../stores/NotificationStore", () => ({
   ) => selector({ addNotification: jest.fn() })
 }));
 
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: jest.fn(), isUploading: false })
-}));
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = { uploadAsset: jest.fn(), isUploading: false };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 
 jest.mock("../../../lib/websocket/openProjectSignal", () => ({
   useOpenProjectConnection: jest.fn()
@@ -147,12 +150,11 @@ jest.mock("../Dropzone", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
-jest.mock("../../ui_primitives/PageLayout", () => ({
-  PageLayout: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  )
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
+  useMediaQuery: () => false
 }));
-jest.mock("@mui/material/useMediaQuery", () => () => false);
 jest.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
     getTotalSize: () => count * 100,
@@ -236,9 +238,9 @@ describe("AssetExplorer selection and scoped global search", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetExplorer />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -299,9 +301,9 @@ describe("AssetExplorer selection and scoped global search", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetExplorer />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

@@ -17,13 +17,12 @@ import "../../styles/vars.css";
 import "../../styles/base.css";
 
 import { ThemeRoot } from "../../components/ui_primitives";
-import ThemeNodetool from "../../components/themes/ThemeNodetool";
 import { WorkflowManagerProvider } from "../../contexts/WorkflowManagerContext";
 import { queryClient } from "../../queryClient";
 import { TRPCProvider } from "../../trpc/Provider";
 import Model3DEditor, {
   type Model3DCameraPose
-} from "../../components/model_editor/Model3DEditor";
+} from "@nodetool-ai/model3d-editor/Model3DEditor";
 
 export interface Model3DDemoSurfaceProps {
   /** URL of the `.gltf`/`.glb` the editor loads. */
@@ -45,7 +44,7 @@ export function Model3DDemoSurface({
     // theme, react-router, and the query client the way it does in the app.
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <WorkflowManagerProvider queryClient={queryClient}>
             <div style={{ width: "100%", height: "100%" }}>
               <Model3DEditor

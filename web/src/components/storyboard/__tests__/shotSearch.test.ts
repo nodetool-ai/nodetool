@@ -1,6 +1,6 @@
 import type { Scene, Shot } from "@nodetool-ai/protocol";
-import { matchesShotQuery, searchSceneGroups } from "../shotSearch";
-import type { SceneGroup } from "../../../lib/storyboard/sceneOrder";
+import { matchesShotQuery, searchSceneGroups } from "../../../editor_host/storyboard/shotSearch";
+import type { SceneGroup } from "@nodetool-ai/storyboard-editor/sceneOrder";
 
 const shot = (id: string, patch: Partial<Shot> = {}): Shot => ({
   type: "shot",

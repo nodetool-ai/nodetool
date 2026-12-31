@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * MentionAssetTile — a large, scannable asset tile for the `@`-mention picker.
  *
@@ -13,27 +12,15 @@
 import React, {
   useCallback,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import ImageIcon from "@mui/icons-material/Image";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import MovieIcon from "@mui/icons-material/Movie";
-import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { ImageIcon, AudiotrackIcon, MovieIcon, InsertDriveFileIcon, FolderOutlinedIcon as FolderIcon, EditOutlinedIcon as EditIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 
-import { BORDER_RADIUS, MOTION, reducedMotion, SPACING, Tooltip, getSpacingPx } from "../../../ui_primitives";
+import { ToolbarIconButton, Tooltip } from "../../../ui_primitives";
 import type { Asset } from "../../../../stores/ApiTypes";
-
-const TILE_WIDTH = 112;
-const THUMB_HEIGHT = 96;
+import "./MentionAssetTile.css";
 
 type MediaKind = "image" | "video" | "audio" | "folder" | "other";
 
@@ -62,161 +49,6 @@ const MEDIA_ICON = {
   other: InsertDriveFileIcon
 } satisfies Record<MediaKind, typeof ImageIcon>;
 
-const styles = (theme: Theme) =>
-  css({
-    width: TILE_WIDTH,
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(SPACING.xs),
-    padding: theme.spacing(0.5),
-    borderRadius: BORDER_RADIUS.md,
-    border: "1px solid transparent",
-    background: "transparent",
-    cursor: "pointer",
-    transition: `${MOTION.border}, ${MOTION.background}, ${MOTION.shadow}`,
-    ...reducedMotion({ transition: MOTION.none }),
-
-    // Hover and selection read differently on purpose: hover is a quiet tint so
-    // the pointer has somewhere to land; selection (keyboard / active option) is
-    // a primary ring with a soft lift so it stays legible without a cursor.
-    "&:hover": {
-      borderColor: theme.vars.palette.divider,
-      background: theme.vars.palette.action.hover
-    },
-    "&:hover .thumb img": { transform: "scale(1.06)" },
-    "&:hover .rename-button, &.selected .rename-button": { opacity: 1 },
-    // Touch devices have no hover; keep the rename button reachable.
-    "@media (pointer: coarse)": {
-      ".rename-button": { opacity: 1 }
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${theme.vars.palette.primary.main}`,
-      outlineOffset: 2
-    },
-    "&.selected": {
-      borderColor: theme.vars.palette.primary.main,
-      background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-      boxShadow: `0 6px 16px -6px rgba(${theme.vars.palette.primary.mainChannel} / 0.45)`
-    },
-
-    ".thumb": {
-      position: "relative",
-      width: "100%",
-      height: THUMB_HEIGHT,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      background: theme.vars.palette.background.paper,
-      // Hairline inset so dark-bordered images don't bleed into the tile.
-      boxShadow: `inset 0 0 0 1px ${theme.vars.palette.divider}`,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".thumb img": {
-      width: "100%",
-      height: "100%",
-      objectFit: "cover",
-      display: "block",
-      transition: MOTION.transform,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    // A deliberate media token for thumbnail-less kinds (audio, files, folders)
-    // so they read as "this kind of asset", not "missing image".
-    ".media-icon": {
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: 40,
-      height: 40,
-      borderRadius: BORDER_RADIUS.circle,
-      background: theme.vars.palette.action.selected,
-      color: theme.vars.palette.text.secondary
-    },
-    ".media-icon svg": { fontSize: 20 },
-
-    // Corner marker only where the frame can't speak for itself (video).
-    ".badge": {
-      position: "absolute",
-      top: 4,
-      right: 4,
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: 20,
-      height: 20,
-      borderRadius: BORDER_RADIUS.sm,
-      background: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      color: theme.vars.palette.text.primary
-    },
-    ".badge svg": { fontSize: 14 },
-
-    ".rename-button": {
-      position: "absolute",
-      bottom: 4,
-      right: 4,
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: 24,
-      height: 24,
-      padding: 0,
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      background: theme.vars.palette.background.paper,
-      color: theme.vars.palette.text.secondary,
-      cursor: "pointer",
-      opacity: 0,
-      transition: `${MOTION.opacity}, ${MOTION.background}, ${MOTION.border}`,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    ".rename-button:hover": {
-      color: theme.vars.palette.text.primary,
-      borderColor: theme.vars.palette.primary.main,
-      background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`
-    },
-    ".rename-button svg": { fontSize: 14 },
-
-    ".name-row": {
-      display: "flex",
-      alignItems: "flex-start",
-      // Two-line slot keeps thumbnails aligned whether a name wraps or not.
-      minHeight: 30,
-      paddingInline: 2
-    },
-    ".name": {
-      flex: "1 1 auto",
-      minWidth: 0,
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical",
-      overflow: "hidden",
-      wordBreak: "break-word",
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmaller,
-      lineHeight: 1.35,
-      color: theme.vars.palette.text.primary
-    },
-    ".name-input": {
-      flex: "1 1 auto",
-      minWidth: 0,
-      width: "100%",
-      boxSizing: "border-box",
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.primary.main}`,
-      background: theme.vars.palette.background.paper,
-      color: theme.vars.palette.text.primary,
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmaller,
-      lineHeight: 1.35,
-      outline: "none"
-    },
-    ".name-input.error": {
-      borderColor: theme.vars.palette.error.main
-    }
-  });
-
 interface MentionAssetTileProps {
   asset: Asset;
   selected: boolean;
@@ -243,8 +75,6 @@ export const MentionAssetTile: React.FC<MentionAssetTileProps> = React.memo(({
   focusable = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const tileStyles = useMemo(() => styles(theme), [theme]);
   const kind = mediaKindOf(asset);
   const previewUrl =
     kind === "image" || kind === "video"
@@ -289,7 +119,6 @@ export const MentionAssetTile: React.FC<MentionAssetTileProps> = React.memo(({
 
   return (
     <div
-      css={tileStyles}
       className={`mention-asset-tile${selected ? " selected" : ""}`}
       role="option"
       aria-selected={selected}
@@ -326,8 +155,7 @@ export const MentionAssetTile: React.FC<MentionAssetTileProps> = React.memo(({
           </span>
         )}
         {!editing && (
-          <button
-            type="button"
+          <ToolbarIconButton
             className="rename-button"
             aria-label={t("i18n-next34.assetMention.rename", {
               name: displayName
@@ -336,9 +164,8 @@ export const MentionAssetTile: React.FC<MentionAssetTileProps> = React.memo(({
               e.stopPropagation();
               startEditing();
             }}
-          >
-            <EditIcon />
-          </button>
+            icon={<EditIcon />}
+          />
         )}
       </div>
       <div className="name-row">

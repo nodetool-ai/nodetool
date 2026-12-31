@@ -1,4 +1,4 @@
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "./useMediaQuery";
 
 /**
  * Whether focusing a field on mount/open is appropriate for this device.

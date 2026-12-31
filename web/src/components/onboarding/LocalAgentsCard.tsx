@@ -20,27 +20,14 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import { TerminalOutlinedIcon, CheckCircleIcon } from "@nodetool-ai/ui/icons";
 
 import useGlobalChatStore from "../../stores/GlobalChatStore";
 import useOnboardingStore from "../../stores/OnboardingStore";
 import { useOAuthConnection } from "../../hooks/useOAuthConnection";
 import ErrorBanner from "../support/ErrorBanner";
 import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
-import {
-  BORDER_RADIUS,
-  Caption,
-  Chip,
-  CloseButton,
-  CopyButton,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING,
-  Text
-} from "../ui_primitives";
+import { Caption, Chip, CloseButton, CopyButton, EditorButton, FlexColumn, FlexRow, GAP, Text } from "../ui_primitives";
 import {
   LOCAL_AGENT_PROVIDERS,
   languageModelsQueryKey,
@@ -49,6 +36,7 @@ import {
   type AgentChatModels,
   type LocalAgent
 } from "./useLocalAgents";
+import "./LocalAgentsCard.css";
 
 /** "Claude Code and Codex", in the interface language. */
 export const joinLabels = (agents: readonly LocalAgent[], language: string): string =>
@@ -143,11 +131,11 @@ export const AgentRow: React.FC<AgentRowProps> = ({ agent, chat }) => {
       align="center"
       gap={GAP.compact}
       wrap
-      sx={{ listStyle: "none" }}
+      className="nt-web-local-agents-card-23e440-sx-1"
     >
       {/* Status chips and the chat action sit beside the name. Pushed to the
           card's far edge they read as belonging to the close button. */}
-      <Text weight={500} sx={{ minWidth: 0 }}>
+      <Text weight={500} className="nt-web-local-agents-card-23e440-sx-2">
         {agent.label}
       </Text>
       {agent.connected && (
@@ -209,17 +197,10 @@ const LocalAgentsCard: React.FC = () => {
       aria-label={t("localAgents.ariaLabel")}
       align="flex-start"
       gap={GAP.comfortable}
-      sx={{
-        width: "100%",
-        p: PADDING.comfortable,
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: BORDER_RADIUS.lg,
-        bgcolor: "background.paper"
-      }}
+      className="nt-web-local-agents-card-23e440-sx-3"
     >
       <TerminalOutlinedIcon color="primary" aria-hidden />
-      <FlexColumn gap={GAP.comfortable} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexColumn gap={GAP.comfortable} className="nt-web-local-agents-card-23e440-sx-4">
         <FlexColumn gap={GAP.micro}>
           <Text component="h2" size="big" weight={500}>
             {t("localAgents.heading", {
@@ -229,7 +210,7 @@ const LocalAgentsCard: React.FC = () => {
           <Caption color="secondary">{t("localAgents.description")}</Caption>
         </FlexColumn>
 
-        <FlexColumn component="ul" gap={GAP.compact} sx={{ m: 0, p: 0 }}>
+        <FlexColumn component="ul" gap={GAP.compact} className="nt-web-local-agents-card-23e440-sx-5">
           {agents.map((agent) => (
             <AgentRow
               key={agent.target}
@@ -266,7 +247,7 @@ const LocalAgentsCard: React.FC = () => {
               })}
             </Caption>
             <FlexRow align="center" gap={GAP.compact}>
-              <Text component="q" sx={{ flex: 1, minWidth: 0 }}>
+              <Text component="q" className="nt-web-local-agents-card-23e440-sx-4">
                 {prompt}
               </Text>
               <CopyButton value={prompt} tooltip={t("localAgents.copyPrompt")} />
@@ -275,7 +256,7 @@ const LocalAgentsCard: React.FC = () => {
               {t("localAgents.codePromptIntro")}
             </Caption>
             <FlexRow align="center" gap={GAP.compact}>
-              <Text component="q" sx={{ flex: 1, minWidth: 0 }}>
+              <Text component="q" className="nt-web-local-agents-card-23e440-sx-4">
                 {codePrompt}
               </Text>
               <CopyButton

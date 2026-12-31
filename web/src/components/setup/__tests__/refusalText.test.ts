@@ -11,14 +11,14 @@ import { REFUSAL_REASONS, refusalText } from "../refusalText";
 
 const SRC = path.resolve(__dirname, "../../..");
 const SOURCES = [
-  "hooks/storyboard/useDirectScreenplay.ts",
-  "hooks/script/useWriteScript.ts",
+  "editor_host/storyboard/useDirectScreenplay.ts",
+  "editor_host/script/useWriteScript.ts",
   "hooks/workflow/usePlanWorkflow.ts",
-  "hooks/timeline/usePlanBeats.ts",
-  "hooks/sketch/useRefineBrief.ts",
+  "editor_host/timeline/hooks/usePlanBeats.ts",
+  "editor_host/sketch/hooks/useRefineBrief.ts",
   "hooks/workflow/useBuildFromPlan.ts",
-  "hooks/sketch/useUploadFirstLayer.ts",
-  "hooks/timeline/useGenerateFromBeats.ts",
+  "editor_host/sketch/hooks/useUploadFirstLayer.ts",
+  "editor_host/timeline/hooks/useGenerateFromBeats.ts",
   "lib/script/parseSrt.ts"
 ]
   .map((file) => readFileSync(path.join(SRC, file), "utf8"))

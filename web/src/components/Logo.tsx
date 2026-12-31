@@ -1,73 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import React, { useEffect, useState, useCallback, memo } from "react";
+import React, { useEffect, useState, useCallback, memo, type CSSProperties } from "react";
 import { DATA_TYPES } from "../config/data_types";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { MOTION, SPACING, getSpacingPx } from "./ui_primitives";
+import "./Logo.css";
 
 const randomDatatype = () => {
   return DATA_TYPES[Math.floor(Math.random() * DATA_TYPES.length)];
 };
-
-const logoStyles = (
-  theme: Theme,
-  bgColor: string,
-  textColor: string,
-  opacity: number,
-  width: string,
-  height: string,
-  fontSize: string,
-  borderRadius: string,
-  small: boolean
-) =>
-  css({
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: getSpacingPx(SPACING.xxl),
-    ".nt": {
-      fontFamily: theme.fontFamily1,
-      fontWeight: 600,
-      color: "white",
-      width: width,
-      height: height,
-      backgroundColor: "transparent",
-      opacity: opacity,
-      marginTop: getSpacingPx(SPACING.micro),
-      transition: `opacity ${MOTION.slow} ${200}ms`
-    },
-    ".nodetool": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: width,
-      height: height,
-      textAlign: "center",
-      userSelect: "none",
-      fontSize: fontSize,
-      lineHeight: "1em",
-      padding: "0px",
-      color: theme.vars?.palette?.grey?.[50] ?? "#000000",
-      borderRadius: ".1em",
-      cursor: "pointer",
-      boxSizing: "border-box",
-      transition: `all ${MOTION.slow}`
-    },
-    ".nt:hover .nodetool": {
-      borderRadius: borderRadius,
-      backgroundColor: bgColor,
-      color: textColor,
-      textShadow: small ? "0" : `0 0 2px ${textColor}`,
-      filter: small ? "none" : "blur(0.3px)",
-      boxShadow: small ? `0` : `0 0 11px ${bgColor}`
-    },
-    ".logo-image": {
-      cursor: "pointer",
-      width: "16px",
-      height: "16px"
-    }
-  });
 
 type LogoProps = {
   width: string;
@@ -105,8 +42,6 @@ const Logo = memo(function Logo({
     setOpacity(1);
   }, []);
 
-  const theme = useTheme();
-
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (onClick && (e.key === "Enter" || e.key === " ")) {
@@ -117,25 +52,26 @@ const Logo = memo(function Logo({
     [onClick]
   );
 
+  const logoStyle = {
+    "--nt-logo-width": width,
+    "--nt-logo-height": height,
+    "--nt-logo-font-size": fontSize,
+    "--nt-logo-radius": borderRadius,
+    "--nt-logo-hover-bg": hoverColor,
+    "--nt-logo-hover-color": textColor,
+    "--nt-logo-opacity": opacity
+  } as CSSProperties;
+
   return (
     <div
       className="nodetool-logo"
-      css={logoStyles(
-        theme,
-        hoverColor,
-        textColor,
-        opacity,
-        width,
-        height,
-        fontSize,
-        borderRadius,
-        small
-      )}
+      data-small={small ? "true" : undefined}
+      data-clickable={onClick ? "true" : undefined}
       onClick={onClick}
       onKeyDown={onClick ? handleKeyDown : undefined}
       role={onClick ? "button" : undefined}
       tabIndex={onClick ? 0 : undefined}
-      style={onClick ? { cursor: "pointer" } : undefined}
+      style={logoStyle}
     >
       {small && (
         <img className="logo-image" src="/nodetool_icon.png" alt="NodeTool" />

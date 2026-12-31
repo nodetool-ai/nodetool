@@ -1,7 +1,7 @@
 import { memo } from "react";
-import { useTheme } from "@mui/material/styles";
 
-import { Box, FlexRow, Text, BORDER_RADIUS, CONTROL } from "../ui_primitives";
+import { Box, FlexRow, Text } from "../ui_primitives";
+import "./ProviderIconFrame.css";
 
 interface ProviderIconFrameProps {
   /** Provider name. Its initial stands in when there is no logo. */
@@ -13,19 +13,11 @@ interface ProviderIconFrameProps {
 
 /** The framed logo that starts every row of the connect dialog. */
 const ProviderIconFrame: React.FC<ProviderIconFrameProps> = ({ name, icon, mono }) => {
-  const theme = useTheme();
   return (
     <FlexRow
       align="center"
       justify="center"
-      sx={{
-        width: CONTROL.height.xl,
-        height: CONTROL.height.xl,
-        minWidth: CONTROL.height.xl,
-        borderRadius: BORDER_RADIUS.lg,
-        backgroundColor: theme.vars.palette.background.default,
-        overflow: "hidden"
-      }}
+      className="nt-web-provider-icon-frame-9a0884-sx-1"
     >
       {icon ? (
         <Box
@@ -33,12 +25,11 @@ const ProviderIconFrame: React.FC<ProviderIconFrameProps> = ({ name, icon, mono 
           src={icon}
           alt=""
           aria-hidden
-          sx={{
-            width: CONTROL.height.xs,
-            height: CONTROL.height.xs,
-            objectFit: "contain",
-            ...(mono && theme.applyStyles("dark", { filter: "invert(1)" }))
-          }}
+          className={
+            mono
+              ? "nt-provider-icon-img nt-provider-icon-img--mono"
+              : "nt-provider-icon-img"
+          }
         />
       ) : (
         <Text aria-hidden weight={600} color="secondary">

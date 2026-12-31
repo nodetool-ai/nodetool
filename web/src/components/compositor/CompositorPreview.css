@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-compositor-preview-983217-styles.compositor-preview {
+    display: block;
+    max-width: 100%;
+    object-fit: contain;
+    background-color: var(--nt-color-bg);
+    background-image: linear-gradient(45deg, var(--nt-color-surface-overlay) 25%, transparent 25%), linear-gradient(-45deg, var(--nt-color-surface-overlay) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--nt-color-surface-overlay) 75%), linear-gradient(-45deg, transparent 75%, var(--nt-color-surface-overlay) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+}

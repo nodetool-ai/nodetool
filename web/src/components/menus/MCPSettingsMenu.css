@@ -1,0 +1,44 @@
+@layer nt.editors {
+  .nt-web-mcpsettings-menu-847ca6-sx-1 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-3 {
+    --nt-icon-size: var(--nt-icon-size-md);
+    flex-shrink: 0;
+  }
+
+  .nt-mcp-target-icon--installed {
+    color: var(--nt-color-success);
+  }
+
+  .nt-mcp-target-icon--uninstalled {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-mcp-target-row + .nt-mcp-target-row {
+    padding-top: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-4 {
+    min-width: 0;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-5 {
+    word-break: break-all;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-6 {
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-7 {
+    flex: 1;
+  }
+}

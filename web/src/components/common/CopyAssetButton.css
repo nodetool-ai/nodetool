@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-copy-asset-btn {
+    width: 24px;
+    height: 24px;
+    padding: var(--nt-space-xs);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-copy-asset-btn:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .nt-copy-asset-btn[data-size="small"] svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-copy-asset-btn[data-size="medium"] svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-copy-asset-btn[data-size="large"] svg {
+    --nt-icon-size: var(--nt-icon-size-lg);
+  }
+}

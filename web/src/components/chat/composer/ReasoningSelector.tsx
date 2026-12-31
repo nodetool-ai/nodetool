@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import PsychologyIcon from "@mui/icons-material/PsychologyOutlined";
+import { PsychologyOutlinedIcon as PsychologyIcon } from "@nodetool-ai/ui/icons";
 import {
   reasoningEffortLevels,
   type ReasoningEffort
@@ -9,7 +9,6 @@ import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import MediaControlChip from "./MediaControlChip";
 import {
   ContextMenu,
-  ListSubheader,
   MenuItemPrimitive
 } from "../../ui_primitives";
 
@@ -117,10 +116,12 @@ const ReasoningSelector: React.FC<ReasoningSelectorProps> = ({
         anchorOrigin={{ vertical: "top", horizontal: "left" }}
         transformOrigin={{ vertical: "bottom", horizontal: "left" }}
         minWidth={240}
-        paperSx={{ maxWidth: 320 }}
-        slotProps={{ list: { "aria-label": t("i18n-next54.composer.reasoning.level") } }}
+        slotProps={{
+          paper: { style: { maxWidth: 320 } },
+          list: { "aria-label": t("i18n-next54.composer.reasoning.level") }
+        }}
       >
-        <ListSubheader>{t("i18n-next54.composer.reasoning.title")}</ListSubheader>
+        <li className="nt-menu-group-header" role="presentation">{t("i18n-next54.composer.reasoning.title")}</li>
         {levels.map((level) => (
           <MenuItemPrimitive
             key={level.label}

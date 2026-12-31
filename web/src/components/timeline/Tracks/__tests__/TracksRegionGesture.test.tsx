@@ -3,14 +3,13 @@
  * Safari). jsdom has no GestureEvent, so the events are synthesized with the
  * fields WebKit sends: a cumulative `scale` and the gesture centroid.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
@@ -56,11 +55,11 @@ describe("TracksRegion WebKit pinch zoom", () => {
 
   const setup = () => {
     const result = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider>
           <TracksRegion heightPx={400} />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     act(() => {
       useTimelineUIStore.getState().setZoom(10);

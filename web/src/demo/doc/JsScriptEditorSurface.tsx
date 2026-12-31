@@ -4,9 +4,10 @@ import {
   FlexRow,
   SPACING
 } from "../../components/ui_primitives";
-import JsScriptEditorPane from "../../components/jsScript/JsScriptEditorPane";
-import JsScriptRunConsole from "../../components/jsScript/JsScriptRunConsole";
-import JsScriptSettingsPanel from "../../components/jsScript/JsScriptSettingsPanel";
+import JsScriptEditorPane from "@nodetool-ai/jsscript-editor/JsScriptEditorPane";
+import JsScriptRunConsole from "../../editor_host/jsScript/JsScriptRunConsole";
+import JsScriptSettingsPanel from "@nodetool-ai/jsscript-editor/JsScriptSettingsPanel";
+import "./JsScriptEditorSurface.css";
 
 interface JsScriptEditorSurfaceProps {
   scriptId: string;
@@ -16,13 +17,13 @@ export function JsScriptEditorSurface({
   scriptId
 }: JsScriptEditorSurfaceProps): React.JSX.Element {
   return (
-    <FlexColumn fullHeight gap={SPACING.md} sx={{ minWidth: 0 }}>
+    <FlexColumn fullHeight gap={SPACING.md} className="nt-web-js-script-editor-surface-0c8592-sx-1">
       <FlexRow
         gap={SPACING.md}
-        sx={{ alignItems: "stretch", minWidth: 0, minHeight: 0, flex: 1 }}
+        className="nt-web-js-script-editor-surface-0c8592-sx-2"
       >
         <Box
-          sx={{ flex: 1, minWidth: 0, "& .cursor": { visibility: "hidden" } }}
+          className="nt-web-js-script-editor-surface-0c8592-sx-3"
         >
           <JsScriptEditorPane
             scriptId={scriptId}
@@ -30,11 +31,11 @@ export function JsScriptEditorSurface({
             deterministicReadOnly
           />
         </Box>
-        <Box sx={{ width: 360, flexShrink: 0 }}>
+        <Box className="nt-web-js-script-editor-surface-0c8592-sx-4">
           <JsScriptSettingsPanel scriptId={scriptId} readOnly />
         </Box>
       </FlexRow>
-      <Box data-focus-id="jsscript-tests" sx={{ height: 300, flexShrink: 0 }}>
+      <Box data-focus-id="jsscript-tests" className="nt-web-js-script-editor-surface-0c8592-sx-5">
         <JsScriptRunConsole
           scriptId={scriptId}
           readOnly

@@ -340,6 +340,8 @@ export default defineConfig(async ({ mode }) => {
         "@trpc/react-query",
         "@trpc/server",
         "@tanstack/react-query",
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
       ],
       exclude: [
         "monaco-editor",
@@ -405,12 +407,7 @@ export default defineConfig(async ({ mode }) => {
       stubRuntimeMediaPlugin(),
       stubNodeProtocolPlugin(),
       stripExternalCssImportsPlugin(),
-      react({
-        jsxImportSource: "@emotion/react",
-        babel: {
-          plugins: ["@emotion/babel-plugin"]
-        }
-      }),
+      react(),
       svgr()
     ],
     build: {
@@ -460,12 +457,6 @@ export default defineConfig(async ({ mode }) => {
                     )
                   )
                     return "vendor-react";
-                  if (
-                    /[\\/]node_modules[\\/](@mui[\\/]material|@mui[\\/]icons-material|@mui[\\/]system|@mui[\\/]base|@emotion[\\/]react|@emotion[\\/]styled|@emotion[\\/]cache|@emotion[\\/]serialize|@emotion[\\/]utils|@emotion[\\/]hash)[\\/]/.test(
-                      id
-                    )
-                  )
-                    return "vendor-mui";
                   // Workflow graph engine. Keep elkjs out: it is reached only
                   // through `autoLayout`'s dynamic import, and naming it into
                   // this boot-path bucket puts all 1.4 MB back on the entry.

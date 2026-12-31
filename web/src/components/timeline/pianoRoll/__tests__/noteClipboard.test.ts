@@ -1,4 +1,4 @@
-import { decodeNoteClipboard, encodeNoteClipboard, pasteNotes } from "../noteClipboard";
+import { decodeNoteClipboard, encodeNoteClipboard, pasteNotes } from "@nodetool-ai/timeline-editor/midi";
 
 const note = { id: "original", pitch: 60, velocity: 87, startTick: 120, durationTick: 240 };
 

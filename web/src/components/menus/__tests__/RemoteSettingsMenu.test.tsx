@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -5,7 +6,6 @@ import {
   QueryClientProvider,
   useQuery
 } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import RemoteSettingsMenuComponent from "../RemoteSettingsMenu";
 import useRemoteSettingsStore from "../../../stores/RemoteSettingStore";
@@ -43,47 +43,6 @@ jest.mock("../settingsMenuStyles", () => ({
   settingsStyles: () => ({})
 }));
 
-// Mock MUI components to avoid theme complexity
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
-  Button: ({ children, onClick, ...props }: React.ComponentProps<"button">) => (
-    <button onClick={onClick} {...props}>{children}</button>
-  ),
-  TextField: ({
-    label,
-    value,
-    onChange,
-    children,
-    helperText,
-    ...props
-  }: React.ComponentProps<"input"> & {
-    label?: string;
-    helperText?: React.ReactNode;
-  }) => (
-    <div data-testid="TextField">
-      {label && <span className="textfield-label">{label}</span>}
-      <input {...props} value={value || ""} onChange={onChange} />
-      {helperText && <p>{helperText}</p>}
-      {children}
-    </div>
-  ),
-  Typography: ({ children, ...props }: React.ComponentProps<"span">) => (
-    <span {...props}>{children}</span>
-  ),
-  Select: ({ children, ...props }: React.ComponentProps<"select">) => (
-    <select {...props} data-testid="Select">{children}</select>
-  ),
-  MenuItem: ({ children, ...props }: React.ComponentProps<"option">) => (
-    <option {...props}>{children}</option>
-  ),
-  FormControl: ({ children, ...props }: React.ComponentProps<"div">) => (
-    <div {...props}>{children}</div>
-  ),
-  InputLabel: ({ children, ...props }: React.ComponentProps<"label">) => (
-    <label {...props}>{children}</label>
-  )
-}));
-
 const mockUseRemoteSettingsStore = useRemoteSettingsStore as jest.MockedFunction<
   typeof useRemoteSettingsStore
 >;
@@ -112,7 +71,7 @@ const queryClient = new QueryClient({
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <QueryClientProvider client={queryClient}>
-    <ThemeProvider theme={theme}>{children}</ThemeProvider>
+    <ThemeRoot>{children}</ThemeRoot>
   </QueryClientProvider>
 );
 
@@ -687,9 +646,14 @@ describe("RemoteSettingsMenu", () => {
       );
       expect(screen.getByText("Embedding provider")).toBeInTheDocument();
       // Unset enum fields render an explicit automatic default option rather than blank.
-      expect(
-        screen.getAllByRole("option", { name: "Default (automatic)" }).length
-      ).toBeGreaterThanOrEqual(2);
+      for (const comboboxName of ["Semantic search", "Embedding provider"]) {
+        const trigger = screen.getByRole("combobox", { name: comboboxName });
+        await user.click(trigger);
+        expect(
+          await screen.findByRole("option", { name: "Default (automatic)" })
+        ).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+      }
       // Unconfigured web search uses a calm status chip with no raw cross mark.
       expect(screen.getByText("Not configured")).toBeInTheDocument();
       expect(screen.queryByText(/✗/)).not.toBeInTheDocument();

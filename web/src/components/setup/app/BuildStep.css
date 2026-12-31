@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-build-step-85b6d6-sx-1 {
+    margin: 0;
+  }
+
+  .nt-web-build-step-85b6d6-sx-2 {
+    list-style: none;
+  }
+
+  .nt-app-build-step-field {
+    max-width: 320px;
+  }
+}

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mcpStatus = jest.fn();
 const mcpConnection = jest.fn();
@@ -75,9 +74,9 @@ function renderMenu() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MCPSettingsMenu />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }
@@ -120,7 +119,7 @@ describe("MCPSettingsMenu", () => {
     const connectButton = await screen.findByRole("button", {
       name: "Connect Claude Code"
     });
-    expect(connectButton).toHaveClass("MuiButton-contained");
+    expect(connectButton).toHaveClass("nt-editor-button--contained");
     expect(
       await screen.findByRole("button", { name: "Chat with Claude Code" })
     ).toBeInTheDocument();
@@ -136,7 +135,7 @@ describe("MCPSettingsMenu", () => {
     const installAllButton = await screen.findByRole("button", {
       name: /install all/i
     });
-    expect(installAllButton).toHaveClass("MuiButton-outlined");
+    expect(installAllButton).toHaveClass("nt-editor-button--outlined");
 
     expect(
       await screen.findByRole("button", { name: /create token/i })
@@ -185,6 +184,6 @@ describe("MCPSettingsMenu", () => {
     const installAllButton = await screen.findByRole("button", {
       name: /install all/i
     });
-    expect(installAllButton).toHaveClass("MuiButton-contained");
+    expect(installAllButton).toHaveClass("nt-editor-button--contained");
   });
 });

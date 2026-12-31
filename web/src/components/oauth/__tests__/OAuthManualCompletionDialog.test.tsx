@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import { OAuthManualCompletionDialog } from "../OAuthManualCompletionDialog";
 
@@ -26,9 +25,9 @@ const renderDialog = (
     ...overrides
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OAuthManualCompletionDialog {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return props;
 };

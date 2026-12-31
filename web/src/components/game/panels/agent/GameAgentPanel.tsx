@@ -10,6 +10,7 @@ import {
   useGameAssistantKickoffStore,
   usePendingGameKickoff
 } from "../../../../stores/game/GameAssistantKickoffStore";
+import "./GameAgentPanel.css";
 
 interface GameAgentPanelProps {
   gameId: string;
@@ -32,7 +33,7 @@ function GameAgentPanel({ gameId, name, selectedEntityIds, behaviorIndex, onThre
     prompt: kickoff, claim: () => useGameAssistantKickoffStore.getState().claim(gameId) !== null }, [gameId, kickoff]);
 
   return (
-    <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0, height: "100%" }}>
+    <FlexColumn className="nt-web-game-agent-panel-0ace68-sx-1">
     <AssistantChatPanel
       chatSource="game_assistant"
       onThreadId={onThreadId}

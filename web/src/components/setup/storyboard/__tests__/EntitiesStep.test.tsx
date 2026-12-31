@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const entityAssets = [
   {
@@ -59,7 +58,7 @@ jest.mock("../../../../lib/websocket/rpcRequest", () => ({
 jest.mock("../../../../utils/modelUnitPricing", () => ({
   getModelUnitPrice: (...args: unknown[]) => getModelUnitPrice(...args)
 }));
-jest.mock("../../../../hooks/storyboard/useDefaultStillModel", () => ({
+jest.mock("../../../../editor_host/storyboard/useDefaultStillModel", () => ({
   useDefaultStillModel: jest.fn()
 }));
 const imageModels: unknown[] = [];
@@ -122,7 +121,7 @@ jest.mock("../../../assets/AssetViewer", () => ({
   )
 }));
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import { EntitiesStep, shotTitle } from "../EntitiesStep";
 import { MediaGalleryProvider } from "../../MediaGallery";
 import { clearSetupReports } from "../setupChoices";
@@ -136,11 +135,11 @@ const renderStep = () => {
   return render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <MediaGalleryProvider>
             <EntitiesStep boardId={BOARD_ID} />
           </MediaGalleryProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     </StrictMode>
   );
@@ -644,11 +643,11 @@ it("reports a creation to the flow and drops it once aborted", async () => {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaGalleryProvider>
           <EntitiesStep boardId={BOARD_ID} onCreationStart={onCreationStart} />
         </MediaGalleryProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -710,11 +709,11 @@ it("keeps an entity off the board when it is canceled during the save", async ()
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaGalleryProvider>
           <EntitiesStep boardId={BOARD_ID} onCreationStart={onCreationStart} />
         </MediaGalleryProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -775,11 +774,11 @@ it("holds every pick and paid action in view mode", async () => {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaGalleryProvider>
           <EntitiesStep boardId={BOARD_ID} readOnly />
         </MediaGalleryProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

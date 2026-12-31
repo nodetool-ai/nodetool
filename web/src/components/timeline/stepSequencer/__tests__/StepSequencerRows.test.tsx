@@ -4,31 +4,20 @@
  * the clip-editor panel against a real timeline store.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
 import type { MidiInstrument, StepPattern, StepRow, TimelineClip, TrackEffect } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineProvider, createTimelineInstance, type TimelineInstance } from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { PianoRollPanel } from "../../pianoRoll/PianoRollPanel";
+import { TimelineProvider, createTimelineInstance, type TimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { PianoRollPanel, midiAudition, stepStripPainter } from "@nodetool-ai/timeline-editor/midi";
 
-jest.mock("../../preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
-jest.mock("../stepStripPaint", () => {
-  const actual = jest.requireActual("../stepStripPaint");
-  return { ...actual, paintStrip: jest.fn() };
-});
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
+jest.spyOn(stepStripPainter, "paintStrip").mockImplementation(() => undefined);
 
 const CLIP_ID = "clip-pattern";
 type RowSeed = Partial<StepRow> & Pick<StepRow, "id" | "assignment">;
@@ -43,11 +32,11 @@ function setup(
 ): TimelineInstance {
   const instance = createTimelineInstance();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <PianoRollPanel />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const track = { ...makeTrack({ type: "midi", name: "Drums", instrument: opts.instrument ?? DEFAULT_MIDI_INSTRUMENT }), effects: opts.effects };
   const clip: TimelineClip = {
@@ -86,7 +75,8 @@ beforeEach(() => localStorage.clear());
 async function pickAddRow(user: ReturnType<typeof userEvent.setup>, group: RegExp, item: RegExp | string) {
   await user.click(screen.getByTestId("add-row"));
   await user.click(await screen.findByRole("menuitem", { name: group }));
-  await user.click(await screen.findByRole("menuitem", { name: item }));
+  const matches = await screen.findAllByRole("menuitem", { name: item });
+  await user.click(matches[matches.length - 1]!);
 }
 
 describe("Step Sequencer rows, round 4", () => {

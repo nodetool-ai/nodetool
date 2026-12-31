@@ -1,26 +1,16 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import LightbulbOutlinedIcon from "@mui/icons-material/LightbulbOutlined";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { LightbulbOutlinedIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { getThreadRuntime } from "../../../../core/chat/threadRuntime";
 import ChatMarkdown from "../ChatMarkdown";
-import {
-  Collapse,
-  FlexRow,
-  ShimmerText,
-  Text,
-  SPACING,
-  TYPOGRAPHY
-} from "../../../ui_primitives";
+import { Collapse, FlexRow, ShimmerText, Text, SPACING } from "../../../ui_primitives";
 import {
   markThoughtDone,
   markThoughtRunning,
   thoughtDuration
 } from "./thoughtTiming";
+import "./ThoughtSection.css";
 
 interface ThoughtSectionProps {
   thoughtContent: string;
@@ -56,7 +46,6 @@ export const ThoughtSection: React.FC<ThoughtSectionProps> = React.memo(({
   threadId
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   // An unclosed block in a thread that stopped streaming is a reply cut off
   // mid-thought, not one still thinking.
   const threadStreaming = useGlobalChatStore((state) => {
@@ -95,20 +84,6 @@ export const ThoughtSection: React.FC<ThoughtSectionProps> = React.memo(({
       }
     },
     [isOpen, onToggle]
-  );
-
-  const contentStyles = useMemo(
-    () =>
-      css({
-        padding: theme.spacing(SPACING.xs, 0, SPACING.md),
-        color: theme.vars.palette.text.secondary,
-        minWidth: 0,
-        ".markdown, .markdown p, .markdown li": {
-          ...TYPOGRAPHY.sans.caption,
-          color: theme.vars.palette.text.secondary
-        }
-      }),
-    [theme]
   );
 
   const label = isRunning
@@ -151,7 +126,7 @@ export const ThoughtSection: React.FC<ThoughtSectionProps> = React.memo(({
               />
             </FlexRow>
             <Collapse in={isOpen} timeout="auto" unmountOnExit>
-              <div className="thought-section-content" css={contentStyles}>
+              <div className="thought-section-content nt-web-thought-section-9b4fff-content-styles">
                 <ChatMarkdown content={thoughtContent} />
               </div>
             </Collapse>

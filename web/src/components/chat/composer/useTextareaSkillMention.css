@@ -1,0 +1,60 @@
+@layer nt.editors {
+  .skill-mention-menu {
+    background-color: var(--nt-color-surface-overlay);
+    background-image: none;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-lg);
+    padding: var(--nt-space-xs) 0;
+    min-width: 280px;
+    max-width: 420px;
+    max-height: var(--nt-skill-menu-max-height, 280px);
+    overflow-y: auto;
+  }
+
+  .skill-mention-menu:focus,
+  .skill-mention-menu:focus-visible {
+    outline: none;
+  }
+
+  .skill-mention-option {
+    display: block;
+    cursor: pointer;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text);
+    min-height: var(--nt-control-height-sm);
+    margin: 0 var(--nt-space-xs);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+
+  @media (pointer: coarse) {
+    .skill-mention-option {
+      min-height: var(--nt-control-height-xl);
+    }
+  }
+
+  .skill-mention-option:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .skill-mention-option.nt-selected,
+  .skill-mention-option.nt-selected:hover {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-web-use-textarea-skill-mention-1169f5-sx-1 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skill-mention-option {
+      transition: none;
+    }
+  }
+}

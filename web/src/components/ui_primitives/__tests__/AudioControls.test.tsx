@@ -1,11 +1,13 @@
+import {
+  ThemeRoot,
+  Fader,
+  Knob,
+  LevelMeter,
+  linearToDb
+} from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import { Fader } from "../Fader";
-import { Knob } from "../Knob";
-import { LevelMeter, linearToDb } from "../LevelMeter";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;
@@ -17,7 +19,7 @@ class FakePointerEvent extends MouseEvent {
 Object.defineProperty(window, "PointerEvent", { configurable: true, value: FakePointerEvent });
 
 const wrap = (node: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{node}</ThemeProvider>);
+  render(<ThemeRoot>{node}</ThemeRoot>);
 
 describe("Knob", () => {
   const setup = (value = 0) => {

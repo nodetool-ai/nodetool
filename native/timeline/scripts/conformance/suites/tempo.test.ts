@@ -8,8 +8,8 @@ import { resolveTempo } from '../../../../../packages/timeline/src/midi/tempo';
 import { beatDurationMs, barDurationMs, barsBeatsAt, tempoGridMs } from '../../../../../packages/timeline/src/midi/grid';
 import { divisionToTicks, QUANTIZE_DIVISIONS } from '../../../../../packages/timeline/src/midi/edit';
 import { ticksToMs } from '../../../../../packages/timeline/src/midi/ticks';
-import { tempoGridIntervalMs, visibleTempoGrid, computeBarRulerTicks, GRID_DIVISION_OPTIONS } from '../../../../../web/src/components/timeline/Tracks/tempoGrid';
-import { snapGridSpecFrom, gridSnapApplies, collectSnapCandidates } from '../../../../../web/src/components/timeline/Tracks/clipSnap';
+import { tempoGridIntervalMs, visibleTempoGrid, computeBarRulerTicks, GRID_DIVISION_OPTIONS } from '../../../../../packages/timeline-editor/src/components/Tracks/tempoGrid';
+import { snapGridSpecFrom, gridSnapApplies, collectSnapCandidates } from '../../../../../packages/timeline-editor/src/components/Tracks/clipSnap';
 import type { TimelineTempo } from '../../../../../packages/timeline/src/types';
 
 // Reflect.apply keeps the transport untyped without weakening the imported functions.

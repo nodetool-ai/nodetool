@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import useRemoteSettingsStore from "../../../stores/RemoteSettingStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import ServerNumberSetting from "../ServerNumberSetting";
@@ -22,7 +21,7 @@ const settings = [
 const renderSetting = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ServerNumberSetting
           envVar="MAX_CONCURRENT_JOBS"
           label="Max Concurrent Runs"
@@ -31,7 +30,7 @@ const renderSetting = () =>
           max={64}
           description="Maximum number of workflow runs."
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

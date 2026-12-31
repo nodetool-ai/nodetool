@@ -1,15 +1,13 @@
+import { ThemeRoot, ThinkingIndicator } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import { ThinkingIndicator } from "../ThinkingIndicator";
 
 const renderIndicator = (props: Parameters<typeof ThinkingIndicator>[0] = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ThinkingIndicator {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 it("shows the label beside the mark", () => {

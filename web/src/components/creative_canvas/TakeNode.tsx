@@ -11,16 +11,8 @@ import React, {
   useRef,
   useState
 } from "react";
-import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
-import BrushIcon from "@mui/icons-material/BrushOutlined";
-import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import TextFieldsIcon from "@mui/icons-material/TextFields";
+import { BrushOutlinedIcon as BrushIcon, CheckIcon, CloseOutlinedIcon as CloseIcon, DeleteOutlineIcon, PauseIcon, PlayArrowIcon, TextFieldsIcon } from "@nodetool-ai/ui/icons";
 import {
   takeNotesOf,
   type ClipEditMark,
@@ -28,8 +20,14 @@ import {
   type TakeNote
 } from "@nodetool-ai/protocol";
 
+import { formatSeconds } from "@nodetool-ai/storyboard-editor/clipEditView";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import {
+  useCreativeCanvasHost,
+  type CreativeCanvasMarkTool as MarkTool,
+  type CreativeCanvasShotJobState as ShotJobState
+} from "./creativeCanvasHost";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import { NewTakePanel } from "./NewTakePanel";
 import { persistStoryboard } from "./StoryboardStripNode";
 import {
@@ -39,51 +37,13 @@ import {
 } from "./takes";
 import type { TakeItem } from "./types";
 import { useCanvasBoard } from "./useCanvasBoard";
-import { useGenerateShot } from "../../hooks/storyboard/useGenerateShot";
 import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import {
-  cancelShotGeneration,
-  useStoryboardGenerationStore,
-  type ShotJobState
-} from "../../stores/storyboard/StoryboardGenerationStore";
-import {
-  changeTakeNote,
-  markTake,
-  pickTake,
-  removeTakeNote,
-  SAME_MOMENT_SECONDS
-} from "../../stores/storyboard/takeActions";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
-import { ClipStage, type MarkTool } from "../storyboard/clipEdit/ClipStage";
-import { formatSeconds } from "../storyboard/clipEdit/clipEditView";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  Slider,
-  SPACING,
-  Text,
-  TextInput,
-  ToolbarIconButton
-} from "../ui_primitives";
-
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
+import { Box, Caption, FlexColumn, FlexRow, LoadingSpinner, Slider, SPACING, Text, TextInput, ToolbarIconButton } from "../ui_primitives";
+import "./TakeNode.css";
 
 const NO_NOTES: TakeNote[] = [];
 
@@ -119,6 +79,14 @@ const TakeBody = ({
 }: TakeBodyProps): React.ReactElement => {
   const { i18n } = useTranslation();
   const store = useCreativeCanvasStoreApi();
+  const {
+    ClipStage,
+    sameMomentSeconds,
+    markTake,
+    changeTakeNote,
+    removeTakeNote,
+    useStoryboardGenerationSelector
+  } = useCreativeCanvasHost();
   const canvasTool = useCreativeCanvas((state) => state.tool);
   const editingId = useCreativeCanvas((state) => state.editingId);
   const { version } = shown;
@@ -217,7 +185,7 @@ const TakeBody = ({
   );
   const noteNow = playing
     ? undefined
-    : notes.find((note) => Math.abs(note.seconds - time) < SAME_MOMENT_SECONDS);
+    : notes.find((note) => Math.abs(note.seconds - time) < sameMomentSeconds);
 
   const addMark = useCallback(
     (mark?: ClipEditMark) => {
@@ -232,7 +200,7 @@ const TakeBody = ({
       }
       save();
     },
-    [video, time, target, assetId, store, save]
+    [video, time, markTake, target, assetId, store, save]
   );
   const addStroke = useCallback(
     (points: [number, number][]) => addMark({ kind: "stroke", points }),
@@ -243,7 +211,7 @@ const TakeBody = ({
     [addMark]
   );
 
-  const running = useStoryboardGenerationStore((state) => {
+  const running = useStoryboardGenerationSelector((state) => {
     const status = state.shotJobs[shot.id]?.status;
     return status === "queued" || status === "running";
   });
@@ -252,14 +220,15 @@ const TakeBody = ({
     <>
       <Box
         {...{ [TAKE_PICTURE_ATTRIBUTE]: item.id }}
-        className={tool ? "nodrag nopan" : undefined}
+        data-stage-interactive={tool ? "drag select" : undefined}
+        data-tool={tool ? "true" : undefined}
         // The picture alone, so a stroke is measured on it and not on the card.
-        sx={{
-          width: "100%",
-          maxWidth: `calc(56vh * ${measured?.aspect ?? aspectOf(aspectRatio)})`,
-          marginInline: "auto",
-          cursor: tool ? "crosshair" : "pointer"
-        }}
+        className="nt-web-take-node-picture"
+        style={
+          {
+            "--nt-take-aspect": measured?.aspect ?? aspectOf(aspectRatio)
+          } as React.CSSProperties
+        }
         onClick={() => {
           if (!tool) {
             togglePlay();
@@ -278,11 +247,11 @@ const TakeBody = ({
         />
       </Box>
       <FlexColumn
-        className="nodrag nopan"
-        sx={{ gap: SPACING.md, cursor: "default" }}
+        data-stage-interactive="drag select"
+        className="nt-web-take-node-a9d8dd-sx-1"
         onDoubleClick={(event: React.MouseEvent) => event.stopPropagation()}
       >
-        <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
+        <FlexRow align="center" gap={SPACING.sm}>
           <ToolbarIconButton
             icon={playing ? <PauseIcon /> : <PlayArrowIcon />}
             tooltip={playing ? "Pause" : "Play"}
@@ -297,9 +266,9 @@ const TakeBody = ({
             value={Math.min(time, Math.max(clipSeconds, 0.1))}
             marks={notes.map((note) => ({ value: note.seconds }))}
             onChange={(_event, value) => seek(Number(value))}
-            sx={{ flex: 1 }}
+            className="nt-web-take-node-a9d8dd-sx-2"
           />
-          <Caption color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-3">
             {`${formatSeconds(time, i18n.language)} / ${formatSeconds(clipSeconds, i18n.language)} s`}
           </Caption>
           <ToolbarIconButton
@@ -319,15 +288,15 @@ const TakeBody = ({
         </FlexRow>
 
         {notes.length > 0 && (
-          <FlexColumn sx={{ gap: SPACING.xs }}>
+          <FlexColumn gap={SPACING.xs}>
             {notes.map((note) => (
-              <FlexRow key={note.id} sx={{ alignItems: "center", gap: SPACING.sm }}>
+              <FlexRow key={note.id} align="center" gap={SPACING.sm}>
                 <EditorButton
                   size="small"
                   variant={noteNow?.id === note.id ? "contained" : "text"}
                   aria-label={`Go to ${formatSeconds(note.seconds, i18n.language)} seconds`}
                   onClick={() => seek(note.seconds)}
-                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                  className="nt-web-take-node-a9d8dd-sx-4"
                 >
                   {`${formatSeconds(note.seconds, i18n.language)} s`}
                 </EditorButton>
@@ -376,7 +345,7 @@ const TakeBody = ({
         )}
 
         {version.take?.direction && (
-          <Caption color="secondary" sx={{ whiteSpace: "pre-line" }}>
+          <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-5">
             {`Direction: ${version.take.direction}`}
           </Caption>
         )}
@@ -391,8 +360,8 @@ const TakeBody = ({
             onClose={() => setPanelOpen(false)}
           />
         ) : (
-          <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
-            <Caption color="secondary" sx={{ flex: 1 }}>
+          <FlexRow align="center" gap={SPACING.sm}>
+            <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-2">
               {running
                 ? "A take of this clip is rendering."
                 : notes.length > 0
@@ -425,8 +394,9 @@ const TakeBody = ({
 
 /* --------------------------------------------- a take that is not there */
 
-const useTakeJob = (item: TakeItem): ShotJobState | null =>
-  useStoryboardGenerationStore((state) => {
+const useTakeJob = (item: TakeItem): ShotJobState | null => {
+  const { useStoryboardGenerationSelector } = useCreativeCanvasHost();
+  return useStoryboardGenerationSelector((state) => {
     if (!item.takeId) {
       return null;
     }
@@ -440,6 +410,7 @@ const useTakeJob = (item: TakeItem): ShotJobState | null =>
         .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0] ?? null
     );
   });
+};
 
 const MissingTake = ({
   item,
@@ -448,7 +419,7 @@ const MissingTake = ({
   item: TakeItem;
   aspectRatio: string | undefined;
 }): React.ReactElement => {
-  const theme = useTheme();
+  const { useGenerateShot, cancelShotGeneration } = useCreativeCanvasHost();
   const job = useTakeJob(item);
   const { retryFailedRequest } = useGenerateShot();
   const running = job?.status === "queued" || job?.status === "running";
@@ -477,16 +448,8 @@ const MissingTake = ({
   }
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        aspectRatio: String(aspectOf(aspectRatio)),
-        maxHeight: "56vh",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: SPACING.md,
-        borderRadius: BORDER_RADIUS.md,
-        bgcolor: theme.vars.palette.action.hover
-      }}
+      style={{ aspectRatio: String(aspectOf(aspectRatio)) }}
+      className="nt-web-take-node-a9d8dd-sx-6"
     >
       {running ? (
         <>
@@ -495,7 +458,7 @@ const MissingTake = ({
             {progress > 0 ? `Rendering the take… ${progress}%` : "Rendering the take…"}
           </Text>
           <EditorButton
-            className="nodrag"
+            data-stage-interactive="drag select"
             size="small"
             onClick={() => cancelShotGeneration(item.storyboardId, item.shotId)}
           >
@@ -519,9 +482,9 @@ const TakeNodeInner = ({
   id,
   data,
   selected
-}: NodeProps<CanvasNode>): React.ReactElement => {
+}: CanvasNodeProps): React.ReactElement => {
   const item = data.item as TakeItem;
-  const theme = useTheme();
+  const { pickTake } = useCreativeCanvasHost();
   const store = useCreativeCanvasStoreApi();
   const { board, loading, loadError } = useCanvasBoard(item.storyboardId);
   const picking = useRef(false);
@@ -576,43 +539,23 @@ const TakeNodeInner = ({
   return (
     <Box
       data-testid={`take-node-${id}`}
-      sx={{ position: "relative", width: "100%" }}
+      className="nt-web-take-node-a9d8dd-sx-7"
     >
-      <Handle type="source" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-      <Handle type="target" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
       <FlexColumn
-        sx={{
-          width: "100%",
-          boxSizing: "border-box",
-          gap: SPACING.md,
-          p: SPACING.lg,
-          borderRadius: BORDER_RADIUS.md,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${
-            selected
-              ? theme.vars.palette.primary.main
-              : shown?.inFilm
-                ? theme.vars.palette.success.main
-                : theme.vars.palette.divider
-          }`,
-          boxShadow: theme.shadows[4]
-        }}
+        data-border-state={
+          selected ? "selected" : shown?.inFilm ? "in-film" : undefined
+        }
+        className="nt-web-take-node-a9d8dd-sx-8"
       >
-        <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
+        <FlexRow align="center" gap={SPACING.sm}>
           <Text size="normal" weight={600}>
             {shown ? `Take ${shown.number}` : draft ? "New clip" : "New take"}
           </Text>
-          <Caption color="secondary" sx={{ flex: 1 }}>
+          <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-2">
             {shotLabel}
           </Caption>
           {shown?.inFilm ? (
-            <FlexRow
-              sx={{
-                alignItems: "center",
-                gap: SPACING.xs,
-                color: theme.vars.palette.success.main
-              }}
-            >
+            <FlexRow className="nt-web-take-node-a9d8dd-sx-9">
               <CheckIcon fontSize="small" />
               <Text size="small" weight={500} color="inherit">
                 In the film
@@ -624,7 +567,7 @@ const TakeNodeInner = ({
                 <Caption color="secondary">Was in the film</Caption>
               )}
               <EditorButton
-                className="nodrag"
+                data-stage-interactive="drag select"
                 size="small"
                 variant="outlined"
                 onClick={() => void pick()}
@@ -634,7 +577,7 @@ const TakeNodeInner = ({
             </>
           ) : null}
           <ToolbarIconButton
-            className="nodrag"
+            data-stage-interactive="drag select"
             icon={<CloseIcon />}
             tooltip="Remove from the canvas. The take stays in the storyboard."
             onClick={(event) => {
@@ -653,7 +596,7 @@ const TakeNodeInner = ({
             aspectRatio={board?.aspectRatio}
           />
         ) : loading ? (
-          <FlexRow sx={{ justifyContent: "center", p: SPACING.xl }}>
+          <FlexRow justify="center" padding={SPACING.xl}>
             <LoadingSpinner size="small" />
           </FlexRow>
         ) : loadError || !shot ? (
@@ -661,7 +604,7 @@ const TakeNodeInner = ({
             {loadError ?? "The shot of this take was deleted."}
           </Text>
         ) : draft ? (
-          <Box className="nodrag nopan" sx={{ cursor: "default" }}>
+          <Box data-stage-interactive="drag select keys" className="nt-web-take-node-a9d8dd-sx-10">
             <NewTakePanel
               item={item}
               shot={shot}

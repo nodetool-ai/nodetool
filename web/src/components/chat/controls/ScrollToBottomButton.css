@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-scroll-to-bottom-button-d64bcf-sx-1 {
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: 0 4px 12px var(--nt-color-scrim-soft);
+  }
+}

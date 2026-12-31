@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const binary = path.resolve(process.argv[2]);
 const output = path.join(path.dirname(binary), 'p1-params.mjs');
-await build({entryPoints:[path.join(root,'web/src/components/timeline/daw/fablesynth/params.ts')], outfile:output, bundle:true, platform:'node', format:'esm'});
+await build({entryPoints:[path.join(root,'packages/timeline-editor/src/components/daw/fablesynth/params.ts')], outfile:output, bundle:true, platform:'node', format:'esm'});
 const ts = await import(pathToFileURL(output));
 let seed = 291;
 const random = () => { seed = (Math.imul(seed,1664525)+1013904223) >>> 0; return seed / 4294967296; };

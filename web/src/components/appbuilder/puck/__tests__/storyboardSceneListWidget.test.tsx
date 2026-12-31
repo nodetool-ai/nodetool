@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ResourceBinding } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 
 interface Detail {
@@ -102,7 +101,7 @@ const BINDING: ResourceBinding = {
 const renderList = () => {
   const { wrapper: Wrapper } = makeTestRuntime({}, { resources: [BINDING] });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>
         <StoryboardSceneListWidget
           id="sl1"
@@ -110,7 +109,7 @@ const renderList = () => {
           label="Scenes"
         />
       </Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
@@ -188,11 +187,11 @@ describe("StoryboardSceneListWidget", () => {
       { resources: [{ ...BINDING, kind: "asset" as const }] }
     );
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Wrapper>
           <StoryboardSceneListWidget id="sl1" resourceBindingId="rb1" />
         </Wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText(/need a storyboard binding/)).toBeInTheDocument();

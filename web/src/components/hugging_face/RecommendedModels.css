@@ -1,0 +1,40 @@
+@layer nt.editors {
+  .nt-web-recommended-models-d9c1f4-sx-1 {
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-recommended-models-d9c1f4-sx-2 {
+    color: var(--nt-color-text-secondary);
+    margin-left: var(--nt-space-md);
+    margin-top: var(--nt-space-xxxl);
+    margin-bottom: var(--nt-space-xxxl);
+  }
+
+  .nt-web-recommended-models-d9c1f4-sx-3 {
+    color: var(--nt-color-text);
+    margin-top: var(--nt-space-xl);
+  }
+
+  .nt-web-recommended-models-d9c1f4-sx-4 {
+    color: var(--nt-color-warning);
+    vertical-align: middle;
+    margin-right: var(--nt-space-md);
+  }
+
+  .nt-web-recommended-models-d9c1f4-sx-5 {
+    color: var(--nt-color-text-secondary);
+    margin-top: var(--nt-space-lg);
+    max-width: 52rem;
+    user-select: text;
+    cursor: text;
+  }
+
+  .nt-web-recommended-models-d9c1f4-sx-6 {
+    margin-right: var(--nt-space-micro);
+    font-size: inherit;
+  }
+
+  .recommended-models-folder-actions {
+    margin-top: var(--nt-space-md);
+  }
+}

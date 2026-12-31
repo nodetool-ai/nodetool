@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-cloud-account-settings-a01268-sx-1 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-cloud-account-settings-a01268-sx-2 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-cloud-account-settings-a01268-sx-3 {
+    white-space: nowrap;
+  }
+
+  .nt-web-cloud-account-settings-a01268-sx-4 {
+    line-height: 1.5;
+  }
+}

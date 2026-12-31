@@ -1,0 +1,171 @@
+import type { createLazyLeashState } from "../painting/lazyLeashState.js";
+/**
+ * buildToolContext — builds a ToolContext from runtime params. Shared by
+ * usePointerHandlers and tests as the single param-to-context mapping.
+ */
+
+import type {
+  SketchDocument,
+  SketchTool,
+  Point,
+  Selection,
+  LayerTransform
+} from "../types/index.js";
+import type { ActiveStrokeInfo } from "../rendering/index.js";
+import type { ToolContext, SketchToolCallbacks, ToolRuntime } from "./types.js";
+import type { GizmoDrawCallback } from "../sketchCanvasHooks/useOverlayRenderer.js";
+
+/** All dependencies needed to build a ToolContext. */
+export interface BuildToolContextParams extends SketchToolCallbacks {
+  readonly leash?: ReturnType<typeof createLazyLeashState>;
+  // ── Document / tool state ──
+  doc: SketchDocument;
+  interactionTool: SketchTool;
+  zoom: number;
+  pan: Point;
+  mirrorX: boolean;
+  mirrorY: boolean;
+  symmetryMode: string;
+  symmetryRays: number;
+  selection: Selection | null | undefined;
+  foregroundColor?: string;
+
+  // ── Canvas refs ──
+  displayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  overlayCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  gizmoCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  cursorCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  layerCanvasesRef: React.MutableRefObject<Map<string, HTMLCanvasElement>>;
+  mousePositionRef: React.MutableRefObject<Point>;
+  activeStrokeRef: React.MutableRefObject<ActiveStrokeInfo | null>;
+  runtime?: ToolRuntime;
+
+  // ── Layer canvas ops ──
+  getOrCreateLayerCanvas: (layerId: string) => HTMLCanvasElement;
+  invalidateLayer?: (layerId: string) => void;
+
+  // ── Compositing ──
+  redraw: () => void;
+  redrawDirty: (x: number, y: number, w: number, h: number) => void;
+  requestRedraw: () => void;
+  requestDirtyRedraw: (x: number, y: number, w: number, h: number) => void;
+
+  // ── Overlays ──
+  clearOverlay: () => void;
+  drawSelectionOverlay: () => void;
+  drawOverlayShape: (start: Point, end: Point) => void;
+  drawOverlayGradient: (start: Point, end: Point) => void;
+  drawOverlayCrop: (start: Point, end: Point) => void;
+  drawOverlaySelection: (start: Point, end: Point) => void;
+  drawOverlayLassoPreview: (points: Point[], cursor: Point | null) => void;
+  drawCursor: (clientX: number, clientY: number) => void;
+  clearGizmo: () => void;
+  drawGizmo: (callback: GizmoDrawCallback) => void;
+
+  // ── Coordinate helpers ──
+  screenToCanvas: (clientX: number, clientY: number) => Point;
+
+  // ── Modifier refs ──
+  shiftHeldRef: React.MutableRefObject<boolean>;
+  altHeldRef: React.MutableRefObject<boolean>;
+
+  // ── Symmetry helper ──
+  withMirror: (
+    ctx: CanvasRenderingContext2D,
+    drawFn: (
+      from: Point,
+      to: Point,
+      c: CanvasRenderingContext2D,
+      branchIndex: number
+    ) => void,
+    from: Point,
+    to: Point
+  ) => void;
+
+  // ── Transform preview ──
+  setLayerTransformPreview?: (layerId: string, transform: LayerTransform) => void;
+  clearLayerTransformPreview?: (layerId?: string) => void;
+
+  // ── Selection movement ──
+  setSelectionOriginOverride?: (pos: { x: number; y: number } | null) => void;
+  appendSelectionOverlay?: () => void;
+
+  // ── Lasso / polygon refs ──
+  selectStartRef?: React.MutableRefObject<Point | null>;
+  lassoPointsRef?: React.MutableRefObject<Point[]>;
+
+  // ── Full composite readback ──
+  getFullCompositeImageData?: () => ImageData | null;
+
+  setTransformHoverCursor?: (cursor: string | null) => void;
+}
+
+/**
+ * Build a ToolContext from the given parameters. Pure mapping — no side
+ * effects, no hooks, no state.
+ */
+export function buildToolContext(params: BuildToolContextParams): ToolContext {
+  return {
+    leash: params.leash,
+    doc: params.doc,
+    activeTool: params.interactionTool,
+    zoom: params.zoom,
+    pan: params.pan,
+    mirrorX: params.mirrorX,
+    mirrorY: params.mirrorY,
+    symmetryMode: params.symmetryMode,
+    symmetryRays: params.symmetryRays,
+    selection: params.selection ?? null,
+    displayCanvasRef: params.displayCanvasRef,
+    overlayCanvasRef: params.overlayCanvasRef,
+    gizmoCanvasRef: params.gizmoCanvasRef,
+    cursorCanvasRef: params.cursorCanvasRef,
+    containerRef: params.containerRef,
+    layerCanvasesRef: params.layerCanvasesRef,
+    mousePositionRef: params.mousePositionRef,
+    activeStrokeRef: params.activeStrokeRef,
+    runtime: params.runtime,
+    getOrCreateLayerCanvas: params.getOrCreateLayerCanvas,
+    invalidateLayer: params.invalidateLayer,
+    redraw: params.redraw,
+    redrawDirty: params.redrawDirty,
+    requestRedraw: params.requestRedraw,
+    requestDirtyRedraw: params.requestDirtyRedraw,
+    clearOverlay: params.clearOverlay,
+    drawSelectionOverlay: params.drawSelectionOverlay,
+    drawOverlayShape: params.drawOverlayShape,
+    drawOverlayGradient: params.drawOverlayGradient,
+    drawOverlayCrop: params.drawOverlayCrop,
+    drawOverlaySelection: params.drawOverlaySelection,
+    drawOverlayLassoPreview: params.drawOverlayLassoPreview,
+    drawCursor: params.drawCursor,
+    clearGizmo: params.clearGizmo,
+    drawGizmo: params.drawGizmo,
+    onZoomChange: params.onZoomChange,
+    onPanChange: params.onPanChange,
+    onStrokeStart: params.onStrokeStart,
+    onStrokeEnd: params.onStrokeEnd,
+    onLayerTransformChange: params.onLayerTransformChange,
+    onLayerContentBoundsChange: params.onLayerContentBoundsChange,
+    onBrushSizeChange: params.onBrushSizeChange,
+    onContextMenu: params.onContextMenu,
+    onCropComplete: params.onCropComplete,
+    onEyedropperPick: params.onEyedropperPick,
+    onSelectionChange: params.onSelectionChange,
+    onAutoPickLayer: params.onAutoPickLayer,
+    screenToCanvas: params.screenToCanvas,
+    shiftHeldRef: params.shiftHeldRef,
+    altHeldRef: params.altHeldRef,
+    withMirror: params.withMirror,
+    foregroundColor: params.foregroundColor,
+    setLayerTransformPreview: params.setLayerTransformPreview,
+    clearLayerTransformPreview: params.clearLayerTransformPreview,
+    setSelectionOriginOverride: params.setSelectionOriginOverride,
+    appendSelectionOverlay: params.appendSelectionOverlay,
+    selectStartRef: params.selectStartRef,
+    lassoPointsRef: params.lassoPointsRef,
+    getFullCompositeImageData: params.getFullCompositeImageData,
+    setTransformHoverCursor: params.setTransformHoverCursor,
+  };
+}

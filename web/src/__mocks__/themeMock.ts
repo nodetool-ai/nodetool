@@ -1,10 +1,5 @@
-import { createTheme } from "@mui/material/styles";
-
 /**
- * `createTheme` under Jest derives none of what MUI reads in CSS-variables mode
- * — the `*Channel` strings, the per-component palette slots — so the mock bolts
- * it on. Typing that surface makes a typo in a mock key a build error instead of
- * a component rendering `undefined` where a color belongs.
+ * Plain-object theme mock for unit tests that read theme tokens directly.
  */
 
 /** A palette color slot plus the channel strings `alpha()` reads off it. */
@@ -30,12 +25,12 @@ interface MockLinearProgressBg {
 }
 
 interface MockVarsPalette {
-  grey: Record<string, string>;
-  primary: MockPaletteColor;
+  grey: Record<string, string> & { 900: string };
+  primary: MockPaletteColor & { light: string; contrastText: string };
   secondary: MockPaletteColor;
   info: MockPaletteColor;
   error: MockPaletteColor;
-  warning: MockPaletteColor;
+  warning: MockPaletteColor & { mainChannel: string };
   success: MockPaletteColor;
   divider: string;
   text: {
@@ -172,12 +167,17 @@ interface MockThemeDraft {
   components: Record<string, { styleOverrides: Record<string, object> }>;
   shape: { borderRadius: number };
   rounded: MockRounded;
+  breakpoints: {
+    values: Record<"xs" | "sm" | "md" | "lg" | "xl", number>;
+    up: (key: "xs" | "sm" | "md" | "lg" | "xl" | number) => string;
+    down: (key: "xs" | "sm" | "md" | "lg" | "xl" | number) => string;
+  };
 }
 
 // Create a simple mock theme for testing
-const mockTheme = createTheme({
+const mockTheme = {
   palette: {
-    mode: "dark",
+    mode: "dark" as const,
     primary: {
       main: "#77b4e6"
     },
@@ -198,6 +198,19 @@ const mockTheme = createTheme({
     c_gray5: "#BDBDBD",
     c_gray6: "#D9D9D9"
   },
+  spacing: (factor: number) => `${factor * 8}px`,
+  breakpoints: {
+    values: { xs: 0, sm: 600, md: 900, lg: 1200, xl: 1536 },
+    up: (key: "xs" | "sm" | "md" | "lg" | "xl" | number) => {
+      const vals = { xs: 0, sm: 600, md: 900, lg: 1200, xl: 1536 };
+      return `@media (min-width:${typeof key === "number" ? key : vals[key]}px)`;
+    },
+    down: (key: "xs" | "sm" | "md" | "lg" | "xl" | number) => {
+      const vals = { xs: 0, sm: 600, md: 900, lg: 1200, xl: 1536 };
+      return `@media (max-width:${(typeof key === "number" ? key : vals[key]) - 0.05}px)`;
+    }
+  },
+  shadows: Array(25).fill("none") as string[],
   fontSizeGiant: "22px",
   fontSizeBig: "18px",
   fontSizeNormal: "15px",
@@ -225,7 +238,19 @@ const mockTheme = createTheme({
       gridRow: 4
     }
   }
-});
+} as unknown as MockThemeDraft & {
+  spacing: (factor: number) => string;
+  shadows: string[];
+  fontSizeGiant: string;
+  fontSizeBig: string;
+  fontSizeNormal: string;
+  fontSizeSmall: string;
+  fontSizeSmaller: string;
+  fontFamily1: string;
+  fontFamily2: string;
+  editor: Record<string, string>;
+  virtualScroll: { overscan: Record<string, number> };
+};
 
 // The one seam where the mock stops being a MUI `Theme`; every mutation below
 // is checked against `MockThemeDraft`.
@@ -261,11 +286,11 @@ draft.vars = {
       1000: "#ffffff"
     },
     // Add missing palette properties used by components
-    primary: { main: "#77b4e6", dark: "#5a9ace", light: "#9ccce8" },
+    primary: { main: "#77b4e6", dark: "#5a9ace", light: "#9ccce8", contrastText: "#fff" },
     secondary: { main: "#9c27b0" },
     info: { main: "#2196f3" },
     error: { main: "#f44336" },
-    warning: { main: "#ff9800" },
+    warning: { main: "#ff9800", mainChannel: "255 152 0" },
     success: { main: "#4caf50" },
     divider: "#2f2f2f",
     text: {

@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-web-collection-header-ad4711-sx-1 {
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-collection-header-ad4711-sx-2 {
+    cursor: pointer;
+  }
+  .nt-web-collection-header-ad4711-sx-2:hover {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-collection-header-ad4711-sx-3 {
+    padding: var(--nt-space-md);
+    max-width: 400px;
+  }
+
+  .nt-collection-header-list {
+    margin-top: var(--nt-space-xs);
+    padding-left: var(--nt-space-xl);
+    list-style: disc;
+  }
+}

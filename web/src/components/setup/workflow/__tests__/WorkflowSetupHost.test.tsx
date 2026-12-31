@@ -2,11 +2,10 @@
  * The Workflow host's hand-off at stage `done`. The shell has no step for
  * `done`, so the host is what opens the canvas, whoever wrote the stage.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import userEvent from "@testing-library/user-event";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const emptyModels = {
   models: [],
@@ -79,13 +78,13 @@ const onFinish = jest.fn();
 
 const renderHost = () => {
   const ui = () => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkflowSetupHost
         workflowId="w1"
         onStartFromExample={async () => null}
         onFinish={onFinish}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const view = render(ui());
   return { rerender: () => view.rerender(ui()) };

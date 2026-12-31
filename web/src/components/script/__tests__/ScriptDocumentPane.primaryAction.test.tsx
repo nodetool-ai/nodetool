@@ -4,14 +4,13 @@
  * is not done when the take is stale, so a script whose every line has a take
  * but one of them is out of date still offers *Voice all*.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptTake,
   type VoiceBinding
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import type { DocumentBarRender } from "../../ui_primitives";
 
 jest.mock("../../../trpc/client", () => ({
@@ -21,11 +20,11 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-primary-action";
 const VOICE: VoiceBinding = {
@@ -74,13 +73,13 @@ const documentBar: DocumentBarRender = (slots) => (
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane
         scriptId={SCRIPT_ID}
         readOnly={false}
         documentBar={documentBar}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptDocumentPane document bar primary action", () => {

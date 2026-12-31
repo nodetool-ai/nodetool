@@ -1,0 +1,74 @@
+@layer nt.editors {
+  .nt-web-animation-state-node-99158e-sx-1 {
+    width: 168px;
+    border-radius: var(--nt-radius-node);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    overflow: hidden;
+    transition: border-color var(--nt-motion-normal) ease, box-shadow var(--nt-motion-normal) ease;
+  }
+  .nt-web-animation-state-node-99158e-sx-1[data-any="true"] {
+    background-color: var(--nt-color-surface-overlay);
+  }
+  .nt-web-animation-state-node-99158e-sx-1[data-selected="true"] {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 2px var(--nt-color-selection);
+  }
+  .nt-web-animation-state-node-99158e-sx-1[data-live="current"] {
+    border-color: var(--nt-color-success);
+    box-shadow: 0 0 0 2px var(--nt-color-success);
+  }
+  .nt-web-animation-state-node-99158e-sx-1[data-live="previous"] {
+    border-style: dashed;
+    border-color: var(--nt-color-warning);
+    box-shadow: 0 0 0 2px var(--nt-color-warning);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-animation-state-node-99158e-sx-1 {
+      transition: none;
+    }
+  }
+
+  .nt-web-animation-state-node-99158e-sx-2 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-animation-state-node-header {
+    background-color: var(--nt-color-surface);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-animation-state-node-99158e-sx-1[data-any="true"] .nt-animation-state-node-header {
+    background-color: transparent;
+    border-bottom: none;
+  }
+
+  .nt-web-animation-state-node-99158e-sx-3 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-mono);
+    line-height: 1.35;
+    flex: 1;
+    min-width: 0;
+    color: var(--nt-color-text);
+  }
+  .nt-web-animation-state-node-99158e-sx-1[data-any="true"] .nt-web-animation-state-node-99158e-sx-3 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-animation-state-node-99158e-sx-4 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-animation-state-node-99158e-sx-1[data-live="current"] .nt-animation-state-node-status {
+    color: var(--nt-color-success);
+  }
+  .nt-web-animation-state-node-99158e-sx-1[data-live="previous"] .nt-animation-state-node-status {
+    color: var(--nt-color-warning);
+  }
+}

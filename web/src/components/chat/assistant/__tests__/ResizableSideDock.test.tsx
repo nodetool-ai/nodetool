@@ -1,9 +1,9 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
 import type { ComponentProps } from "react";
 
 import ResizableSideDock from "../ResizableSideDock";
@@ -12,11 +12,11 @@ function renderDock(
   props: Partial<ComponentProps<typeof ResizableSideDock>> = {}
 ) {
   return render(
-    <ThemeProvider theme={createTheme({ cssVariables: true })}>
+    <ThemeRoot>
       <ResizableSideDock storageKey="test-dock" {...props}>
         <div>panel</div>
       </ResizableSideDock>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

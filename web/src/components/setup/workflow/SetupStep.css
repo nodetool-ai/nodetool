@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-setup-step-e9ddbd-sx-1 {
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+    padding-top: var(--nt-space-lg);
+  }
+}

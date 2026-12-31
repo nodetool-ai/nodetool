@@ -1,4 +1,4 @@
-import {reflowGenerated, voiceoverTrackId, transcriptEndMs, rippleDeleteRange} from '../../../../../web/src/stores/timeline/transcriptOps.ts';
+import {reflowGenerated, voiceoverTrackId, transcriptEndMs, rippleDeleteRange} from '../../../../../packages/timeline-editor/src/stores/transcriptOps.ts';
 import {makeClip, makeTrack} from '../../../../../packages/timeline/src/defaults.ts';
 import {writeFileSync} from 'node:fs';
 const clips = [

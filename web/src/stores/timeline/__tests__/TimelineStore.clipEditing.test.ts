@@ -1,6 +1,6 @@
 import { describe, it, expect } from "@jest/globals";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 const PPQ = 960;
 

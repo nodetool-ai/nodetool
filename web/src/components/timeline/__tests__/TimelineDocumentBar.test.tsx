@@ -1,28 +1,27 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 
-import { TimelineDocumentBar } from "../TimelineDocumentBar";
+import { TimelineDocumentBar } from "../../../editor_host/timeline/components/TimelineDocumentBar";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import { useTimelineStoreApi } from "../../../stores/timeline/TimelineStore";
-import type { TimelineLiveSession } from "../../../stores/timeline/timelineLiveSession";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
+import type { TimelineLiveSession } from "../../../editor_host/timeline/timelineLiveSession";
 
 type BarProps = Partial<React.ComponentProps<typeof TimelineDocumentBar>>;
 
 const renderTopBar = (props: BarProps) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TimelineDocumentBar title="Cut" {...props} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("TimelineDocumentBar overflow menu", () => {
@@ -184,6 +183,7 @@ describe("TimelineDocumentBar actions", () => {
     const mockSession = {
       sequenceId: "seq-live",
       isDisposed: () => false,
+      hasPendingMutations: () => false,
       getHistorySummary: () => ({
         undoDepth: 2,
         redoDepth: 1,
@@ -208,11 +208,11 @@ describe("TimelineDocumentBar actions", () => {
     };
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider>
           <Harness />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const undoBtn = await screen.findByRole("button", { name: "Undo" });

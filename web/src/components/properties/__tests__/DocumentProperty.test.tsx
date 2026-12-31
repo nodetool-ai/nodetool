@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { PropertyProps } from "../../node/PropertyInput.types";
 import { MemoryRouter } from "react-router-dom";
 import type { Asset } from "../../../stores/ApiTypes";
@@ -72,7 +71,7 @@ import DocumentProperty from "../DocumentProperty";
 const renderWithTheme = (component: React.ReactNode) =>
   render(
     <MemoryRouter initialEntries={["/workspace"]}>
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     </MemoryRouter>
   );
 

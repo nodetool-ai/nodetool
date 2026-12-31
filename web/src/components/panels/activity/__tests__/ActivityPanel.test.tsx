@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import ActivityPanel, { orderGenerations } from "../ActivityPanel";
 import type { Job } from "../../../../stores/ApiTypes";
 import {
@@ -84,9 +83,9 @@ const job = (id: string, status: string, extra: Partial<Job> = {}): Job =>
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ActivityPanel workflowId={null} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const tileTitles = () =>

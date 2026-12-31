@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import type { SamplerMidiInstrument } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { trpcClient } from "../../../../trpc/client";
-import SamplerInstrumentEditor from "../SamplerInstrumentEditor";
+import SamplerInstrumentEditor from "../../../../editor_host/timeline/components/Tracks/SamplerInstrumentEditor";
 
 jest.mock("../../../../trpc/client", () => ({
   trpcClient: {
@@ -59,9 +58,9 @@ it("adds a recording as a drum, remaps its key, selects gated playback and remov
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Editor />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   await waitFor(() =>
@@ -149,7 +148,7 @@ it("filters audio assets on the server and follows cursors across pages", async 
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SamplerInstrumentEditor
           instrument={{
             type: "sampler",
@@ -161,7 +160,7 @@ it("filters audio assets on the server and follows cursors across pages", async 
           }}
           onChange={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

@@ -4,12 +4,12 @@ import {
   denoiseSlotId,
   isDenoiseSourceClip,
   previewClipSourceTimeSec
-} from "../denoiseSources";
+} from "@nodetool-ai/timeline-editor/preview";
 import {
   bindVideoSlots,
   videoSlotKey,
   type VideoSlotBinding
-} from "../videoSlotPool";
+} from "@nodetool-ai/timeline-editor/preview";
 it("uses independent bounded source slots without changing the document", () => {
   const clip = makeClip({
     id: "c",

@@ -4,6 +4,7 @@
 import React, { Suspense, lazy } from "react";
 import { FlexColumn, LoadingSpinner, SPACING } from "../ui_primitives";
 import type { Asset } from "../../stores/ApiTypes";
+import "./LazyPDFViewer.css";
 
 const PDFViewer = lazy(() =>
   import("./PDFViewer").then((module) => ({
@@ -21,7 +22,7 @@ const PDFViewerLoadingFallback: React.FC = () => (
     align="center"
     justify="center"
     gap={SPACING.md}
-    sx={{ height: "300px" }}
+    className="nt-web-lazy-pdfviewer-2f599f-sx-1"
   >
     <LoadingSpinner size="medium" text="Loading PDF viewer" />
   </FlexColumn>

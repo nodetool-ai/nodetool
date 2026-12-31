@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-voices-step-0578cb-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-voices-step-0578cb-sx-2 {
+    width: 100%;
+    max-width: 720px;
+  }
+}

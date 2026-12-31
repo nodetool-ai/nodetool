@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 import type {
   WorkspaceTab,
@@ -10,7 +9,7 @@ import type {
 import { tabId, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { useAssetById } from "../../serverState/useAssetById";
 import AudioViewer from "../asset_viewer/AudioViewer";
-import AudioSampleEditor from "../audio_editor/AudioSampleEditor";
+import AudioSampleEditor from "../../editor_host/AudioSampleEditor";
 import {
   Box,
   FlexColumn,
@@ -21,6 +20,7 @@ import {
 import AssetAgentPanel from "./AssetAgentPanel";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import "./AudioSurface.css";
 
 const ASSISTANT_WIDTH = 340;
 
@@ -45,8 +45,7 @@ interface AudioSurfaceProps {
  */
 const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const { data: asset, isPending, refetch } = useAssetById(refId);
   const [editorOpened, setEditorOpened] = useState(mode === "edit");
   const [assistantOpen, setAssistantOpen] = useState(true);
@@ -82,16 +81,12 @@ const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
     <>
       {editorOpened && (
         <FlexColumn
-          sx={{
-            width: "100%",
-            height: "100%",
-            minHeight: 0,
-            display: mode === "edit" ? "flex" : "none"
-          }}
+          data-hidden={mode !== "edit" ? "true" : undefined}
+          className="nt-web-audio-surface-4c07bc-sx-1"
         >
           {barHost}
-          <FlexRow sx={{ flex: 1, minHeight: 0 }}>
-            <Box sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          <FlexRow className="nt-web-audio-surface-4c07bc-sx-2">
+            <Box className="nt-web-audio-surface-4c07bc-sx-3">
               <AudioSampleEditor
                 asset={asset}
                 active={active && mode === "edit"}
@@ -107,7 +102,7 @@ const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
               >
                 <FlexColumn
                   fullWidth
-                  sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+                  className="nt-web-audio-surface-4c07bc-sx-4"
                 >
                   <AssetAgentPanel
                     type="audio"

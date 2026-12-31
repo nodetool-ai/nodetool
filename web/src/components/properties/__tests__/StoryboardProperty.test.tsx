@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockUseStoryboards = jest.fn();
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboards", () => ({
   useStoryboards: () => mockUseStoryboards()
 }));
 
@@ -24,7 +23,7 @@ const renderProperty = (
 ): ReturnType<typeof render> =>
   render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardProperty
           property={{
             name: "storyboard",
@@ -40,7 +39,7 @@ const renderProperty = (
           value={value}
           onChange={onChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 

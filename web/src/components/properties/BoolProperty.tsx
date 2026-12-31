@@ -3,7 +3,7 @@ import { PropertyProps } from "../node/PropertyInput";
 import { memo, useCallback } from "react";
 import isEqual from "../../utils/isEqual";
 import { NodeSwitch } from "../editor_ui";
-import { BORDER_RADIUS } from "../ui_primitives";
+import "./BoolProperty.css";
 
 const BoolProperty = (props: PropertyProps<boolean>) => {
   const { property, value, changed, onChange } = props;
@@ -15,17 +15,7 @@ const BoolProperty = (props: PropertyProps<boolean>) => {
   }, [onChange]);
 
   return (
-    <div
-      className="bool-property"
-      style={{
-        position: "relative",
-        padding: 0,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "flex-start",
-        borderRadius: BORDER_RADIUS.xs,
-      }}
-    >
+    <div className="bool-property">
       <PropertyLabel
         name={property.name}
         description={property.description}

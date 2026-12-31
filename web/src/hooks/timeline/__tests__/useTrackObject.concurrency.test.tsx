@@ -8,10 +8,10 @@ import {
 import {
   createTimelineInstance,
   TimelineProvider
-} from "../../../stores/timeline/TimelineInstance";
+} from "../../../editor_host/timeline/TimelineInstance";
 import { trpcClient } from "../../../trpc/client";
 import { restFetch } from "../../../lib/rest-fetch";
-import { useTrackObject, type TrackObjectSelection } from "../useTrackObject";
+import { useTrackObject, type TrackObjectSelection } from "../../../editor_host/timeline/hooks/useTrackObject";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {

@@ -113,6 +113,8 @@ void concurrentStartsIncompatibleDatabase() {
     require(started.clients.empty() && started.errors.size() == 4, "no client connects to a newer database");
     for (const auto& error : started.errors) {
         require(error.code == Errc::SchemaMismatch, "each start answers SchemaMismatch: " + describe(error));
+        require(error.message.find(std::string("(daemon: ") + NODETOOL_DAEMON_BIN + ")") != std::string::npos,
+                "SchemaMismatch names resolved daemon binary: " + error.message);
     }
     require(!lockHeld(f.dir), "no daemon stays on the newer database");
     require(!fs::exists(f.dir / "daemon.json"), "no daemon.json for a daemon that did not serve");

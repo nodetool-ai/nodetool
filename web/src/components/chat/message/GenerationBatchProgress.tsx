@@ -7,38 +7,19 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import ScheduleIcon from "@mui/icons-material/Schedule";
+import { ExpandMoreIcon, CheckCircleOutlineIcon, ErrorOutlineIcon, ScheduleIcon } from "@nodetool-ai/ui/icons";
 import type { GenerationBatchItem } from "@nodetool-ai/protocol";
 
 import {
   useGenerationBatchStore,
   type GenerationBatchState
 } from "../../../stores/GenerationBatchStore";
-import {
-  Box,
-  Caption,
-  Collapse,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  ProgressBar,
-  ResponsiveImage,
-  Text,
-  VideoPlayer,
-  AudioPlayback,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  reducedMotion
-} from "../../ui_primitives";
+import { Box, Caption, Collapse, FlexColumn, FlexRow, LoadingSpinner, ProgressBar, ResponsiveImage, Text, VideoPlayer, AudioPlayback, BORDER_RADIUS, SPACING } from "../../ui_primitives";
 import { generationBatchProgress } from "../../../utils/generationBatchProgress";
 import { formatDuration } from "../../../utils/formatUtils";
 import { isRecord } from "../../../utils/typePredicates";
+import "./GenerationBatchProgress.css";
 
-const THUMB_HEIGHT = 72;
 const TICK_MS = 1000;
 
 /** The final batch a finished call returned, or null when its result has none. */
@@ -66,10 +47,8 @@ const StatusIcon: React.FC<{ status: GenerationBatchItem["status"] }> = ({ statu
   return (
     <Icon
       aria-hidden
-      sx={{
-        fontSize: "inherit",
-        color: status === "completed" ? "success.main" : status === "failed" ? "error.main" : "text.disabled"
-      }}
+      data-status={status}
+      className="nt-web-generation-batch-progress-5d23a8-sx-1"
     />
   );
 };
@@ -82,13 +61,13 @@ const ItemPreview: React.FC<{ item: GenerationBatchItem }> = ({ item }) => {
   }
   if (kind === "video" || item.tool === "generate_video" || item.tool === "animate_image" || item.tool === "generate_video_from_references") {
     return (
-      <Box sx={{ width: THUMB_HEIGHT * 2, borderRadius: BORDER_RADIUS.sm, overflow: "hidden" }}>
+      <Box className="nt-web-generation-batch-progress-5d23a8-sx-2">
         <VideoPlayer locator={item.uri} label={item.label} muted loop hoverControls />
       </Box>
     );
   }
   return (
-    <Box sx={{ width: THUMB_HEIGHT, height: THUMB_HEIGHT }}>
+    <Box className="nt-generation-batch-thumb">
       <ResponsiveImage
         locator={item.uri}
         preferThumbnail
@@ -111,27 +90,27 @@ const ItemRow: React.FC<{ item: GenerationBatchItem; now: number }> = ({ item, n
   const model = [item.provider, item.model].filter(Boolean).join(":");
   return (
     <FlexRow gap={SPACING.sm} align="flex-start" fullWidth>
-      <FlexRow align="center" sx={{ pt: SPACING.xxs, flexShrink: 0 }}>
+      <FlexRow align="center" className="nt-web-generation-batch-progress-5d23a8-sx-3">
         <StatusIcon status={item.status} />
       </FlexRow>
-      <FlexColumn gap={SPACING.xxs} sx={{ minWidth: 0, flex: 1 }}>
+      <FlexColumn gap={SPACING.xxs} className="nt-web-generation-batch-progress-5d23a8-sx-4">
         <FlexRow gap={SPACING.sm} align="center" fullWidth>
-          <Text size="small" truncate sx={{ minWidth: 0 }}>
+          <Text size="small" truncate className="nt-web-generation-batch-progress-5d23a8-sx-5">
             {item.label}
           </Text>
-          <Box sx={{ flex: 1 }} />
-          <Caption component="span" sx={{ flexShrink: 0 }}>
+          <Box className="nt-web-generation-batch-progress-5d23a8-sx-6" />
+          <Caption component="span" className="nt-web-generation-batch-progress-5d23a8-sx-7">
             {t(`generationBatch.status.${item.status}`)} · {timing}
           </Caption>
         </FlexRow>
         {model ? <Caption component="span">{model}</Caption> : null}
         {item.prompt ? (
-          <Caption component="span" sx={{ color: "text.secondary" }}>
+          <Caption component="span" className="nt-web-generation-batch-progress-5d23a8-sx-8">
             {item.prompt}
           </Caption>
         ) : null}
         {item.error ? (
-          <Caption component="span" sx={{ color: "error.main" }}>
+          <Caption component="span" className="nt-web-generation-batch-progress-5d23a8-sx-9">
             {item.error}
           </Caption>
         ) : null}
@@ -183,7 +162,7 @@ export const GenerationBatchProgress: React.FC<GenerationBatchProgressProps> = (
         : t("generationBatch.remaining", { time: seconds(progress.remainingSeconds) });
 
   return (
-    <FlexColumn gap={SPACING.xs} fullWidth sx={{ mt: SPACING.xs }}>
+    <FlexColumn gap={SPACING.xs} fullWidth className="nt-web-generation-batch-progress-5d23a8-sx-10">
       <FlexColumn
         gap={SPACING.xs}
         fullWidth
@@ -193,35 +172,23 @@ export const GenerationBatchProgress: React.FC<GenerationBatchProgressProps> = (
         aria-label={open ? t("generationBatch.hideRequests") : t("generationBatch.showRequests")}
         onClick={toggle}
         onKeyDown={onKeyDown}
-        sx={{
-          cursor: "pointer",
-          borderRadius: BORDER_RADIUS.sm,
-          p: SPACING.xs,
-          mx: -SPACING.xs,
-          "&:hover": { bgcolor: "action.hover" },
-          "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }
-        }}
+        className="nt-web-generation-batch-progress-5d23a8-sx-11"
       >
         <FlexRow gap={SPACING.sm} align="center" fullWidth>
           <Text size="small" component="span">
             {t("generationBatch.summary", { done: progress.done, total: progress.total })}
           </Text>
           {progress.failed > 0 ? (
-            <Caption component="span" sx={{ color: "error.main" }}>
+            <Caption component="span" className="nt-web-generation-batch-progress-5d23a8-sx-9">
               {t("generationBatch.failedCount", { count: progress.failed })}
             </Caption>
           ) : null}
-          <Box sx={{ flex: 1 }} />
+          <Box className="nt-web-generation-batch-progress-5d23a8-sx-6" />
           {status ? <Caption component="span">{status}</Caption> : null}
           <ExpandMoreIcon
             aria-hidden
-            sx={{
-              fontSize: "inherit",
-              color: "text.disabled",
-              transform: open ? "rotate(180deg)" : "none",
-              transition: MOTION.transform,
-              ...reducedMotion({ transition: MOTION.none })
-            }}
+            data-open={open ? "true" : undefined}
+            className="nt-web-generation-batch-progress-5d23a8-sx-12"
           />
         </FlexRow>
         <ProgressBar

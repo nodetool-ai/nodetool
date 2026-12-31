@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import ReactDOM from "react-dom";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { I18nextProvider } from "react-i18next";
 
 import { createAppI18n } from "../../../i18n/i18n";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 import { PlanReview } from "../PlanReview";
 import { SetupFlow } from "../SetupFlow";
@@ -52,9 +51,9 @@ const flow = (
   config: SetupFlowConfig<Stage>,
   onChangeFlow?: () => void | Promise<void>
 ) => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <SetupFlow<Stage> config={config} onChangeFlow={onChangeFlow} />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 const renderFlow = (
@@ -297,7 +296,7 @@ describe("SetupFlow", () => {
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SetupFlow<Stage>
           config={{
             labels: { title: "What's your story?" },
@@ -306,7 +305,7 @@ describe("SetupFlow", () => {
             onStageChange
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
   });
@@ -318,7 +317,7 @@ describe("SetupFlow", () => {
     ).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SetupFlow<Stage>
           config={{
             labels: { title: "What's your story?" },
@@ -327,7 +326,7 @@ describe("SetupFlow", () => {
             onStageChange
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByRole("button", { name: "Generate your storyboard" })
@@ -928,7 +927,7 @@ describe("SetupFlow", () => {
   it("keeps the flow noun capitalized in the German question", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <I18nextProvider i18n={createAppI18n("de")}>
           <SetupFlow<Stage>
             config={{
@@ -940,7 +939,7 @@ describe("SetupFlow", () => {
             onChangeFlow={jest.fn()}
           />
         </I18nextProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Ablauf ändern" }));
@@ -1194,8 +1193,12 @@ describe("SetupFlow", () => {
 
     const primary = screen.getByRole("button", { name: "Continue" });
     await user.click(primary);
+    // jsdom ignores .blur() on a disabled button; bounce through an enabled
+    // control so document.activeElement drops to document.body as in a browser.
     act(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      cancel.focus();
+      cancel.blur();
     });
     expect(document.body).toHaveFocus();
     await act(async () => {
@@ -1410,7 +1413,7 @@ describe("SetupFlow", () => {
 
   it("renders nothing for a stage outside the flow", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SetupFlow<Stage>
           config={{
             labels: { title: "What's your story?" },
@@ -1419,7 +1422,7 @@ describe("SetupFlow", () => {
             onStageChange: jest.fn()
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(container).toBeEmptyDOMElement();
   });

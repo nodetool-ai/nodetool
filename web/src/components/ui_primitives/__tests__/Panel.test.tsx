@@ -1,17 +1,28 @@
+import { ThemeRoot, Panel } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { Panel } from "../Panel";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 import { firstElement } from "../../../test-utils/doubles";
+
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("Panel", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -76,8 +87,9 @@ describe("Panel", () => {
         </Panel>
       );
 
-      const panel = container.querySelector("[class*=\"MuiBox-root\"]");
+      const panel = container.querySelector(".nt-panel");
       expect(panel).toBeInTheDocument();
+      expect(container.querySelector(".nt-panel__header")).not.toBeInTheDocument();
     });
   });
 
@@ -180,7 +192,10 @@ describe("Panel", () => {
       );
 
       const panel = firstElement(container);
-      expect(panel).toHaveStyle({ border: "1px solid #2f2f2f" });
+      expect(panel).toHaveClass("nt-panel", "nt-panel--bordered");
+      expect(cssRuleBody(compositeSurfacesCss, ".nt-panel--bordered")).toContain(
+        "border: 1px solid var(--nt-color-divider)"
+      );
     });
 
     it("does not apply border when bordered is false", () => {
@@ -191,7 +206,8 @@ describe("Panel", () => {
       );
 
       const panel = firstElement(container);
-      expect(panel).not.toHaveStyle({ border: "1px solid #2f2f2f" });
+      expect(panel).toHaveClass("nt-panel");
+      expect(panel).not.toHaveClass("nt-panel--bordered");
     });
   });
 
@@ -204,7 +220,10 @@ describe("Panel", () => {
       );
 
       const panel = firstElement(container);
-      expect(panel).toHaveStyle({ backgroundColor: "#232323" });
+      expect(panel).toHaveClass("nt-panel", "nt-panel--bg-paper");
+      expect(cssRuleBody(compositeSurfacesCss, ".nt-panel--bg-paper")).toContain(
+        "background-color: var(--nt-color-surface)"
+      );
     });
 
     it("applies default background", () => {
@@ -215,7 +234,10 @@ describe("Panel", () => {
       );
 
       const panel = firstElement(container);
-      expect(panel).toHaveStyle({ backgroundColor: "#202020" });
+      expect(panel).toHaveClass("nt-panel", "nt-panel--bg-default");
+      expect(cssRuleBody(compositeSurfacesCss, ".nt-panel--bg-default")).toContain(
+        "background-color: var(--nt-color-bg)"
+      );
     });
 
     it("applies paper background", () => {
@@ -226,7 +248,7 @@ describe("Panel", () => {
       );
 
       const panel = firstElement(container);
-      expect(panel).toBeInTheDocument();
+      expect(panel).toHaveClass("nt-panel", "nt-panel--bg-paper");
     });
 
     it("applies transparent background", () => {
@@ -237,7 +259,10 @@ describe("Panel", () => {
       );
 
       const panel = firstElement(container);
-      expect(panel).toBeInTheDocument();
+      expect(panel).toHaveClass("nt-panel", "nt-panel--bg-transparent");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-panel--bg-transparent")
+      ).toContain("background-color: transparent");
     });
   });
 
@@ -362,11 +387,11 @@ describe("Panel", () => {
       );
 
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Panel title="Collapsible" collapsible collapsed={true}>
             <div>Content</div>
           </Panel>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       expect(screen.getByRole("button", { name: "Expand" })).toHaveAttribute(
         "aria-expanded",

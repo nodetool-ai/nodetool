@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import MediaChatComposer from "../MediaChatComposer";
-import mockTheme from "../../../../__mocks__/themeMock";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import useMediaGenerationStore from "../../../../stores/MediaGenerationStore";
 import { useChatDraftStore } from "../../../../stores/ChatDraftStore";
@@ -213,7 +212,7 @@ const renderComposer = (
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaChatComposer
           isLoading={false}
           isStreaming={false}
@@ -221,7 +220,7 @@ const renderComposer = (
           threadId={THREAD_ID}
           {...overrides}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -694,10 +693,10 @@ describe("MediaChatComposer", () => {
     const onSendMessage = jest.fn();
     renderComposer(onSendMessage);
 
-    const send = screen.getByRole("button", { name: /^send$/i });
-    expect(send).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled();
 
     await user.type(promptBox(), "hello there");
+    const send = screen.getByRole("button", { name: /^send$/i });
     expect(send).toBeEnabled();
     await user.click(send);
 

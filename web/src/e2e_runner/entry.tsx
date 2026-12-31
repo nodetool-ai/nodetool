@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Standalone entry point for the E2E workflow test runner.
  * Mounts E2ERunnerApp. The suite manifest is fetched from /e2e-suite/manifest.json
@@ -6,8 +5,7 @@
  */
 import ReactDOM from "react-dom/client";
 
-import "@xyflow/react/dist/style.css";
-import "../styles/vars.css";
+import "../styles/bootstrap.css";
 import "../styles/base.css";
 import "../styles/nodes.css";
 import "../styles/properties.css";

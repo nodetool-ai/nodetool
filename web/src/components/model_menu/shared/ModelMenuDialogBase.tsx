@@ -1,7 +1,6 @@
-import { useTheme } from "@mui/material/styles";
-
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 import {
   MCP_OAUTH_PRESETS,
   PROVIDER_IDS,
@@ -9,8 +8,6 @@ import {
 } from "@nodetool-ai/protocol";
 import { isProduction } from "../../../lib/env";
 import { isCloudProfile } from "../../../lib/runtimeConfig";
-import type { PopoverOrigin } from "@mui/material";
-import { useMediaQuery } from "@mui/material";
 import {
   Tooltip,
   Caption,
@@ -24,7 +21,6 @@ import {
   Text,
   EditorButton,
   EmptyState,
-  ListItemButton,
   SPACING
 } from "../../ui_primitives";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
@@ -34,14 +30,10 @@ import {
 } from "../../../utils/providerDisplay";
 import { capabilityForModelType, useModelProviderSetup } from "../../../hooks/useModelProviderSetup";
 import type { OnboardingCapability } from "../../../stores/ProviderOnboardingStore";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import KeyIcon from "@mui/icons-material/VpnKey";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { AddOutlinedIcon as AddIcon, VpnKeyIcon as KeyIcon, WarningAmberIcon, RefreshIcon, CloseOutlinedIcon as CloseIcon, StarBorderIcon as StarIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
 
-import StarIcon from "@mui/icons-material/StarBorder"; // Favorite
-import HistoryIcon from "@mui/icons-material/History"; // Recent
+ // Favorite
+ // Recent
 import SearchInput from "../../search/SearchInput";
 import ModelFiltersBar from "../ModelFiltersBar";
 import ProviderList from "../ProviderList";
@@ -89,6 +81,7 @@ import {
   nextAvailableIndex
 } from "../../../utils/modelMenuNavigation";
 import type { ModelPack, UnifiedModel } from "../../../stores/ApiTypes";
+import "./ModelMenuDialogBase.css";
 
 interface ModelMenuBaseProps<TModel extends ModelSelectorModel> {
   open: boolean;
@@ -141,11 +134,15 @@ interface ModelMenuBaseProps<TModel extends ModelSelectorModel> {
   localCapabilities?: readonly string[];
 }
 
+interface PopoverOrigin {
+  vertical: "top" | "center" | "bottom" | number;
+  horizontal: "left" | "center" | "right" | number;
+}
+
 const EMPTY_MODELS: never[] = [];
 
 const POPOVER_WIDTH = 640;
 const POPOVER_HEIGHT = 560;
-const SIDEBAR_WIDTH = 176;
 
 const ACCOUNT_PROVIDER_CAPABILITIES: Readonly<
   Record<string, readonly OnboardingCapability[]>
@@ -202,10 +199,9 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     isLoading: isLoading || isFetching
   });
   const isError = !!fetchedError;
-  const theme = useTheme();
   // Below `sm` the 640x560 popover no longer fits, so the menu takes over the
   // whole viewport and the provider rail becomes a horizontal strip.
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useBreakpointDown("sm");
 
   const setSearch = storeHook((s) => s.setSearch);
   const search = storeHook((s) => s.search);
@@ -904,23 +900,10 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
 
   const modelPane = (
     <FlexColumn
-      sx={{
-        flex: 1,
-        minWidth: 0,
-        minHeight: 0
-      }}
+      className="nt-web-model-menu-dialog-base-496d4a-sx-1"
     >
       {modelPacks.length > 0 && (
-        <Box
-          sx={{
-            px: SPACING.lg,
-            pt: SPACING.md,
-            maxHeight: 180,
-            overflowY: "auto",
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
-        >
+        <Box className="nt-web-model-menu-dialog-base-496d4a-sx-2">
           {modelPacks.map((pack) => (
             <ModelPackCard
               key={pack.id}
@@ -930,7 +913,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
           ))}
         </Box>
       )}
-      <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+      <Box className="nt-web-model-menu-dialog-base-496d4a-sx-3">
         {selectedInstall && !customView ? (
           selectedInstall.status === "installing" ? (
             <EmptyState
@@ -1044,28 +1027,20 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
   // Mobile stacks a chip strip above the list; desktop keeps a sidebar. A
   // click in either leaves the Favorites or Recent view for the provider.
   const body = isMobile ? (
-    <FlexColumn sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+    <FlexColumn className="nt-web-model-menu-dialog-base-496d4a-sx-3">
       <Box
         onClickCapture={handleRailClickCapture}
-        sx={{
-          flexShrink: 0,
-          borderBottom: `1px solid ${theme.vars.palette.divider}`
-        }}
+        className="nt-web-model-menu-dialog-base-496d4a-sx-4"
       >
         {providerRail}
       </Box>
       {modelPane}
     </FlexColumn>
   ) : (
-    <FlexRow sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+    <FlexRow className="nt-web-model-menu-dialog-base-496d4a-sx-3">
       <FlexColumn
         onClickCapture={handleRailClickCapture}
-        sx={{
-          width: SIDEBAR_WIDTH,
-          flexShrink: 0,
-          minHeight: 0,
-          borderRight: `1px solid ${theme.vars.palette.divider}`
-        }}
+        className="nt-web-model-menu-dialog-base-496d4a-sx-5"
       >
         {providerRail}
       </FlexColumn>
@@ -1091,9 +1066,6 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
         paper: {
           // The picker is a menu with a search box, so it keeps the
           // Popover's menu surface. Full screen on a phone drops the frame.
-          sx: isMobile
-            ? { borderRadius: 0, border: 0, boxShadow: "none" }
-            : undefined,
           style: {
             width: isMobile ? "100vw" : `${POPOVER_WIDTH}px`,
             height: isMobile ? "100dvh" : `${POPOVER_HEIGHT}px`,
@@ -1105,7 +1077,8 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
             paddingTop: isMobile ? "env(safe-area-inset-top, 0px)" : undefined,
             paddingBottom: isMobile
               ? "env(safe-area-inset-bottom, 0px)"
-              : undefined
+              : undefined,
+            ...(isMobile ? { borderRadius: 0, border: 0, boxShadow: "none" } : undefined)
           }
         }
       }}
@@ -1115,12 +1088,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
           gap={SPACING.md}
           align="center"
           justify="space-between"
-          sx={{
-            px: SPACING.lg,
-            py: SPACING.md,
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-model-menu-dialog-base-496d4a-sx-6"
         >
           <Text weight={500} truncate>
             {dialogTitle}
@@ -1138,14 +1106,9 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       <FlexRow
         gap={SPACING.xs}
         align="center"
-        sx={{
-          px: SPACING.lg,
-          py: SPACING.md,
-          borderBottom: `1px solid ${theme.vars.palette.divider}`,
-          flexShrink: 0
-        }}
+        className="nt-web-model-menu-dialog-base-496d4a-sx-6"
       >
-        <Box sx={{ flex: 1, minWidth: 0, mr: SPACING.sm }}>
+        <Box className="nt-web-model-menu-dialog-base-496d4a-sx-7">
           <SearchInput
             onSearchChange={handleSearchChange}
             placeholder={dialogSearchPlaceholder}
@@ -1174,11 +1137,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
         <FlexRow
           gap={SPACING.md}
           align="center"
-          sx={{
-            px: SPACING.lg,
-            py: SPACING.sm,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-model-menu-dialog-base-496d4a-sx-8"
         >
           {(isLoading || isFetching) && (
             <LoadingSpinner
@@ -1210,13 +1169,13 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
                 gap={SPACING.xs}
                 align="center"
                 tabIndex={0}
-                sx={{ cursor: "help" }}
+                className="nt-web-model-menu-dialog-base-496d4a-sx-9"
               >
                 <WarningAmberIcon
                   fontSize="small"
-                  sx={{ color: "warning.main" }}
+                  className="nt-web-model-menu-dialog-base-496d4a-sx-10"
                 />
-                <Caption sx={{ color: "warning.main" }}>
+                <Caption className="nt-web-model-menu-dialog-base-496d4a-sx-10">
                   {t("screen_modelMenu.providerFailedToLoad", { count: providerErrors.length })}
                 </Caption>
               </FlexRow>
@@ -1226,39 +1185,29 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       </Collapse>
 
       {showAddKeyRow && (
-        <ListItemButton
-          className="model-menu__add-key"
+        <Box
+          component="button"
+          type="button"
+          className="model-menu__add-key nt-web-model-menu-dialog-base-496d4a-sx-11"
           onClick={() => handleConnectProvider(null)}
-          sx={{
-            flexShrink: 0,
-            gap: SPACING.md,
-            px: SPACING.lg,
-            py: SPACING.sm,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
         >
-          <KeyIcon fontSize="small" sx={{ color: "primary.main" }} />
-          <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
+          <KeyIcon fontSize="small" className="nt-web-model-menu-dialog-base-496d4a-sx-12" />
+          <FlexColumn className="nt-web-model-menu-dialog-base-496d4a-sx-13">
             <Text weight={500}>{t("screen_modelMenu.addApiKey")}</Text>
-            <Caption sx={{ color: "text.secondary" }}>
+            <Caption className="nt-web-model-menu-dialog-base-496d4a-sx-14">
               {t("screen_modelMenu.addApiKeyDescription")}
             </Caption>
           </FlexColumn>
-        </ListItemButton>
+        </Box>
       )}
 
       {body}
       <FlexRow
         justify="space-between"
         align="center"
-        sx={{
-          px: SPACING.lg,
-          py: SPACING.sm,
-          flexShrink: 0,
-          borderTop: `1px solid ${theme.vars.palette.divider}`
-        }}
+        className="nt-web-model-menu-dialog-base-496d4a-sx-15"
       >
-        <Caption sx={{ color: "text.secondary" }}>{t("screen_modelMenu.missingProvider")}</Caption>
+        <Caption className="nt-web-model-menu-dialog-base-496d4a-sx-14">{t("screen_modelMenu.missingProvider")}</Caption>
         <EditorButton
           variant="text"
           size="small"

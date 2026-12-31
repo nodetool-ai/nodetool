@@ -3,11 +3,10 @@
  * be told apart, so each row shows the node's namespace under its title.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import NodeLibraryRow from "../NodeLibraryRow";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 
 const makeNode = (nodeType: string): NodeMetadata =>
@@ -22,9 +21,9 @@ const makeNode = (nodeType: string): NodeMetadata =>
 
 const renderRow = (node: NodeMetadata) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodeLibraryRow node={node} onDragStart={jest.fn()} onClick={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("NodeLibraryRow", () => {

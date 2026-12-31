@@ -12,10 +12,9 @@ jest.mock("../../../hooks/nodes/useNodeContextMenu", () => ({
   useNodeContextMenu: () => ({ handlers: {}, conditions: {} })
 }));
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, screen } from "@testing-library/react";
 import { Node } from "@xyflow/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import NodeToolButtons from "../NodeToolButtons";
 import { createNodeStore } from "../../../stores/NodeStore";
 import { NodeData } from "../../../stores/NodeData";
@@ -38,9 +37,9 @@ describe("NodeToolButtons", () => {
     const store = createNodeStore(undefined, { nodes: [node] });
     const { render } = nodeStoreRenderers(store);
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <NodeToolButtons nodeId="n1" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByLabelText("Disable node")).toBeInTheDocument();

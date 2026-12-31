@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { ClipEdit, Shot, TakeNote } from "@nodetool-ai/protocol";
 
+import {
+  createFallbackCreativeCanvasHost,
+  registerCreativeCanvasHost
+} from "../creativeCanvasHost";
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
 import { resetImageUploadState } from "../imageUploadState";
 import {
@@ -18,19 +22,15 @@ import {
   clearAllAcknowledgedStoryboardSnapshots,
   getAcknowledgedStoryboardSnapshot
 } from "../../../serverState/storyboardAcknowledgedSnapshot";
+import { blankStoryboardFields } from "@nodetool-ai/storyboard-editor/store";
 import {
-  blankStoryboardFields,
-  useStoryboardStore
-} from "../../../stores/storyboard/StoryboardStore";
-import { registerStoryboardSaver } from "../../../hooks/storyboard/storyboardSaveRegistry";
+  useStoryboardStore,
+  workspaceStoryboardStore
+} from "../../../editor_host/storyboard/StoryboardStore";
+import { registerStoryboardSaver } from "../../../editor_host/storyboard/storyboardSaveRegistry";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { asMock } from "../../../test-utils/doubles";
-
-jest.mock("@xyflow/react", () => ({
-  Handle: () => null,
-  Position: { Left: "left", Right: "right", Top: "top", Bottom: "bottom" }
-}));
 
 jest.mock("../mediaStore", () => ({
   getMedia: jest.fn()
@@ -83,6 +83,9 @@ describe("placeInShot", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    registerCreativeCanvasHost(
+      createFallbackCreativeCanvasHost({ storyboardStore: workspaceStoryboardStore })
+    );
     resetImageUploadState();
     clearAllAcknowledgedStoryboardSnapshots();
     useStoryboardStore.setState({

@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-skill-surface-8a9eb8-sx-1 {
+    min-height: 0;
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-skill-surface-8a9eb8-sx-2 {
+    color: var(--nt-color-text-secondary);
+    margin-bottom: var(--nt-space-xs);
+  }
+}

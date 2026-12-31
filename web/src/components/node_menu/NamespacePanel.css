@@ -1,0 +1,168 @@
+@layer nt.editors {
+  .namespace-panel-container {
+    width: 200px;
+    margin-right: var(--nt-space-md);
+    margin-left: var(--nt-space-md);
+    position: relative;
+    transition: all var(--nt-motion-fast) ease;
+  }
+
+  .namespace-panel-container.collapsed {
+    width: 0;
+    opacity: 0;
+    visibility: hidden;
+    margin-right: var(--nt-space-xl);
+  }
+
+  .namespace-panel-container .namespace-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow-y: auto;
+    min-width: 200px;
+    width: 100%;
+    box-sizing: border-box;
+    height: 100%;
+    max-height: calc(min(750px, 80vh));
+    padding: var(--nt-space-md);
+    border-radius: var(--nt-radius-xl);
+    border: 1px solid var(--nt-color-divider);
+    background-color: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--nt-color-scroll-thumb) transparent;
+  }
+
+  .namespace-panel-container .namespace-section-title {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--nt-color-text-secondary);
+    padding: var(--nt-space-xl) 0 var(--nt-space-sm) var(--nt-space-md);
+    margin: 0;
+    user-select: none;
+  }
+
+  .namespace-panel-container .namespace-section-title.providers {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .namespace-panel-container .namespace-list-local {
+    flex: 0 0 auto;
+    height: fit-content;
+    overflow-y: visible;
+    margin-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .namespace-panel-container .namespace-list-providers {
+    flex: 0 0 auto;
+    height: fit-content;
+    overflow-y: visible;
+    border-top: none;
+    margin-top: 0;
+    padding-top: 0;
+  }
+
+  .namespace-panel-container .namespaces {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .namespace-panel-container .namespace-item {
+    color: var(--nt-color-text);
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    white-space: nowrap;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .namespace-panel-container .namespace-item .namespace-label {
+    text-transform: capitalize;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .namespace-panel-container .namespace-item .namespace-icon {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .namespace-panel-container .disabled .namespace-item {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .namespace-panel-container .namespaces .list-item {
+    border-radius: var(--nt-radius-md);
+    cursor: pointer;
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    transition:
+      background-color var(--nt-motion-fast) ease,
+      opacity var(--nt-motion-fast) ease;
+    overflow: hidden;
+    margin: var(--nt-space-micro) 0;
+  }
+
+  .namespace-panel-container .namespaces .list-item:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .namespace-panel-container .namespaces .list-item.disabled {
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .namespace-panel-container .namespaces .list-item.disabled:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .namespace-panel-container .list-item.firstDisabled {
+    border-top: 1px solid var(--nt-color-divider);
+    margin-top: var(--nt-space-md);
+  }
+
+  .namespace-panel-container .namespaces .list-item.expanded {
+    opacity: 1;
+  }
+
+  .namespace-panel-container .namespaces .list-item.collapsed {
+    max-height: 0;
+    opacity: 0;
+    padding: 0;
+    width: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  .namespace-panel-container .namespaces .list-item.selected {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .namespace-panel-container .namespaces .list-item.disabled.selected {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .namespace-panel-container .namespaces .list-item.highlighted .namespace-label {
+    color: var(--nt-color-primary);
+  }
+
+  .namespace-panel-container .namespaces .list-item.highlighted.selected .namespace-item {
+    color: var(--nt-color-primary);
+  }
+
+  .namespace-panel-container .namespaces .sublist {
+    padding-left: var(--nt-space-lg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .namespace-panel-container,
+    .namespace-panel-container .namespaces .list-item {
+      transition: none;
+    }
+  }
+}

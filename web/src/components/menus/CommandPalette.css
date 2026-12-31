@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .command-menu-dialog .nt-dialog__popup {
+    max-width: 800px;
+    width: 40vw;
+    min-width: min(560px, 92vw);
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+
+  .command-menu-dialog .nt-dialog__content {
+    padding: 0;
+  }
+}

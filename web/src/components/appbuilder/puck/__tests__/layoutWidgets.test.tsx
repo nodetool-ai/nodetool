@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { appConfig } from "../config";
 import { HeadingWidget, StepperWidget } from "../widgets";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
@@ -29,13 +28,13 @@ it("hides a whole layout group until its visibleWhen condition holds", () => {
   const Columns = renderOf("Columns");
   const Accordion = renderOf("Accordion");
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <Container id="c" visibleWhen={step} content={slot("panel child")} />
         <Columns id="g" visibleWhen={step} left={slot("left child")} right={slot("right child")} />
         <Accordion id="a" visibleWhen={step} title="More" content={slot("accordion child")} />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.queryByText("panel child")).toBeNull();
   expect(screen.queryByText("left child")).toBeNull();
@@ -51,7 +50,7 @@ it("hides a whole layout group until its visibleWhen condition holds", () => {
 
 it("marks the steps before the current one done unless the author says otherwise", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StepperWidget
         id="steps"
         steps={[
@@ -61,7 +60,7 @@ it("marks the steps before the current one done unless the author says otherwise
           { value: "ending", title: "Ending" }
         ]}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByRole("button", { name: "Step 1 of 4: Start, done" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Step 2 of 4: Anchor" })).toBeInTheDocument();
@@ -74,9 +73,9 @@ it("marks the steps before the current one done unless the author says otherwise
 
 it("shows a heading's subtitle directly under it", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <HeadingWidget id="h" text="Worlds" level="2" subtitle="Four scenes around the anchor." />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByText("Worlds")).toBeInTheDocument();
   expect(screen.getByText("Four scenes around the anchor.")).toBeInTheDocument();

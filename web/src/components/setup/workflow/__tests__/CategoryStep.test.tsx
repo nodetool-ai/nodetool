@@ -3,12 +3,11 @@
  * default is whichever model the provider list returns first, which can be out
  * of quota or retired.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { I18nextProvider } from "react-i18next";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAppI18n } from "../../../../i18n/i18n";
@@ -54,13 +53,13 @@ const renderStep = (
 ) => {
   const onPlannerModelChange = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PlannerModelFooterField
         plannerModel={{ provider: "openai", id: "gpt-4o-mini" }}
         onPlannerModelChange={onPlannerModelChange}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onPlannerModelChange };
 };
@@ -99,11 +98,11 @@ describe("WorkflowCategoryStep", () => {
   it("names the categories in the creator's language", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <I18nextProvider i18n={createAppI18n("de")}>
             <WorkflowCategoryStep selectedId={null} onSelect={jest.fn()} />
           </I18nextProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     expect(screen.getByText("Datenextraktion")).toBeInTheDocument();

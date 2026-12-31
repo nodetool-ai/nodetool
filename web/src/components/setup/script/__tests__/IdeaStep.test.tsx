@@ -5,10 +5,9 @@
  * attribute them instead of rewriting them (criterion 4), and what makes the
  * contract over them survive a reload (F3).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const restFetch = jest.fn();
 jest.mock("../../../../lib/rest-fetch", () => ({
@@ -22,16 +21,16 @@ import {
   importedFromText
 } from "../../../../lib/script/importedScript";
 import { scriptSetupContextPatch } from "../scriptSetupContext";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { IdeaStep } from "../IdeaStep";
 
 const SCRIPT_ID = "s-idea";
 
 const renderStep = (onStartBlank = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <IdeaStep scriptId={SCRIPT_ID} onStartBlank={onStartBlank} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onStartBlank;
 };
@@ -418,9 +417,9 @@ describe("script IdeaStep", () => {
       ...scriptSourcePatch(importedFromText("Keep these words."))
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <IdeaStep scriptId={SCRIPT_ID} onStartBlank={onStartBlank} readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("textbox", { name: "Notes for the writer" })).toBeDisabled();

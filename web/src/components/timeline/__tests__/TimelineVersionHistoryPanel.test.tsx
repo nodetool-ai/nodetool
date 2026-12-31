@@ -6,18 +6,18 @@
  * pre-restore document back), and the destructive delete confirm.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
+import { EditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import TimelineVersionHistoryPanel from "../TimelineVersionHistoryPanel";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
+import TimelineVersionHistoryPanel from "../../../editor_host/timeline/components/TimelineVersionHistoryPanel";
+import { createTimelineInstance, TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../stores/timeline/TimelineStore";
-import { registerTimelineSaver } from "../../../stores/timeline/timelineSaveRegistry";
+} from "../../../editor_host/timeline/TimelineStore";
+
 
 const createVersion = jest.fn();
 const restoreVersion = jest.fn();
@@ -68,13 +68,13 @@ const restoredSequence = {
   updatedAt: "2026-02-02T00:00:00.000Z"
 };
 
-const renderPanel = () =>
+const renderPanel = (instance = createTimelineInstance()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider>
+    <ThemeRoot>
+      <TimelineProvider instance={instance}>
         <TimelineVersionHistoryPanel sequenceId="t-1" />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -104,6 +104,30 @@ beforeEach(() => {
 });
 
 describe("TimelineVersionHistoryPanel", () => {
+  it("updates the save action when the host changes language on the open panel", async () => {
+    const instance = createTimelineInstance();
+    const english = {};
+    const loadLocale = async () => ({
+      "i18n-next3": {
+        timeline: { history: { title: "Versionsverlauf", saveVersion: "Version speichern" } }
+      }
+    });
+    const panel = (language: string) => (
+      <ThemeRoot>
+        <EditorLocaleProvider language={language} english={english} loadLocale={loadLocale}>
+          <TimelineProvider instance={instance}>
+            <TimelineVersionHistoryPanel sequenceId="t-1" />
+          </TimelineProvider>
+        </EditorLocaleProvider>
+      </ThemeRoot>
+    );
+    const { rerender } = render(panel("en"));
+    expect(screen.getByRole("button", { name: "Save version" })).toBeVisible();
+    rerender(panel("de"));
+    expect(await screen.findByText("Versionsverlauf")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Version speichern" })).toBeVisible();
+  });
+
   it("lists versions newest first with save type and name", () => {
     renderPanel();
     expect(screen.getByText("v2")).toBeInTheDocument();
@@ -154,12 +178,10 @@ describe("TimelineVersionHistoryPanel", () => {
       order.push("create");
       return version();
     });
-    const unregister = registerTimelineSaver({
-      handles: (id) => id === "t-1",
-      save
-    });
+    const view = createTimelineInstance();
+    view.doc.sync.save = save;
     const user = userEvent.setup();
-    renderPanel();
+    renderPanel(view);
     await user.click(screen.getByRole("button", { name: "Save version" }));
     await user.click(screen.getByRole("button", { name: "Save version" }));
     await waitFor(() => expect(createVersion).toHaveBeenCalled());
@@ -179,7 +201,6 @@ describe("TimelineVersionHistoryPanel", () => {
     await user.click(screen.getByRole("button", { name: "Save version" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(createVersion).not.toHaveBeenCalled();
-    unregister();
   });
 
   it("flushes unsaved edits before restoring a version", async () => {
@@ -188,20 +209,17 @@ describe("TimelineVersionHistoryPanel", () => {
       order.push("restore");
       return restoredSequence;
     });
-    const unregister = registerTimelineSaver({
-      handles: (id) => id === "t-1",
-      save: async () => {
+    const view = createTimelineInstance();
+    view.doc.sync.save = async () => {
         order.push("flush");
         return { ok: true as const, updatedAt: null, sent: null };
-      }
-    });
+    };
     const user = userEvent.setup();
-    renderPanel();
+    renderPanel(view);
     await user.click(screen.getByRole("button", { name: "Restore version 2" }));
     await user.click(screen.getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(restoreVersion).toHaveBeenCalledWith(2));
     expect(order).toEqual(["flush", "restore"]);
-    unregister();
   });
 
   it("restores after confirming and reloads the store from the response", async () => {

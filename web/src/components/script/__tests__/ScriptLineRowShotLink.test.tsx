@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // The keyframe thumbnail resolves through TanStack Query; this suite renders no
 // query client (resolution is covered by useResolvedMediaUri's own suite).
 jest.mock("../../../hooks/useResolvedMediaUri");
 
-import ScriptLineRow from "../ScriptLineRow";
-import type { ScriptLine } from "../../../stores/script/ScriptStore";
+import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
+import type { ScriptLine } from "../../../editor_host/script/ScriptStore";
 
 const line = (): ScriptLine => ({
   id: "l1",
@@ -33,7 +32,7 @@ const renderRow = (
   props: Partial<React.ComponentProps<typeof ScriptLineRow>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptLineRow
         scriptId="script-1"
         line={line()}
@@ -42,7 +41,7 @@ const renderRow = (
         readOnly={false}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptLineRow storyboard gutter", () => {

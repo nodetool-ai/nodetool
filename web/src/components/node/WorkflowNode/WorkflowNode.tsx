@@ -1,6 +1,5 @@
 import React, { memo, useMemo } from "react";
 import { Node, NodeProps } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { FlexColumn } from "../../ui_primitives";
 import { NodeData } from "../../../stores/NodeData";
 import { NodeHeader } from "../NodeHeader";
@@ -13,6 +12,7 @@ import useMetadataStore from "../../../stores/MetadataStore";
 import { useNodeStatus } from "../../../hooks/nodes/useNodeExecState";
 import { useNodeFocusStore } from "../../../stores/NodeFocusStore";
 import { WorkflowNodeContent } from "./WorkflowNodeContent";
+import "./WorkflowNode.css";
 
 /** Accent color for WorkflowNode (blue-teal to distinguish from other node types) */
 const WORKFLOW_HEADER_COLOR = "#0891B2";
@@ -23,7 +23,6 @@ const WORKFLOW_HEADER_COLOR = "#0891B2";
  * from the selected workflow's input and output nodes.
  */
 const WorkflowNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
-  const theme = useTheme();
   const { id, type, data, selected, parentId, dragging } = props;
   const { workflow_id } = data;
   const isFocused = useNodeFocusStore((state) => state.focusedNodeId === id);
@@ -53,25 +52,11 @@ const WorkflowNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
 
   return (
     <FlexColumn
-      className="workflow-node"
+      className="workflow-node nt-web-workflow-node-85de66-sx-1"
       fullHeight
-      sx={{
-        minHeight: 100,
-        padding: "0 !important",
-        border: `1px solid ${WORKFLOW_HEADER_COLOR}40`,
-        borderRadius: theme.rounded.node,
-        backgroundColor: theme.vars.palette.c_node_bg,
-        boxShadow: selected
-          ? `0 0 0 2px ${WORKFLOW_HEADER_COLOR}, 0 1px 10px rgba(0,0,0,0.5)`
-          : isFocused
-          ? `0 0 0 2px ${theme.vars.palette.warning.main}`
-          : "none",
-        outline: isFocused
-          ? `2px dashed ${theme.vars.palette.warning.main}`
-          : "none",
-        outlineOffset: "-2px",
-        "--node-primary-color": WORKFLOW_HEADER_COLOR
-      }}
+      data-selected={selected ? "true" : undefined}
+      data-focused={isFocused ? "true" : undefined}
+      style={{ "--node-primary-color": WORKFLOW_HEADER_COLOR } as React.CSSProperties}
     >
       {selected && (
         <NodeSelectionToolbar
@@ -100,12 +85,9 @@ const WorkflowNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
         status={statusValue}
       />
       <FlexColumn
-        className="node-content-container"
+        className="node-content-container nt-web-workflow-node-85de66-sx-2"
         fullWidth
-        sx={{
-          flex: "1 1 auto",
-          minHeight: 120
-        }}
+       
       >
         <WorkflowNodeContent
           id={id}

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import AddDynamicOutputDialog from "../AddDynamicOutputDialog";
 
 const renderDialog = (
@@ -12,14 +11,14 @@ const renderDialog = (
   const onAdd = jest.fn();
   const onClose = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AddDynamicOutputDialog
         open
         onClose={onClose}
         onAdd={onAdd}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onAdd, onClose };
 };
@@ -27,9 +26,9 @@ const renderDialog = (
 describe("AddDynamicOutputDialog", () => {
   it("renders nothing when closed", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AddDynamicOutputDialog open={false} onClose={jest.fn()} onAdd={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

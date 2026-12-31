@@ -18,13 +18,14 @@ Object.assign(globalThis, webAudio);
 // Only out-of-scope MIDI/worklet/browser host imports are stubbed. The render,
 // graph, effect nodes, fades, clip selection and IR generator are real web code.
 await build({
-  entryPoints: [path.join(root, 'web/src/components/timeline/render/renderAudio.ts')],
+  entryPoints: [path.join(root, 'packages/timeline-editor/src/components/render/renderAudio.ts')],
   outfile: path.join(work, 'web-render.mjs'), bundle: true, platform: 'node', format: 'esm',
   alias: { '@nodetool-ai/timeline': path.join(root, 'packages/timeline/src/index.ts') },
   plugins: [{ name: 'no-instruments', setup(b) {
-    b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|liveDevice)$/ }, args =>
+    b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|fablesynthDevices|liveDevice)(?:\.js)?$/ }, args =>
       ({ path: args.path, namespace: 'out-of-scope' }));
     b.onLoad({ filter: /.*/, namespace: 'out-of-scope' }, () => ({ contents: `
+      export const fablesynthDevices = {};
       export const liveDeviceFactory = () => undefined;
       export const usesFableFx = () => false;
       export const preloadFableFx = async () => {};
@@ -58,7 +59,7 @@ for(let i=0;i<rate;i++) {
 }
 const audio=wav(source,rate);
 const mediaPath=path.join(work,'source.wav'); fs.writeFileSync(mediaPath,audio);
-globalThis.fetch=async url=>{if(url!=='p2:source')throw Error(`Unexpected fetch ${url}`);return new Response(audio);};
+const media={async readBytes(source){const url=typeof source==='string'?source:source.uri;if(url!=='p2:source')throw Error(`Unexpected audio read ${url}`);return audio.buffer.slice(audio.byteOffset,audio.byteOffset+audio.byteLength);}};
 const points=(a,b,easing='linear')=>[{timeMs:0,value:a},{timeMs:500,value:b,easing},{timeMs:850,value:a}];
 const lane=(target,ps,enabled=true)=>({id:'lane',target,points:ps,enabled});
 const mixer=param=>({kind:'mixer',param});
@@ -80,7 +81,7 @@ for(const test of cases) {
  const doc={name:test.name,fps:30,width:64,height:64,durationMs:1100,
  tracks:[{id:'track',name:'Audio',type:test.trackType??'audio',index:0,visible:true,locked:false,effects:test.effects??[],automation:test.lanes}],
  clips:[{id:'clip',trackId:'track',mediaType:test.trackType==='video'?'video':'audio',status:'generated',startMs:0,durationMs:1000,inPointMs:0,currentAssetId:'source',mediaPath}],master:{volumeDb:0,limiter:false}}; // the web render has no master limiter
- const ref=await renderTimelineAudio({...doc,sampleRate:rate,resolveUrl:async()=>'p2:source'});
+ const ref=await renderTimelineAudio({...doc,sampleRate:rate,resolveUrl:async()=>'p2:source',media});
  if(test.trackType==='video') {
   if(ref!==null)throw Error('Expected picture track to produce no web audio');
   const fixture=path.join(work,test.name+'.json'), output=path.join(work,test.name+'.f32');
@@ -105,7 +106,7 @@ for(const test of cases) {
   // This control follows the entire real clip/fade/gain path up to the panner or filter.
   controlDoc.tracks[0].automation=controlDoc.tracks[0].automation.filter(l=>l.target.param!=='pan'&&l.target.param!=='frequency');
   if(test.name==='filter-insert')controlDoc.tracks[0].effects=[];
-  const input=interleaved(await renderTimelineAudio({...controlDoc,sampleRate:rate,resolveUrl:async()=>'p2:source'}));
+  const input=interleaved(await renderTimelineAudio({...controlDoc,sampleRate:rate,resolveUrl:async()=>'p2:source',media}));
   const driving=test.lanes.find(l=>l.target.param===(test.name==='filter-insert'?'frequency':'pan'));
   const bps=automationBreakpoints(driving.points,0,{maxStepMs:10,subdivideLinear:test.name==='filter-insert'});
   const values=await sampleParam(bps,ref.length);

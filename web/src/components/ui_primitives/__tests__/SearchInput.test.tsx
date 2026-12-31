@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { SearchInput } from "../SearchInput";
 
 const renderWithTheme = (component: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 describe("SearchInput", () => {
   it("names the input after its placeholder", () => {
@@ -140,16 +139,16 @@ describe("SearchInput", () => {
     );
     expect(screen.getByText("/")).toBeInTheDocument();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SearchInput value="abc" onChange={jest.fn()} endHint={<span>/</span>} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByText("/")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SearchInput value="abc" onChange={jest.fn()} loading />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
   });

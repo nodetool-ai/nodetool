@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .dynamic-slot-type-chip {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+  }
+}

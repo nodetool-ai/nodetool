@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * E2E Workflow Test Runner app.
  *
@@ -20,7 +19,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { ThemeRoot } from "../components/ui_primitives";
-import ThemeNodetool from "../components/themes/ThemeNodetool";
 import useMetadataStore from "../stores/MetadataStore";
 import type { NodeData } from "../stores/NodeData";
 import { NodeContext } from "../contexts/NodeContext";
@@ -344,7 +342,7 @@ export default function E2ERunnerApp() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <style>{`
           .e2e-node { transition: filter 120ms ease, opacity 120ms ease; }
           .e2e-node-running { filter: drop-shadow(0 0 8px ${STATUS_COLOR.running}); }

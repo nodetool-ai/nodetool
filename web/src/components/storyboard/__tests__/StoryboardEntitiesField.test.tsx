@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
@@ -27,8 +26,8 @@ jest.mock("../../entities/EntityPicker", () => ({
   )
 }));
 
-import StoryboardEntitiesField from "../StoryboardEntitiesField";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import StoryboardEntitiesField from "../../../editor_host/storyboard/StoryboardEntitiesField";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-settings-entities";
 
@@ -52,13 +51,13 @@ const renderField = (entityIds: string[], readOnly = false) => {
   useStoryboardStore.getState().ensureBoard(BOARD);
   useStoryboardStore.getState().setEntityIds(BOARD, entityIds);
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardEntitiesField
         boardId={BOARD}
         entityIds={entityIds}
         readOnly={readOnly}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

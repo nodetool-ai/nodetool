@@ -1,0 +1,5 @@
+@layer nt.editors {
+  .nt-download-manager-warning-icon {
+    color: var(--nt-color-warning);
+  }
+}

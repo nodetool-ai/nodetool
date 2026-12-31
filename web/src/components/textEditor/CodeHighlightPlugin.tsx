@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { useEffect } from "react";
 import { registerCodeHighlighting } from "@lexical/code";
@@ -14,7 +13,7 @@ import "prismjs/components/prism-jsx";
 import "prismjs/components/prism-tsx";
 import "prismjs/components/prism-json";
 
-import "prismjs/themes/prism-tomorrow.css";
+import "../../styles/vendor/prism.css";
 
 export function CodeHighlightPlugin() {
   const [editor] = useLexicalComposerContext();

@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-provider-onboarding-dialog-99b84c-sx-1 {
+    margin-right: auto;
+  }
+
+  .nt-web-provider-onboarding-dialog-99b84c-sx-2 {
+    max-width: 60ch;
+  }
+
+  .nt-web-provider-onboarding-dialog-99b84c-sx-3 {
+    --nt-icon-size: var(--nt-icon-size-md);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-provider-onboarding-frame {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+  }
+}

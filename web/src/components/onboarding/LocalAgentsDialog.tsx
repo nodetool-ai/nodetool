@@ -15,28 +15,14 @@ import { useTranslation } from "react-i18next";
 
 import ErrorBanner from "../support/ErrorBanner";
 import { openSettingsTab } from "../workspace/openPageTab";
-import {
-  BORDER_RADIUS,
-  Caption,
-  Card,
-  Code,
-  CopyButton,
-  Dialog,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  LoadingSpinner,
-  PADDING,
-  SPACING,
-  Text
-} from "../ui_primitives";
+import { Caption, Card, Code, CopyButton, Dialog, EditorButton, FlexColumn, FlexRow, GAP, LoadingSpinner, SPACING, Text } from "../ui_primitives";
 import { AgentRow, joinLabels } from "./LocalAgentsCard";
 import {
   useAgentChatModels,
   useLocalAgents,
   type LocalAgent
 } from "./useLocalAgents";
+import "./LocalAgentsDialog.css";
 
 /** Registers the stdio MCP server from any terminal with no global install. */
 const TERMINAL_INSTALL_COMMAND =
@@ -98,7 +84,7 @@ export const LocalAgentsSection: React.FC<LocalAgentsSectionProps> = memo(
             <FlexColumn
               component="ul"
               gap={GAP.comfortable}
-              sx={{ m: 0, p: 0 }}
+              className="nt-web-local-agents-dialog-1cbea2-sx-1"
             >
               {agents.map((agent) => (
                 <AgentRow
@@ -136,7 +122,7 @@ export const LocalAgentsSection: React.FC<LocalAgentsSectionProps> = memo(
                   })}
                 </Caption>
                 <FlexRow align="center" gap={GAP.compact}>
-                  <Text component="q" sx={{ flex: 1, minWidth: 0 }}>
+                  <Text component="q" className="nt-web-local-agents-dialog-1cbea2-sx-2">
                     {examplePrompt}
                   </Text>
                   <CopyButton
@@ -186,13 +172,7 @@ export const LocalAgentsSection: React.FC<LocalAgentsSectionProps> = memo(
             <FlexColumn
               component="ul"
               gap={GAP.comfortable}
-              sx={{
-                m: 0,
-                p: PADDING.comfortable,
-                border: "1px solid",
-                borderColor: "divider",
-                borderRadius: BORDER_RADIUS.lg
-              }}
+              className="nt-web-local-agents-dialog-1cbea2-sx-3"
             >
               {agents.map((agent) => (
                 <AgentRow
@@ -230,7 +210,7 @@ export const LocalAgentsSection: React.FC<LocalAgentsSectionProps> = memo(
                   })}
                 </Caption>
                 <FlexRow align="center" gap={GAP.compact}>
-                  <Text component="q" sx={{ flex: 1, minWidth: 0 }}>
+                  <Text component="q" className="nt-web-local-agents-dialog-1cbea2-sx-2">
                     {examplePrompt}
                   </Text>
                   <CopyButton
@@ -268,12 +248,7 @@ export const LocalAgentsSection: React.FC<LocalAgentsSectionProps> = memo(
 
             <FlexColumn
               gap={GAP.compact}
-              sx={{
-                p: PADDING.comfortable,
-                border: "1px solid",
-                borderColor: "divider",
-                borderRadius: BORDER_RADIUS.lg
-              }}
+              className="nt-web-local-agents-dialog-1cbea2-sx-4"
             >
               <Text size="small">
                 {t("screens4_4.mcp.installFromTerminal")}
@@ -282,7 +257,7 @@ export const LocalAgentsSection: React.FC<LocalAgentsSectionProps> = memo(
                 {t("screens4_4.mcp.terminalDescription")}
               </Caption>
               <FlexRow align="center" gap={GAP.compact}>
-                <Code sx={{ flex: 1, minWidth: 0 }}>
+                <Code className="nt-web-local-agents-dialog-1cbea2-sx-2">
                   {TERMINAL_INSTALL_COMMAND}
                 </Code>
                 <CopyButton
@@ -332,7 +307,7 @@ const OpenLocalAgentsDialog: React.FC<{ onClose: () => void }> = ({
             color="inherit"
             density="normal"
             onClick={handleOpenSettings}
-            sx={{ mr: "auto" }}
+            className="nt-web-local-agents-dialog-1cbea2-sx-5"
           >
             {t("batch2_7.providerOnboarding.setUpInSettings")}
           </EditorButton>

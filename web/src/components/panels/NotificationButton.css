@@ -1,0 +1,80 @@
+@layer nt.editors {
+  .nt-web-notification-button-cdf921-sx-1 {
+    padding: var(--nt-space-lg);
+    width: min(420px, calc(100vw - 24px));
+    max-width: 100%;
+    max-height: 600px;
+    overflow: auto;
+  }
+  .nt-web-notification-button-cdf921-sx-1::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .nt-web-notification-button-cdf921-sx-1::-webkit-scrollbar-thumb {
+    background-color: var(--nt-color-scroll-thumb);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2 {
+    padding: var(--nt-space-md);
+    margin-bottom: var(--nt-space-sm);
+    border-radius: var(--nt-radius-md);
+    transition: all var(--nt-motion-normal) ease;
+    position: relative;
+    background-color: var(--nt-color-surface);
+    border-left: 3px solid var(--nt-color-divider);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-error {
+    border-left-color: var(--nt-color-error);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-warning {
+    border-left-color: var(--nt-color-warning);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-success {
+    border-left-color: var(--nt-color-success);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-info {
+    border-left-color: var(--nt-color-info);
+  }
+
+  .nt-web-notification-button-cdf921-sx-3 {
+    line-height: 1.5;
+    word-wrap: break-word;
+    padding-right: var(--nt-space-lg);
+  }
+
+  .nt-web-notification-button-cdf921-sx-4 {
+    display: block;
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-notification-button-cdf921-sx-5 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-notification-button-cdf921-sx-2 {
+      transition: none;
+    }
+  }
+}
+
+@layer nt.editors {
+  .nt-web-notification-button-cdf921-popover-styles {
+    margin-top: var(--nt-space-sm);
+  }
+  .nt-web-notification-button-cdf921-popover-styles .copy-button {
+    position: absolute;
+    opacity: 0.8;
+    top: 6px;
+    right: 0px;
+  }
+}

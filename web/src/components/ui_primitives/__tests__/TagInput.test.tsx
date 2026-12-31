@@ -1,14 +1,25 @@
+import { ThemeRoot, TagInput } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import { TagInput } from "../TagInput";
-import mockTheme from "../../../__mocks__/themeMock";
 import { queryInput } from "../../../test-utils/doubles";
+
+const surfacesFeedbackCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/surfacesFeedback.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 // Helper function to render with theme
 const renderWithTheme = (component: React.ReactNode) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("TagInput", () => {
@@ -289,13 +300,17 @@ describe("TagInput", () => {
       const mockOnChange = jest.fn();
       renderWithTheme(<TagInput tags={["tag1"]} onTagsChange={mockOnChange} disabled={true} />);
 
-      // The delete affordance is inert while the chip is disabled: the icon
-      // is rendered but takes no pointer events, so a click never reaches it.
+      // The delete affordance is inert while the chip is disabled: the chip
+      // carries the disabled modifier (pointer-events: none) and click is a no-op.
       const chip = screen.getByRole("button", { name: /remove tag: tag1/i });
       const deleteIcon = within(chip).getByTestId("CloseOutlinedIcon");
       fireEvent.click(deleteIcon);
 
-      expect(deleteIcon).toHaveStyle({ pointerEvents: "none" });
+      expect(chip).toHaveClass("nt-chip--disabled");
+      expect(chip).toHaveAttribute("aria-disabled", "true");
+      expect(cssRuleBody(surfacesFeedbackCss, ".nt-chip--disabled")).toContain(
+        "pointer-events: none"
+      );
       expect(mockOnChange).not.toHaveBeenCalled();
     });
 
@@ -425,8 +440,9 @@ describe("TagInput", () => {
         <TagInput tags={["tag1"]} onTagsChange={mockOnChange} />
       );
       
-      const chips = container.querySelectorAll(".MuiChip-root");
-      expect(chips[0]).toHaveClass("MuiChip-sizeSmall");
+      const chips = container.querySelectorAll(".nt-chip");
+      expect(chips[0]).toHaveAttribute("data-nt-size", "small");
+      expect(chips[0]).toHaveClass("nt-chip--size-small");
     });
 
     it("should render medium chips when specified", () => {
@@ -435,8 +451,9 @@ describe("TagInput", () => {
         <TagInput tags={["tag1"]} onTagsChange={mockOnChange} chipSize="medium" />
       );
       
-      const chips = container.querySelectorAll(".MuiChip-root");
-      expect(chips[0]).toHaveClass("MuiChip-sizeMedium");
+      const chips = container.querySelectorAll(".nt-chip");
+      expect(chips[0]).toHaveAttribute("data-nt-size", "medium");
+      expect(chips[0]).not.toHaveClass("nt-chip--size-small");
     });
   });
 

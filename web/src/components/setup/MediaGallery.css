@@ -1,0 +1,42 @@
+@layer nt.editors {
+  :where(.nt-web-media-gallery-frame) {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .nt-web-media-gallery-expand-btn {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+    z-index: var(--nt-z-raised);
+    border-radius: var(--nt-radius-circle);
+    color: var(--nt-color-primary-contrast);
+    background-color: var(--nt-color-scrim);
+    opacity: 0;
+    width: auto;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-media-gallery-expand-btn:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .media-gallery-host:hover .nt-web-media-gallery-expand-btn,
+  .media-gallery-host:focus-within .nt-web-media-gallery-expand-btn,
+  .nt-web-media-gallery-expand-btn:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .nt-web-media-gallery-expand-btn {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-media-gallery-expand-btn {
+      transition: none;
+    }
+  }
+}

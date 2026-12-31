@@ -3,7 +3,7 @@ import {
   moveRangeHandle,
   shotEdges,
   snapToEdges
-} from "../clipEditView";
+} from "../../../../editor_host/storyboard/clipEdit/clipEditView";
 
 const windows = [
   { shot_id: "a", start_seconds: 0, end_seconds: 4 },

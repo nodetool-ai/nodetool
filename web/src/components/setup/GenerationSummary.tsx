@@ -10,6 +10,7 @@ import {
   Tooltip
 } from "../ui_primitives";
 import { generationEstimate, type GenerationModel } from "./generationEstimate";
+import "./GenerationSummary.css";
 
 export interface GenerationSummaryProps {
   result: string;
@@ -81,8 +82,6 @@ export function GenerationEstimateLine({
     <Tooltip
       title={`${result}.${assumptions}`}
       describeChild
-      enterTouchDelay={0}
-      leaveTouchDelay={6000}
     >
       <Text
         size="small"
@@ -91,7 +90,7 @@ export function GenerationEstimateLine({
         role="group"
         aria-label={t("pass3_2.setup.generation.beforeYouGenerate")}
         tabIndex={0}
-        sx={{ whiteSpace: "nowrap", cursor: "help" }}
+        className="nt-web-generation-summary-eaecd7-sx-1"
       >
         {parts.join(" · ")}
       </Text>

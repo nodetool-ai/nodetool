@@ -1,3 +1,4 @@
+@layer nt.overrides {
 /* COLLAPSED NODE — React Flow adds .collapsed to the outer `.react-flow__node` (see NodeStore);
    inner `.node-body.collapsed` mirrors `data.collapsed` in custom node UIs.
    Tokens: `--node-collapsed-*` in vars.css; TS: collapsedNodeTokens.ts */
@@ -6,19 +7,20 @@
 .react-flow__node.collapsed > *:first-child.node-body,
 .react-flow__node.collapsed.preview-node,
 .react-flow__node.collapsed.output-node {
-  height: var(--node-collapsed-height) !important;
-  min-height: var(--node-collapsed-min-height) !important;
-  max-height: var(--node-collapsed-max-height) !important;
-  overflow: var(--node-collapsed-overflow) !important;
-  padding: 0 !important;
+  height: var(--node-collapsed-height);
+  min-height: var(--node-collapsed-min-height);
+  max-height: var(--node-collapsed-max-height);
+  overflow: var(--node-collapsed-overflow);
+  padding: 0;
   /* Handles step back by the body padding; a collapsed strip has none. */
-  --node-body-padding: 0px !important;
+  --node-body-padding: 0px;
 }
 
 .react-flow__node.collapsed {
+  /* Override React Flow inline height/width on collapsed node shells */
   height: var(--node-collapsed-height) !important;
   /* Side handles protrude past the compact strip — do not clip on the RF shell */
-  overflow: visible !important;
+  overflow: visible;
   /* A5: collapsed strips shrink to header content. React Flow writes its own
      inline width before our remeasure pass picks up the narrower size; the
      min-width keeps room for the icon + title + collapse toggle at all times. */
@@ -30,25 +32,25 @@
 .node-body.base-node.collapsed > *:not(.node-header):not(.react-flow__handle):not(
     .header-wrapper
   ):not(.node-content-container) {
-  display: none !important;
+  display: none;
 }
 
 .node-body.base-node.collapsed > .node-content-container {
-  display: flex !important;
-  position: absolute !important;
-  left: 0 !important;
-  right: 0 !important;
-  top: 0 !important;
-  height: 0 !important;
-  min-height: 0 !important;
-  max-height: 0 !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  flex: none !important;
-  overflow: visible !important;
-  clip-path: none !important;
-  pointer-events: none !important;
-  z-index: 4 !important;
+  display: flex;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 0;
+  min-height: 0;
+  max-height: 0;
+  padding: 0;
+  margin: 0;
+  flex: none;
+  overflow: visible;
+  clip-path: none;
+  pointer-events: none;
+  z-index: 4;
 }
 
 .node-body.base-node.collapsed
@@ -58,26 +60,26 @@
   > .node-content-container .output-handle-container,
 .node-body.base-node.collapsed
   > .node-content-container .react-flow__handle {
-  pointer-events: auto !important;
+  pointer-events: auto;
 }
 
 /* Inputs: hide PropertyField siblings of the socket column (.handle-popup wraps Handle + tooltip).
    `.handle-only` (HandleOnlyField) is also a `.node-property` but wraps the Handle in
    `.handle-tooltip-wrapper`, not `.handle-popup` — exempt it so its handle survives. */
 .node-body.collapsed .node-property:not(.handle-only) > *:not(.handle-popup) {
-  display: none !important;
+  display: none;
 }
 
 .node-body.collapsed .node-property-form,
 .node-body.collapsed .node-progress {
-  display: none !important;
+  display: none;
 }
 
 /* Collapsed strip stacks every handle at the same midpoint — the per-handle
    hover tooltips and hover-reveal labels would pile up on top of each other
    and obscure the strip. Suppress them; the user can expand to see names. */
 .react-flow__node.collapsed .handle-tooltip {
-  display: none !important;
+  display: none;
 }
 
 /* Exception: if a side has exactly one handle there's no pile-up, so let
@@ -87,7 +89,7 @@
    suppress; that's a known trade-off, not a bug. */
 .react-flow__node.collapsed .handle-column:has(> .handle-only:only-child) .handle-tooltip,
 .react-flow__node.collapsed .output-handle-column:has(> .output-handle-container:only-child) .handle-tooltip {
-  display: revert !important;
+  display: revert;
 }
 
 /* ContentCardBody renders <HandleColumn> *inside* `.preview-area`. When
@@ -96,44 +98,44 @@
    against the collapsed strip. */
 .react-flow__node.collapsed .preview-area,
 .node-body.collapsed .preview-area {
-  height: 0 !important;
-  min-height: 0 !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  overflow: visible !important;
-  flex: none !important;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  flex: none;
 }
 .react-flow__node.collapsed .preview-area > *:not(.handle-column),
 .node-body.collapsed .preview-area > *:not(.handle-column) {
-  display: none !important;
+  display: none;
 }
 
 /* Bespoke / content-card bodies: shrink root and hide chrome. Match both
    `.node-body.collapsed` and `.react-flow__node.collapsed` (RF shell + inner
-   body). Emotion min-heights on `.preview-area` lose to !important here, but
+   body). Emotion min-heights on `.preview-area` lose to here, but
    some bodies also ship co-located `.node-body.collapsed &.…-body` rules. */
 .react-flow__node.collapsed [data-bespoke-body],
 .node-body.collapsed [data-bespoke-body] {
-  padding: 0 !important;
-  gap: 0 !important;
-  min-height: 0 !important;
-  height: 0 !important;
-  max-height: 0 !important;
-  overflow: visible !important;
+  padding: 0;
+  gap: 0;
+  min-height: 0;
+  height: 0;
+  max-height: 0;
+  overflow: visible;
 }
 .react-flow__node.collapsed [data-bespoke-body] > *:not(.handle-column):not(.preview-area):not(.outputs-row):not(.paint-row),
 .node-body.collapsed [data-bespoke-body] > *:not(.handle-column):not(.preview-area):not(.outputs-row):not(.paint-row) {
-  display: none !important;
+  display: none;
 }
 .react-flow__node.collapsed [data-bespoke-body] > .preview-tab-bar,
 .react-flow__node.collapsed [data-bespoke-body] > .controls,
 .node-body.collapsed [data-bespoke-body] > .preview-tab-bar,
 .node-body.collapsed [data-bespoke-body] > .controls {
-  display: none !important;
+  display: none;
 }
 .react-flow__node.collapsed .content-card-body > *:not(.preview-area):not(.outputs-row),
 .node-body.collapsed .content-card-body > *:not(.preview-area):not(.outputs-row) {
-  display: none !important;
+  display: none;
 }
 
 /* PromptComposerBody: dynamic variable inputs live in `.dynamic-inputs`. The
@@ -142,28 +144,28 @@
    the input handles stay wired on the collapsed strip while the fields vanish. */
 .react-flow__node.collapsed [data-bespoke-body="Prompt"] > .dynamic-inputs,
 .node-body.collapsed [data-bespoke-body="Prompt"] > .dynamic-inputs {
-  display: block !important;
-  height: 0 !important;
-  min-height: 0 !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  overflow: visible !important;
-  flex: none !important;
+  display: block;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  flex: none;
 }
 
 /* PainterBody: input handles live inside `.paint-row`, not `.preview-area`. */
 .react-flow__node.collapsed .paint-row,
 .node-body.collapsed .paint-row {
-  height: 0 !important;
-  min-height: 0 !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  overflow: visible !important;
-  flex: none !important;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  flex: none;
 }
 .react-flow__node.collapsed .paint-row > *:not(.handle-column),
 .node-body.collapsed .paint-row > *:not(.handle-column) {
-  display: none !important;
+  display: none;
 }
 
 /* Output socket column — zero height slot; handles stay absolutely positioned. */
@@ -171,12 +173,12 @@
 .react-flow__node.collapsed .content-card-body > .outputs-row,
 .node-body.collapsed [data-bespoke-body] > .outputs-row,
 .node-body.collapsed .content-card-body > .outputs-row {
-  height: 0 !important;
-  min-height: 0 !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  overflow: visible !important;
-  flex: none !important;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  flex: none;
 }
 
 /*
@@ -186,36 +188,36 @@
  * needs `position: absolute` from its own collapsed rule to sit at the strip mid-y.
  */
 .node-body.collapsed .node-property:not(.handle-only):has(.react-flow__handle) {
-  position: static !important;
-  overflow: visible !important;
-  height: auto !important;
-  min-height: 0 !important;
+  position: static;
+  overflow: visible;
+  height: auto;
+  min-height: 0;
 }
 
 .node-body.collapsed .output-handle-container {
-  overflow: visible !important;
-  height: auto !important;
-  min-height: 0 !important;
+  overflow: visible;
+  height: auto;
+  min-height: 0;
 }
 
 /* Inputs wrapper margin pushes sockets when “More” exists — flush when collapsed */
 .node-body.collapsed .node-inputs {
-  margin-top: 0 !important;
-  margin-bottom: 0 !important;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .node-body.collapsed .node-property:not(:has(.react-flow__handle)) {
-  position: static !important;
+  position: static;
   height: 0;
   min-height: unset;
   margin-bottom: 0;
   margin-top: 0;
-  overflow: visible !important;
+  overflow: visible;
 }
 
 .node-body.collapsed .node-property * {
-  font-size: 0 !important;
-  line-height: 0 !important;
+  font-size: 0;
+  line-height: 0;
 }
 
 .node-body.collapsed .node-header {
@@ -226,19 +228,17 @@
    the socket line and keeps the icon clear of the side sockets. */
 .node-body.base-node.collapsed > .node-header {
   height: 100%;
-  padding: 0 var(--spacing-md);
+  padding: 0 var(--nt-space-md);
   box-sizing: border-box;
 }
 
 .node-body.collapsed .node-title {
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
 }
 
-.node-body.collapsed .MuiInput-root,
 .node-body.collapsed .node-property textarea,
 .node-body.collapsed .node-property code,
 .node-body.collapsed .edge-property .value,
-.node-body.collapsed .MuiSwitch-switchBase,
 .node-body.collapsed .mui-select,
 .node-body.collapsed .audio-controls,
 .node-body.collapsed .video-controls,
@@ -249,19 +249,13 @@
 .node-body.collapsed .audio-controls-container,
 .node-body.collapsed .node-property select,
 .node-body.collapsed .string-property input,
-.node-body.collapsed .string-property .expand-button,
-.node-body.collapsed .MuiSwitch-root {
+.node-body.collapsed .string-property .expand-button {
   visibility: hidden;
   display: none;
 }
 
 .node-body.collapsed .edit-value {
   top: -1px;
-}
-
-.node-body.collapsed .edit-value .MuiInput-root {
-  visibility: visible;
-  display: block;
 }
 
 /*
@@ -275,28 +269,28 @@
   /* `position` forces the stacked (in-flow) generic-body variant back to
      absolute so its handle-only children pin to the strip mid-y like the
      floating variant — collapsed layout is identical for both. */
-  position: absolute !important;
-  top: 0 !important;
-  height: 0 !important;
-  gap: 0 !important;
-  margin: 0 !important;
-  overflow: visible !important;
+  position: absolute;
+  top: 0;
+  height: 0;
+  gap: 0;
+  margin: 0;
+  overflow: visible;
 }
 
 /* New input handles (HandleOnlyField rows inside .handle-column). Mirror
    .output-handle-container so left and right handles sit on the same baseline. */
 .react-flow__node.collapsed .handle-only {
-  position: absolute !important;
-  top: var(--node-collapsed-handle-mid-y) !important;
-  bottom: auto !important;
-  left: 0 !important;
-  right: auto !important;
-  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge))) !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  height: fit-content !important;
-  overflow: visible !important;
-  pointer-events: auto !important;
+  position: absolute;
+  top: var(--node-collapsed-handle-mid-y);
+  bottom: auto;
+  left: 0;
+  right: auto;
+  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge)));
+  margin: 0;
+  padding: 0;
+  height: fit-content;
+  overflow: visible;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -308,45 +302,45 @@
  * then place handles at top:0 of that anchor (scale-only transforms).
  */
 .react-flow__node.collapsed .handle-popup {
-  position: absolute !important;
-  top: var(--node-collapsed-handle-mid-y) !important;
-  bottom: auto !important;
-  left: 0 !important;
-  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge))) !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  height: fit-content !important;
-  overflow: visible !important;
+  position: absolute;
+  top: var(--node-collapsed-handle-mid-y);
+  bottom: auto;
+  left: 0;
+  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge)));
+  margin: 0;
+  padding: 0;
+  height: fit-content;
+  overflow: visible;
 }
 
 .react-flow__node.collapsed .output-handle-container {
-  position: absolute !important;
-  top: var(--node-collapsed-handle-mid-y) !important;
-  bottom: auto !important;
-  right: 0 !important;
-  left: auto !important;
-  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge))) !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  height: fit-content !important;
+  position: absolute;
+  top: var(--node-collapsed-handle-mid-y);
+  bottom: auto;
+  right: 0;
+  left: auto;
+  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge)));
+  margin: 0;
+  padding: 0;
+  height: fit-content;
   display: flex;
   align-items: center;
   justify-content: flex-end;
 }
 
 .react-flow__node.collapsed .react-flow__handle:not(.control-handle) {
-  position: absolute !important;
+  position: absolute;
   /* Midpoint of collapsed strip (.react-flow__node height === --node-collapsed-height) */
-  top: var(--node-collapsed-handle-mid-y) !important;
-  bottom: auto !important;
-  margin-top: 0 !important;
+  top: var(--node-collapsed-handle-mid-y);
+  bottom: auto;
+  margin-top: 0;
 }
 
 .react-flow__node.collapsed .handle-popup .react-flow__handle:not(.control-handle),
 .react-flow__node.collapsed .handle-only .react-flow__handle:not(.control-handle),
 .react-flow__node.collapsed .output-handle-container .react-flow__handle:not(.control-handle) {
   /* Parent wrappers are already centred on the strip midline */
-  top: 50% !important;
+  top: 50%;
 }
 
 .react-flow__node.collapsed .react-flow__handle-left:not(.control-handle),
@@ -359,25 +353,25 @@
 .react-flow__node.collapsed .output-handle-container .react-flow__handle-left:not(.control-handle),
 .react-flow__node.collapsed .handle-popup .react-flow__handle-right:not(.control-handle),
 .react-flow__node.collapsed .output-handle-container .react-flow__handle-right:not(.control-handle) {
-  transform: none !important;
+  transform: none;
 }
 
 .react-flow__node.collapsed .react-flow__handle-left:not(.control-handle) {
-  transform-origin: center !important;
+  transform-origin: center;
 }
 
 .react-flow__node.collapsed .react-flow__handle-right:not(.control-handle) {
-  transform-origin: center !important;
+  transform-origin: center;
 }
 
 .react-flow__node.collapsed .react-flow__handle-left:not(.control-handle):hover {
   transform: translate(0, calc(-50% - var(--node-collapsed-handle-y-nudge)))
-    scale(1.3) !important;
+    scale(1.3);
 }
 
 .react-flow__node.collapsed .react-flow__handle-right:not(.control-handle):hover {
   transform: translate(0, calc(-50% - var(--node-collapsed-handle-y-nudge)))
-    scale(1.3) !important;
+    scale(1.3);
 }
 
 .react-flow__node.collapsed .handle-popup .react-flow__handle-left:not(.control-handle):hover,
@@ -385,41 +379,40 @@
 .react-flow__node.collapsed .output-handle-container .react-flow__handle-left:not(.control-handle):hover,
 .react-flow__node.collapsed .handle-popup .react-flow__handle-right:not(.control-handle):hover,
 .react-flow__node.collapsed .output-handle-container .react-flow__handle-right:not(.control-handle):hover {
-  transform: scale(1.3) !important;
+  transform: scale(1.3);
 }
 
 .react-flow__node.collapsed .react-flow__handle.control-handle-top {
-  left: calc(50% - var(--node-collapsed-control-split)) !important;
+  left: calc(50% - var(--node-collapsed-control-split));
   transform: translate(
     -50%,
     calc(-50% - var(--node-collapsed-handle-y-nudge))
-  ) !important;
+  );
 }
 
 .react-flow__node.collapsed .react-flow__handle.control-handle-bottom {
-  left: calc(50% + var(--node-collapsed-control-split)) !important;
+  left: calc(50% + var(--node-collapsed-control-split));
   transform: translate(
     -50%,
     calc(-50% - var(--node-collapsed-handle-y-nudge))
-  ) !important;
+  );
 }
 
 /* Agent control handles: anchored to collapsed strip midpoint (above generic handle top:0 rule) */
 .react-flow__node.collapsed .react-flow__handle.control-handle {
-  top: var(--node-collapsed-handle-mid-y) !important;
-  bottom: auto !important;
+  top: var(--node-collapsed-handle-mid-y);
+  bottom: auto;
   transform: translate(
     -50%,
     calc(-50% - var(--node-collapsed-handle-y-nudge))
-  ) !important;
+  );
 }
 
 /* Agent tool/source handle — user-requested drop below strip midline (only agents mount bottom control). */
 .react-flow__node.collapsed .react-flow__handle.control-handle.control-handle-bottom {
   top: calc(
       var(--node-collapsed-handle-mid-y) + var(--node-collapsed-agent-control-bottom-drop)
-    )
-    !important;
+    );
 }
 
 /* Collect + streaming outputs are taller than default handles — keep within 45px strip */
@@ -430,8 +423,7 @@
         -50% - var(--node-collapsed-handle-y-nudge) -
           var(--node-collapsed-tall-handle-extra-nudge)
       )
-    )
-    !important;
+    );
 }
 
 .react-flow__node.collapsed .react-flow__handle-right.streaming-handle:not(.control-handle) {
@@ -441,8 +433,7 @@
         -50% - var(--node-collapsed-handle-y-nudge) -
           var(--node-collapsed-tall-handle-extra-nudge)
       )
-    )
-    !important;
+    );
 }
 
 .react-flow__node.collapsed .handle-popup .react-flow__handle-left.collect-handle:not(.control-handle),
@@ -453,8 +444,7 @@
   transform: translate(
       0,
       calc(-1 * var(--node-collapsed-tall-handle-extra-nudge))
-    )
-    !important;
+    );
 }
 
 .react-flow__node.collapsed .react-flow__handle-left.collect-handle:not(.control-handle):hover {
@@ -465,7 +455,7 @@
           var(--node-collapsed-tall-handle-extra-nudge)
       )
     )
-    scale(1.15) !important;
+    scale(1.15);
 }
 
 .react-flow__node.collapsed .react-flow__handle-right.streaming-handle:not(.control-handle):hover {
@@ -476,7 +466,7 @@
           var(--node-collapsed-tall-handle-extra-nudge)
       )
     )
-    scale(1.15) !important;
+    scale(1.15);
 }
 
 .react-flow__node.collapsed .handle-popup .react-flow__handle-left.collect-handle:not(.control-handle):hover,
@@ -485,15 +475,15 @@
   .output-handle-container
   .react-flow__handle-right.streaming-handle:not(.control-handle):hover {
   transform: translate(0, calc(-1 * var(--node-collapsed-tall-handle-extra-nudge)))
-    scale(1.15) !important;
+    scale(1.15);
 }
 
 .react-flow__node-nodetool\.constant\.String
   .constant-string-node.node-body.collapsed
   .header-wrapper
   .input-handle-wrapper {
-  top: var(--node-collapsed-handle-mid-y) !important;
-  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge))) !important;
+  top: var(--node-collapsed-handle-mid-y);
+  transform: translateY(calc(-50% - var(--node-collapsed-handle-y-nudge)));
 }
 
 /* Wrapper owns strip alignment — reset generic collapsed handle offsets (mirror .handle-popup). */
@@ -502,9 +492,9 @@
   .header-wrapper
   .input-handle-wrapper
   .react-flow__handle-left:not(.control-handle) {
-  top: 50% !important;
-  left: 0 !important;
-  transform: none !important;
+  top: 50%;
+  left: 0;
+  transform: none;
 }
 
 .react-flow__node-nodetool\.constant\.String
@@ -512,7 +502,7 @@
   .header-wrapper
   .input-handle-wrapper
   .react-flow__handle-left:not(.control-handle):hover {
-  transform: scale(1.3) !important;
+  transform: scale(1.3);
 }
 
 .react-flow__node-nodetool\.group\.Loop .loop-node.collapsed {
@@ -522,4 +512,5 @@
 
 .react-flow__node-nodetool\.group\.Loop .loop-node.collapsed .tools {
   display: none;
+}
 }

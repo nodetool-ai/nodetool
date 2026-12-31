@@ -3,15 +3,14 @@
  * values the renderer cannot use (gamma ≤ 0, gain < 0) and keep lift free.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import type { ClipEffect, TimelineClip } from "@nodetool-ai/timeline";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipEffectsList } from "../ClipEffectsList";
-import { openPersistedFold } from "../usePersistedFold";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { ClipEffectsList, openPersistedFold } from "@nodetool-ai/timeline-editor/inspector";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const lgg: ClipEffect = {
   id: "fx_lgg",
@@ -36,7 +35,7 @@ function renderList(): void {
     ...makeClip({ trackId: "t1", mediaType: "video", startMs: 0, durationMs: 1000 }),
     effects: [lgg]
   };
-  render(<ThemeProvider theme={mockTheme}><ClipEffectsList clip={clip} /></ThemeProvider>);
+  render(<ThemeRoot><ClipEffectsList clip={clip} /></ThemeRoot>);
   fireEvent.click(screen.getByRole("button", { name: "Lift / gamma / gain" }));
 }
 
@@ -82,17 +81,17 @@ describe("ClipEffectsList grain", () => {
       ...makeClip({ trackId: "t1", mediaType: "video", startMs: 0, durationMs: 1000 }),
       effects: [grain]
     };
-    render(<ThemeProvider theme={mockTheme}><ClipEffectsList clip={clip} /></ThemeProvider>);
+    render(<ThemeRoot><ClipEffectsList clip={clip} /></ThemeRoot>);
     fireEvent.click(screen.getByRole("button", { name: "Film grain" }));
 
     const roughness = screen.getByRole("slider", { name: "Roughness" });
     const softness = screen.getByRole("slider", { name: "Softness" });
     expect(roughness).toHaveAttribute("aria-valuenow", "0.5");
     expect(softness).toHaveAttribute("aria-valuenow", "0.25");
-    expect(roughness).toHaveAttribute("aria-valuemin", "0");
-    expect(roughness).toHaveAttribute("aria-valuemax", "1");
-    expect(softness).toHaveAttribute("aria-valuemin", "0");
-    expect(softness).toHaveAttribute("aria-valuemax", "1");
+    expect(roughness).toHaveAttribute("min", "0");
+    expect(roughness).toHaveAttribute("max", "1");
+    expect(softness).toHaveAttribute("min", "0");
+    expect(softness).toHaveAttribute("max", "1");
 
     fireEvent.change(roughness, { target: { value: "0.7" } });
     expect(patchClip).toHaveBeenLastCalledWith(clip.id, {

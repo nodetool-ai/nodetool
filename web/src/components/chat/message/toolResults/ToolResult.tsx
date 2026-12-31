@@ -6,6 +6,7 @@ import { ToolResultJson } from "./ToolResultJson";
 import { isString } from "../../../../utils/typePredicates";
 import { parsePlanDocument } from "../parsePlanDocument";
 import PlanDocument from "../PlanDocument";
+import "./ToolResult.css";
 
 interface ToolResultProps {
   toolName?: string | null;
@@ -37,8 +38,8 @@ const ToolResultBase: React.FC<ToolResultProps> = ({ content }) => {
     return (
       <Text
         size="small"
-        className="tool-result-text"
-        sx={{ color: "text.secondary", whiteSpace: "pre-wrap" }}
+        className="tool-result-text nt-web-tool-result-f3af01-sx-1"
+       
       >
         {content}
       </Text>

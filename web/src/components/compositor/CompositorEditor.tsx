@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CompositorEditor — sketch-style layout for the Compositor node.
  *
@@ -11,9 +10,6 @@
 
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { blendModeGpuId } from "@nodetool-ai/gpu";
 import type { LayerTransform2D } from "@nodetool-ai/gpu/webgpu";
@@ -25,8 +21,8 @@ import {
   FlexColumn,
   FlexRow,
   StateIconButton,
-  Text, BORDER_RADIUS, EmptyState } from "../ui_primitives";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+  Text, EmptyState } from "../ui_primitives";
+import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 import NumberInput from "../inputs/NumberInput";
 import LayerRow from "../node_types/editing/LayerRow";
 import type { CompositorBlendMode } from "../node_types/editing/CompositorBody";
@@ -37,6 +33,7 @@ import CompositorEditorCanvas, {
 import LayerTransformFields from "./LayerTransformFields";
 import type { BitmapMap } from "./useLayerBitmaps";
 import { defaultTransform, type CompositorEditorLayer } from "./types";
+import "./CompositorEditor.css";
 
 export interface CompositorEditorProps {
   canvasWidth: number;
@@ -58,69 +55,6 @@ export interface CompositorEditorProps {
   ) => void;
 }
 
-const PANEL_WIDTH = 320;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.compositor-editor": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      minHeight: 0,
-      // Below the panel width the stage would be squeezed to nothing, so the
-      // panel drops under the stage instead of docking beside it.
-      [theme.breakpoints.down("sm")]: {
-        flexDirection: "column"
-      }
-    },
-    ".stage-pane": {
-      flex: "1 1 auto",
-      minWidth: 0,
-      minHeight: 0
-    },
-    ".side-panel": {
-      flex: `0 0 ${PANEL_WIDTH}px`,
-      width: PANEL_WIDTH,
-      borderLeft: `1px solid ${theme.vars.palette.divider}`,
-      background: theme.vars.palette.background.paper,
-      display: "flex",
-      flexDirection: "column",
-      minHeight: 0,
-      padding: theme.spacing(1),
-      gap: theme.spacing(1),
-      overflowY: "auto",
-      [theme.breakpoints.down("sm")]: {
-        flex: "0 1 auto",
-        width: "100%",
-        borderLeft: "none",
-        borderTop: `1px solid ${theme.vars.palette.divider}`
-      }
-    },
-    ".size-row .field": {
-      flex: 1,
-      minWidth: 0
-    },
-    ".field-label": {
-      color: theme.vars.palette.text.secondary,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      marginBottom: 2
-    },
-    ".layer-stack": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(0.5)
-    },
-    ".layer-slot": {
-      borderRadius: BORDER_RADIUS.sm,
-      border: "1px solid transparent",
-      cursor: "pointer",
-      "&.selected": {
-        borderColor: theme.vars.palette.primary.main
-      }
-    }
-  });
-
 const CompositorEditorInner: React.FC<CompositorEditorProps> = ({
   canvasWidth,
   canvasHeight,
@@ -136,8 +70,6 @@ const CompositorEditorInner: React.FC<CompositorEditorProps> = ({
   onTransformChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
     id: string;
@@ -252,7 +184,7 @@ const CompositorEditorInner: React.FC<CompositorEditorProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="compositor-editor">
+    <div className="compositor-editor">
       <div className="stage-pane">
         <CompositorEditorCanvas
           canvasWidth={canvasWidth}
@@ -324,7 +256,7 @@ const CompositorEditorInner: React.FC<CompositorEditorProps> = ({
         {selectedTransform ? (
           <FlexColumn gap={0.5}>
             <FlexRow justify="space-between" align="center">
-              <Text sx={{ fontWeight: 500 }}>{t("screen_sketch.compositor.selectedLayer")}</Text>
+              <Text className="nt-web-compositor-editor-4fd204-sx-1">{t("screen_sketch.compositor.selectedLayer")}</Text>
               <StateIconButton
                 icon={<RestartAltIcon fontSize="small" />}
                 onClick={handleResetTransform}

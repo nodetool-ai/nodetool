@@ -3,37 +3,15 @@
  */
 
 import { useRef, useState } from "react";
-import { useReactFlow } from "@xyflow/react";
-import NearMeOutlinedIcon from "@mui/icons-material/NearMeOutlined";
-import PanToolOutlinedIcon from "@mui/icons-material/PanToolOutlined";
-import TitleIcon from "@mui/icons-material/Title";
-import StickyNote2OutlinedIcon from "@mui/icons-material/StickyNote2Outlined";
-import GestureIcon from "@mui/icons-material/Gesture";
-import ArrowOutwardIcon from "@mui/icons-material/ArrowOutward";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
-import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { NearMeOutlinedIcon, PanToolOutlinedIcon, TitleIcon, StickyNote2OutlinedIcon, GestureIcon, ArrowOutwardIcon, AutoAwesomeIcon, AddPhotoAlternateOutlinedIcon, FitScreenOutlinedIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
+import { useCanvasStageHandleRef } from "./CanvasStageContext";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { isImageUploadActive } from "./imageUploadState";
 import { RecoverableCompletionsControl } from "./RecoverableCompletionsControl";
 import type { CanvasTool } from "./types";
-import {
-  Box,
-  Divider,
-  FlexRow,
-  FloatingToolbar,
-  InlineEditableText,
-  SPACING,
-  Text,
-  ToolbarIconButton,
-  UndoRedoButtons,
-  Z_INDEX,
-  getSpacingPx
-} from "../ui_primitives";
-
-const EDGE = getSpacingPx(SPACING.xl);
+import { Box, Divider, FlexRow, FloatingToolbar, InlineEditableText, Text, ToolbarIconButton, UndoRedoButtons } from "../ui_primitives";
+import "./CanvasToolbar.css";
 
 const TOOLS: { tool: CanvasTool; label: string; key: string; icon: React.ReactNode }[] = [
   { tool: "select", label: "Select", key: "V", icon: <NearMeOutlinedIcon /> },
@@ -88,7 +66,7 @@ export const CanvasToolbar = ({
     }
     return "synced" as const;
   });
-  const { fitView } = useReactFlow();
+  const stageRef = useCanvasStageHandleRef();
   const fileRef = useRef<HTMLInputElement>(null);
   const [editingTitle, setEditingTitle] = useState(false);
 
@@ -116,9 +94,7 @@ export const CanvasToolbar = ({
 
   return (
     <>
-      <FlexRow
-        sx={{ position: "absolute", top: EDGE, left: EDGE, zIndex: Z_INDEX.sticky, alignItems: "center", gap: SPACING.md }}
-      >
+      <FlexRow className="nt-web-canvas-toolbar-207e34-sx-1">
         <InlineEditableText
           value={title}
           editing={editingTitle}
@@ -135,7 +111,7 @@ export const CanvasToolbar = ({
       <FloatingToolbar
         orientation="vertical"
         aria-label="Canvas tools"
-        sx={{ position: "absolute", left: EDGE, top: "50%", transform: "translateY(-50%)", zIndex: Z_INDEX.sticky }}
+        className="nt-web-canvas-toolbar-207e34-sx-2"
       >
         {TOOLS.map((entry) => (
           <ToolbarIconButton
@@ -167,7 +143,7 @@ export const CanvasToolbar = ({
           tooltip="Fit board"
           shortcut={["Shift", "1"]}
           tooltipPlacement="right"
-          onClick={() => void fitView({ duration: 300, padding: 0.15 })}
+          onClick={() => stageRef?.current?.fitView({ duration: 300, padding: 0.15 })}
         />
         <Box
           component="input"
@@ -183,7 +159,7 @@ export const CanvasToolbar = ({
         />
       </FloatingToolbar>
 
-      <FloatingToolbar sx={{ position: "absolute", top: EDGE, right: EDGE, zIndex: Z_INDEX.sticky }}>
+      <FloatingToolbar className="nt-web-canvas-toolbar-207e34-sx-3">
         <RecoverableCompletionsControl />
         <UndoRedoButtons
           canUndo={canUndo}

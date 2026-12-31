@@ -12,9 +12,10 @@
  * itself.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   DEFAULT_MODEL3D_STYLE,
   makeClip,
@@ -23,16 +24,15 @@ import {
   type TimelineClip
 } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import {
   Model3DOrbitOverlay,
   WHEEL_COMMIT_IDLE_MS
-} from "../Model3DOrbitOverlay";
+} from "@nodetool-ai/timeline-editor/preview";
 import {
   MAX_ELEVATION_DEG,
   ZOOM_WHEEL_BASE
-} from "../model3dOrbitGesture";
+} from "@nodetool-ai/timeline-editor/preview";
 
 /** One CSS pixel of travel is one degree at this height. */
 const FRAME_HEIGHT = 360;
@@ -68,11 +68,11 @@ let patchClip: jest.Mock;
 
 const renderOverlay = (clip: TimelineClip) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <div data-testid="frame">
         <Model3DOrbitOverlay clip={clip} frameHeight={FRAME_HEIGHT} />
       </div>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return screen.getByTestId("frame");
 };
@@ -177,11 +177,11 @@ describe("Model3DOrbitOverlay", () => {
         }
       };
       const tree = (clip: TimelineClip) => (
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <div data-testid="frame">
             <Model3DOrbitOverlay clip={clip} frameHeight={FRAME_HEIGHT} />
           </div>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       const view = render(tree(first));
       fireEvent.wheel(screen.getByTestId("frame"), { deltaY: -100, altKey: true });

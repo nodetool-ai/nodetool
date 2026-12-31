@@ -10,11 +10,12 @@
  * The flow is mounted for real at its first step, not stubbed, so the
  * assertion is which surface comes back — that is what "resumes" means.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 // The canvas and its overlays: this suite asks which of the two surfaces
 // mounts, not what either draws.
@@ -253,9 +254,9 @@ const renderSurface = () =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowEditorSurface workflowId="w1" active />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -396,8 +397,16 @@ describe("WorkflowEditorSurface workflow setup resume", () => {
     renderSurface();
 
     const panel = screen.getByTestId("workflow-landing");
-    expect(panel).toHaveStyle({ position: "relative" });
-    expect(panel).not.toHaveStyle({ position: "absolute" });
+    expect(panel).toHaveClass("nt-web-workflow-editor-surface-d4eed0-sx-1");
+    const css = fs.readFileSync(
+      path.resolve(__dirname, "../WorkflowEditorSurface.css"),
+      "utf8"
+    );
+    const ruleStart = css.indexOf(".nt-web-workflow-editor-surface-d4eed0-sx-1");
+    const ruleEnd = css.indexOf("}", ruleStart);
+    const ruleBody = css.slice(ruleStart, ruleEnd);
+    expect(ruleBody).toMatch(/position:\s*relative/);
+    expect(ruleBody).not.toMatch(/position:\s*absolute/);
   });
 
   it("opens the trigger-node picker for a reopened trigger-mode build", async () => {

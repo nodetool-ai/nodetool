@@ -1,8 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStore } from "zustand";
-import { useTheme } from "@mui/material/styles";
 import type { GameDocument, GameEntity } from "@nodetool-ai/protocol/game.js";
 import { createScriptedGameSession, validateGame, type AnyGameDocumentOp as GameDocumentOp } from "@nodetool-ai/game-runtime";
 
@@ -57,6 +56,7 @@ import GameViewport from "./viewport2d/GameViewport";
 import { pastedEntities } from "./gameClipboard";
 import { EMPTY_INPUT, useGamePlaySession } from "./useGamePlaySession";
 import { localTransform, selectionRoots, worldTransforms } from "./viewport2d/viewportGeometry";
+import "./GameEditor.css";
 
 interface GameEditorProps {
   refId: string;
@@ -85,8 +85,7 @@ const LegacyGameEditor = ({ refId, active, documentBar }: GameEditorProps) => {
   const saveStatus = useGameDraft(refId, (state) => state.saveStatus);
   const draftError = useGameDraft(refId, (state) => state.error);
   const conflicts = useDocumentConflicts("game", refId);
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((theme) => theme.breakpoints.down("sm"));
   const editorSceneId = useGameDraft(refId, (state) => state.selectedSceneId);
   const activeSceneId = document?.scenes.some((scene) => scene.id === editorSceneId)
     ? editorSceneId : document?.entrySceneId ?? null;
@@ -468,12 +467,12 @@ const LegacyGameEditor = ({ refId, active, documentBar }: GameEditorProps) => {
     }}
     status={{ tick: playState.tick, score: playState.score, won: playState.won, backend }}
     notices={<>
-      {(error || draftError) && <ErrorBanner sx={{ mx: SPACING.md, my: SPACING.xs }}
+      {(error || draftError) && <ErrorBanner className="nt-web-game-editor-10d293-sx-1"
         report={{ source: "panel-crash", summary: t("game.editor.errors.editorFailed"), errorText: error ?? draftError ?? "" }}>
         {error ?? draftError}
       </ErrorBanner>}
       {conflicts.items.length > 0 && <ConflictBanner conflicts={conflicts.items} onAccept={conflicts.accept} onDiscard={conflicts.discard} />}
-      {needsPlayRestart && <Caption role="status" sx={{ px: SPACING.md, py: SPACING.xs }}>{t("game.editor.draftChanged")}</Caption>}
+      {needsPlayRestart && <Caption role="status" className="nt-web-game-editor-10d293-sx-2">{t("game.editor.draftChanged")}</Caption>}
       <GameAuthoringPreview key={refId} gameId={refId} document={document} flush={flushDraft} onHighlight={setHighlightedIds} />
       <GameChanges gameId={refId} document={document} onOps={onOps} onHover={setHighlightedIds}
         onFocusMessage={(threadId, messageId) => {

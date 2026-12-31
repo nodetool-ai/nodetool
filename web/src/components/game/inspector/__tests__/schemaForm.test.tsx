@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { z } from "zod";
 import { gameDocument, gameRenderEffect } from "@nodetool-ai/protocol/game.js";
 import { validateGame } from "@nodetool-ai/game-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import SchemaFields from "../SchemaFields";
 import { gameSchemaFields, schemaDefault } from "../schemaForm";
 
@@ -14,9 +13,9 @@ const schema = z.object({ name: z.string(), newOptionalField: z.string().optiona
 
 function FormFixture() {
   const [value, setValue] = useState<Record<string, unknown>>({ name: "Player" });
-  return <ThemeProvider theme={mockTheme}>
+  return <ThemeRoot>
     <SchemaFields schema={gameSchemaFields(schema)} value={value} onChange={(next) => setValue(next as Record<string, unknown>)} />
-  </ThemeProvider>;
+  </ThemeRoot>;
 }
 
 describe("generated game inspector fields", () => {
@@ -39,7 +38,7 @@ describe("generated game inspector fields", () => {
   it("keeps invalid text locally until the field is corrected", async () => {
     const user = userEvent.setup();
     const onChange = jest.fn();
-    render(<ThemeProvider theme={mockTheme}><SchemaFields schema={gameSchemaFields(z.string().min(1))} value="Scene" onChange={onChange} path="Name" /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields schema={gameSchemaFields(z.string().min(1))} value="Scene" onChange={onChange} path="Name" /></ThemeRoot>);
     const input = screen.getByRole("textbox", { name: "Name" });
     await user.clear(input);
     expect(input).toHaveValue("");
@@ -52,7 +51,7 @@ describe("generated game inspector fields", () => {
 
   it("keeps an out-of-range number visible until correction", () => {
     const onChange = jest.fn();
-    render(<ThemeProvider theme={mockTheme}><SchemaFields schema={gameSchemaFields(z.number().int().min(1))} value={2} onChange={onChange} path="Count" /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields schema={gameSchemaFields(z.number().int().min(1))} value={2} onChange={onChange} path="Count" /></ThemeRoot>);
     const input = screen.getByRole("textbox", { name: "Count" });
     fireEvent.change(input, { target: { value: "0" } });
     fireEvent.blur(input);
@@ -66,8 +65,8 @@ describe("generated game inspector fields", () => {
 
   it("shows rotation in degrees and stores the converted angle", () => {
     const onChange = jest.fn();
-    render(<ThemeProvider theme={mockTheme}><SchemaFields schema={gameSchemaFields(z.number())} value={Math.PI / 2}
-      onChange={onChange} path="transform2d.rotation" /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields schema={gameSchemaFields(z.number())} value={Math.PI / 2}
+      onChange={onChange} path="transform2d.rotation" /></ThemeRoot>);
     const input = screen.getByRole("textbox", { name: "Rotation" });
     expect(input).toHaveValue("90");
     expect(screen.getByText("°")).toBeInTheDocument();
@@ -81,8 +80,8 @@ describe("generated game inspector fields", () => {
     const onChange = jest.fn();
     const transform = { x: 2, y: 3, rotation: 0, scaleX: 1, scaleY: 2 };
     const transformSchema = z.object({ x: z.number(), y: z.number(), rotation: z.number(), scaleX: z.number().positive(), scaleY: z.number().positive() });
-    render(<ThemeProvider theme={mockTheme}><SchemaFields schema={gameSchemaFields(transformSchema)} value={transform}
-      path="transform2d" onChange={onChange} /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields schema={gameSchemaFields(transformSchema)} value={transform}
+      path="transform2d" onChange={onChange} /></ThemeRoot>);
 
     expect(screen.getByText("Position")).toBeInTheDocument();
     expect(screen.getByText("Scale")).toBeInTheDocument();
@@ -98,8 +97,8 @@ describe("generated game inspector fields", () => {
   });
 
   it("keeps paired size inputs named without visible axis markers", () => {
-    render(<ThemeProvider theme={mockTheme}><SchemaFields schema={gameSchemaFields(z.object({ width: z.number(), height: z.number() }))}
-      value={{ width: 4, height: 3 }} path="size" onChange={() => undefined} /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields schema={gameSchemaFields(z.object({ width: z.number(), height: z.number() }))}
+      value={{ width: 4, height: 3 }} path="size" onChange={() => undefined} /></ThemeRoot>);
 
     expect(screen.getByText("Size")).toBeInTheDocument();
     expect(screen.queryAllByText(/^[WH]$/)).toHaveLength(0);
@@ -111,7 +110,7 @@ describe("generated game inspector fields", () => {
     const user = userEvent.setup();
     function ArrayFixture() {
       const [value, setValue] = useState(["left", "right"]);
-      return <ThemeProvider theme={mockTheme}><SchemaFields schema={gameSchemaFields(z.array(z.string()))} value={value} onChange={(next) => setValue(next as string[])} path="actions" /></ThemeProvider>;
+      return <ThemeRoot><SchemaFields schema={gameSchemaFields(z.array(z.string()))} value={value} onChange={(next) => setValue(next as string[])} path="actions" /></ThemeRoot>;
     }
     render(<ArrayFixture />);
     await user.click(screen.getAllByRole("button", { name: "Move down" })[0]);
@@ -128,8 +127,8 @@ describe("generated game inspector fields", () => {
     });
     const issues = validateGame(document).issues;
     expect(issues).toContainEqual({ path: ["renderEffects", 0, "assetId"], message: "LUT dimensions must be 16×4" });
-    render(<ThemeProvider theme={mockTheme}><SchemaFields schema={gameSchemaFields(gameRenderEffect)} value={document.renderEffects?.[0]}
-      path="renderEffects.0" issuePath={["renderEffects", 0]} issues={issues} assets={document.assets} onChange={() => undefined} /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields schema={gameSchemaFields(gameRenderEffect)} value={document.renderEffects?.[0]}
+      path="renderEffects.0" issuePath={["renderEffects", 0]} issues={issues} assets={document.assets} onChange={() => undefined} /></ThemeRoot>);
     expect(screen.getByText("LUT dimensions must be 16×4")).toBeInTheDocument();
   });
 });

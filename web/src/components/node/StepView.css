@@ -1,0 +1,91 @@
+@layer nt.editors {
+  .nt-web-step-view-821217-sx-1 {
+    height: 20px;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-step-view-821217-styles .step-item {
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-action-hover);
+    border: 1px solid var(--nt-color-divider);
+    transition: all var(--nt-motion-normal) ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .nt-web-step-view-821217-styles .step-item:hover {
+    background-color: var(--nt-color-action-selected);
+    border-color: var(--nt-color-divider);
+  }
+  .nt-web-step-view-821217-styles .step-item.running {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 12%, var(--nt-color-surface));
+    border-color: color-mix(in srgb, var(--nt-color-primary) 27%, transparent);
+    box-shadow: 0 0 15px color-mix(in srgb, var(--nt-color-primary) 7%, transparent);
+  }
+  .nt-web-step-view-821217-styles .step-item.completed {
+    background-color: color-mix(in srgb, var(--nt-color-success) 10%, var(--nt-color-surface));
+    border-color: color-mix(in srgb, var(--nt-color-success) 13%, transparent);
+  }
+  .nt-web-step-view-821217-styles .step-content {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--nt-space-lg);
+  }
+  .nt-web-step-view-821217-styles .step-status-icon {
+    margin-top: var(--nt-space-micro);
+    color: var(--nt-color-scroll-hover);
+    font-size: var(--nt-font-size-title);
+    --nt-icon-size: var(--nt-font-size-title);
+    flex-shrink: 0;
+  }
+  .nt-web-step-view-821217-styles .step-completed-icon {
+    color: var(--nt-color-success);
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--nt-color-success) 40%, transparent));
+  }
+  .nt-web-step-view-821217-styles .step-running-spinner {
+    color: var(--nt-color-primary);
+  }
+  .nt-web-step-view-821217-styles .step-text {
+    font-size: var(--nt-font-size-body);
+    line-height: 1.5;
+    color: var(--nt-color-text-secondary);
+    transition: color var(--nt-motion-normal) ease;
+  }
+  .nt-web-step-view-821217-styles .step-text.completed {
+    color: var(--nt-color-text-disabled);
+    text-decoration: line-through;
+    opacity: 0.8;
+  }
+  @keyframes nt-step-view-shine {
+    0% {
+      background-position: 200% center;
+    }
+    100% {
+      background-position: -200% center;
+    }
+  }
+  .nt-web-step-view-821217-styles .shine-effect {
+    background: linear-gradient(90deg, var(--nt-color-text-secondary) 0%, var(--nt-color-text) 20%, var(--nt-color-text-secondary) 40%);
+    background-size: 200% auto;
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: nt-step-view-shine var(--nt-motion-spin) linear infinite;
+    font-weight: 500;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-step-view-821217-styles .shine-effect {
+      animation: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-step-view-821217-styles .step-item {
+      transition: none;
+    }
+    .nt-web-step-view-821217-styles .step-text {
+      transition: none;
+    }
+  }
+}

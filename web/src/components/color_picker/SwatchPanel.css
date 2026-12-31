@@ -1,0 +1,66 @@
+@layer nt.editors {
+  .nt-web-swatch-panel-f9f4ec-sx-1 {
+    width: 12px;
+    height: 12px;
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-swatch-preset-name {
+    flex: 1;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-swatch-panel-f9f4ec-styles {
+    gap: var(--nt-space-xl);
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .section {
+    gap: var(--nt-space-md);
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .section-header {
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .section-title {
+    font-size: var(--nt-font-size-label);
+    font-weight: 500;
+    color: var(--nt-color-text);
+    text-transform: uppercase;
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .color-grid {
+    gap: var(--nt-space-xs);
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .add-swatch-button {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--nt-radius-sm);
+    border: 1px dashed var(--nt-color-scroll-hover);
+    cursor: pointer;
+    color: var(--nt-color-text-disabled);
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .add-swatch-button:hover {
+    border-color: var(--nt-color-primary);
+    color: var(--nt-color-primary);
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .palette-section {
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-md);
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-md);
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .palette-header {
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .palette-name {
+    font-size: var(--nt-font-size-caption);
+    font-weight: 400;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-swatch-panel-f9f4ec-styles .empty-message {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-scroll-hover);
+    font-style: italic;
+    padding: var(--nt-space-md);
+  }
+}

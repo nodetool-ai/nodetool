@@ -12,9 +12,9 @@ import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 import { computeActiveLayers } from "@nodetool-ai/timeline/render";
 import type { ActiveLayer } from "@nodetool-ai/timeline/render";
 
-import { matteOnlyLayers } from "../matteOverlay";
-import { bindVideoSlots, videoSlotKey } from "../videoSlotPool";
-import type { VideoSlotBinding } from "../videoSlotPool";
+import { matteOnlyLayers } from "@nodetool-ai/timeline-editor/preview";
+import { bindVideoSlots, videoSlotKey } from "@nodetool-ai/timeline-editor/preview";
+import type { VideoSlotBinding } from "@nodetool-ai/timeline-editor/preview";
 
 const CANVAS = { width: 1920, height: 1080 };
 

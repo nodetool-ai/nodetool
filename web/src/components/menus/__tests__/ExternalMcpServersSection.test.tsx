@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { restFetch } from "../../../lib/rest-fetch";
 
 const mockListServers = jest.fn();
@@ -65,9 +64,9 @@ function renderSection() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExternalMcpServersSection />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }
@@ -321,9 +320,9 @@ describe("ExternalMcpServersSection OAuth presets and consent controls", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <McpOAuthPresetCards plainLanguage generationOnly />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

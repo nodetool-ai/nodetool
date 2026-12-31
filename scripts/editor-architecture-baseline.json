@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "files": {
+    "web/src/editor_host/sketch/components/SelectionActionBar.tsx": {
+      "muiSlotProps": 1
+    },
+    "web/src/editor_host/timeline/components/shot/TimelineShotForm.tsx": {
+      "muiSlotProps": 1
+    }
+  },
+  "tsconfigEmotion": []
+}

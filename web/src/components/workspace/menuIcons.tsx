@@ -9,20 +9,12 @@
  * in the menu uses.
  *
  * Size is deliberately unset here: the menu's container pins every
- * `.MuiSvgIcon-root` to 16px, so these stay uniform with the catalog's icons
+ * `.nt-icon` to 16px, so these stay uniform with the catalog's icons
  * without restating the size per glyph.
  */
 
 import type { ReactNode } from "react";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
-import RecordVoiceOverOutlinedIcon from "@mui/icons-material/RecordVoiceOverOutlined";
-import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import VolumeUpOutlinedIcon from "@mui/icons-material/VolumeUpOutlined";
-import WebOutlinedIcon from "@mui/icons-material/WebOutlined";
+import { AddOutlinedIcon, DashboardOutlinedIcon, ImageOutlinedIcon, MovieOutlinedIcon, PersonOutlineOutlinedIcon, RecordVoiceOverOutlinedIcon, SportsEsportsOutlinedIcon, VolumeUpOutlinedIcon, WebOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { EntryFlowId } from "../setup/entryCards";
 

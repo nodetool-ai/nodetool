@@ -1,12 +1,11 @@
 /**
  * Tests for CompositorBody utilities and LayerRow interactions.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { renderHook, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@emotion/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 import {
   sortImageKeys,
@@ -55,7 +54,7 @@ jest.mock("../../../inputs/NumberInput", () => {
 });
 
 const WithTheme: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 describe("sortImageKeys", () => {

@@ -1,0 +1,37 @@
+@layer nt.editors {
+  .nt-web-package-row {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-lg);
+    border-radius: var(--nt-radius-xl);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    transition:
+      background-color var(--nt-motion-fast) ease,
+      border-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-package-row:hover {
+    background-color: var(--c_node_bg, var(--nt-color-surface));
+    border-color: var(--nt-color-overlay-strong);
+  }
+
+  .nt-web-package-row-0bf52a-sx-1 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-web-package-row-0bf52a-sx-2 {
+    max-width: 62ch;
+  }
+
+  .nt-web-package-row-0bf52a-sx-3 {
+    flex-shrink: 0;
+    min-width: 132px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-package-row {
+      transition: none;
+    }
+  }
+}

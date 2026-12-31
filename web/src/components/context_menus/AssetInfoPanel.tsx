@@ -1,22 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
 import { memo, useCallback, useMemo } from "react";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import HistoryIcon from "@mui/icons-material/History";
-import {
-  Text,
-  Box,
-  CopyButton,
-  EditorButton,
-  FlexRow,
-  BORDER_RADIUS,
-  SPACING,
-  TextLink,
-  getSpacingPx
-} from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { AccountTreeIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
+import { Text, Box, CopyButton, EditorButton, FlexRow, SPACING, TextLink } from "../ui_primitives";
 import {
   parseProjectDirectoryId,
   readAssetGenerationMetadata
@@ -33,6 +18,7 @@ import {
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useOpenAssetWorkflow } from "../../hooks/useOpenAssetWorkflow";
 import { useJobSnapshot } from "../../serverState/useJobSnapshot";
+import "./AssetInfoPanel.css";
 
 /** Metadata keys rendered by their own section, not by the raw dump. */
 const RENDERED_METADATA_KEYS = new Set(["prompt", "generation", "openverse"]);
@@ -47,57 +33,6 @@ const formatLocalizedFileSize = (bytes: number, locale: string): string => {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[index]}`;
 };
 
-
-const styles = (theme: Theme) =>
-  css({
-    width: "240px",
-    padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-    borderLeft: `1px solid ${theme.vars.palette.divider}`,
-    "& .info-row": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.micro)} 0`,
-      alignItems: "baseline",
-      lineHeight: 1.4
-    },
-    "& .info-label": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[400],
-      flexShrink: 0,
-      minWidth: "55px",
-      textAlign: "right"
-    },
-    "& .info-value": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[100],
-      wordBreak: "break-all"
-    },
-    "& .info-thumb": {
-      width: "100%",
-      maxHeight: "140px",
-      objectFit: "contain",
-      borderRadius: BORDER_RADIUS.sm,
-      marginBottom: getSpacingPx(SPACING.md),
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    "& .info-section": {
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      marginTop: getSpacingPx(SPACING.sm),
-      paddingTop: getSpacingPx(SPACING.sm)
-    },
-    "& .info-section-title": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[400]
-    },
-    "& .info-prompt": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[100],
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word",
-      maxHeight: "12em",
-      overflowY: "auto"
-    }
-  });
 
 interface AssetInfoPanelProps {
   asset: Asset;
@@ -134,7 +69,6 @@ const AssetInfoPanel: React.FC<AssetInfoPanelProps> = ({
   onOpenWorkflow
 }) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const getWorkflow = useWorkflowManager((state) => state.getWorkflow);
   const { openWorkflow, openSnapshot } = useOpenAssetWorkflow();
   // Older and headless runs may have no job row or no stored graph; the
@@ -192,7 +126,7 @@ const AssetInfoPanel: React.FC<AssetInfoPanelProps> = ({
   );
 
   return (
-    <Box css={styles(theme)}>
+    <Box className="nt-web-asset-info-panel-29fb81-styles">
       {thumbSrc && (
         <img className="info-thumb" src={thumbSrc} alt="" loading="eager" />
       )}
@@ -224,7 +158,7 @@ const AssetInfoPanel: React.FC<AssetInfoPanelProps> = ({
           {folderName && <InfoRow label={t("screen_editor.folder")} value={folderName} />}
           {workflowName && <InfoRow label={t("screen_editor.workflow")} value={workflowName} />}
           {(asset.workflow_id || runGraphSnapshot) && (
-            <FlexRow gap={SPACING.xs} wrap sx={{ pt: SPACING.xs }}>
+            <FlexRow gap={SPACING.xs} wrap className="nt-web-asset-info-panel-29fb81-sx-1">
               {asset.workflow_id && (
                 <EditorButton
                   variant="outlined"

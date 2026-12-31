@@ -34,9 +34,9 @@ import {
   __handleShotJobMessageForTests,
   __resetStoryboardSubscriptionsForTests,
   type PendingShotJob
-} from "../StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardGenerationStore";
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
-import { useStoryboardStore } from "../StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useNotificationStore } from "../../NotificationStore";
 
 const BOARD = "board-reattach";

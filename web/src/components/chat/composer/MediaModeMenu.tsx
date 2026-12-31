@@ -2,7 +2,6 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ContextMenu,
-  ListSubheader,
   MenuItemPrimitive
 } from "../../ui_primitives";
 import type { MediaMode } from "../../../stores/MediaGenerationStore";
@@ -42,7 +41,7 @@ const MediaModeMenu: React.FC<MediaModeMenuProps> = ({
       minWidth={240}
       slotProps={{ list: { "aria-label": t("i18n-next22.chat.composer.mediaMode.generationMode") } }}
     >
-      <ListSubheader>{t("i18n-next22.chat.composer.mediaMode.mode")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("i18n-next22.chat.composer.mediaMode.mode")}</li>
       {MEDIA_MODES.filter((m) => !modes || modes.includes(m.id)).map((m) => {
         const selected = m.id === value;
         return (

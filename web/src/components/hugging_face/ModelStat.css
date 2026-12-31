@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-model-stat-bd4cce-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-model-stat-bd4cce-sx-2 {
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-model-stat-bd4cce-sx-2--highlight {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-model-stat-bd4cce-sx-3 {
+    opacity: 0.6;
+    white-space: nowrap;
+  }
+}

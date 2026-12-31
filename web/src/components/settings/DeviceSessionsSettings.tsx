@@ -13,7 +13,7 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import LogoutIcon from "@mui/icons-material/Logout";
+import { LogoutIcon } from "@nodetool-ai/ui/icons";
 import type { DeviceSessionSummary } from "@nodetool-ai/protocol/api-schemas/agent-access.js";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import ErrorBanner from "../support/ErrorBanner";
@@ -30,6 +30,7 @@ import {
   Text
 } from "../ui_primitives";
 import { trpcClient } from "../../trpc/client";
+import "./DeviceSessionsSettings.css";
 
 export const DEVICE_SESSIONS_QUERY_KEY = ["agent-access", "device-sessions"] as const;
 
@@ -114,7 +115,7 @@ const DeviceSessionsSettings = () => {
             <Caption
               size="small"
               color="secondary"
-              sx={{ lineHeight: 1.5, maxWidth: "60ch" }}
+              className="nt-web-device-sessions-settings-81f1a2-sx-1"
             >
               {t(
                 "deviceSessions.currentDeviceNote",
@@ -151,7 +152,7 @@ const DeviceSessionsSettings = () => {
                     radius="lg"
                   >
                     <FlexRow justify="space-between" align="center" gap={SPACING.lg} wrap>
-                      <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+                      <FlexColumn gap={SPACING.xs} className="nt-web-device-sessions-settings-81f1a2-sx-2">
                         <FlexRow align="center" gap={SPACING.md} wrap>
                           <Text size="small">
                             {session.device_name ?? t("deviceSessions.unnamed")}
@@ -179,7 +180,7 @@ const DeviceSessionsSettings = () => {
                         startIcon={<LogoutIcon />}
                         onClick={() => setToEnd(session)}
                         disabled={endSession.isPending}
-                        sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                        className="nt-web-device-sessions-settings-81f1a2-sx-3"
                       >
                         {t("deviceSessions.end")}
                       </EditorButton>

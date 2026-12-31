@@ -1,0 +1,3 @@
+/* Canonical CSS cascade layer order for @nodetool-ai/ui and editor packages.
+ * Generated from packages/ui/src/tokenSource.ts. */
+@layer reset, vendor, app, mui, nt.tokens, nt.stage, nt.components, nt.editors, nt.overrides;

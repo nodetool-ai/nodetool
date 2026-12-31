@@ -1,8 +1,9 @@
 /** F22: Web MIDI failures reach the caller, hot-plug works, and listeners do not clobber others. */
 
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { renderHook } from "../../../../test-utils/renderTimeline";
 
-import { useStepMidiInput } from "../useStepMidiInput";
+import { useStepMidiInput } from "@nodetool-ai/timeline-editor/midi";
 
 class FakeInput extends EventTarget {
   onmidimessage: ((e: unknown) => void) | null = null;

@@ -1,0 +1,432 @@
+/* Base UI Select controls for @nodetool-ai/ui.
+ * Wave 6A: SelectField and NodeSelect / NodeMenuItem.
+ * Shares the canonical menu surface and row visual language with menuStyles.ts. */
+
+@layer nt.components {
+  /* --------------------------------------------------------------------------
+   * SelectField
+   * ------------------------------------------------------------------------ */
+  .nt-select-field {
+    display: inline-flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nt-select-field--full-width {
+    display: flex;
+    width: 100%;
+  }
+
+  .nt-select-trigger {
+    appearance: none;
+    box-sizing: border-box;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    min-height: var(--nt-control-height-lg);
+    padding: 0 var(--nt-space-xxxl) 0 calc(var(--nt-space-lg) + var(--nt-space-micro));
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4375;
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      border-color var(--nt-motion-normal) ease,
+      background-color var(--nt-motion-medium) ease;
+  }
+
+  .nt-select-trigger:not(:disabled):not([data-disabled]):hover {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .nt-select-trigger[data-popup-open] {
+    border-color: var(--nt-color-primary);
+    box-shadow: inset 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .nt-select-trigger:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-select-trigger:disabled,
+  .nt-select-trigger[data-disabled] {
+    color: var(--nt-color-text-disabled);
+    border-color: var(--nt-color-action-disabled);
+    cursor: default;
+  }
+
+  .nt-select-trigger--size-small {
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-select-trigger--compact {
+    min-height: var(--nt-control-height-sm);
+    padding-left: var(--nt-space-md);
+    padding-right: var(--nt-space-xxl);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    background-color: var(--nt-color-bg);
+    border-color: var(--nt-color-overlay);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-select-trigger--compact:disabled,
+  .nt-select-trigger--compact[data-disabled] {
+    border-color: var(--nt-color-overlay);
+  }
+
+  .nt-select-trigger--standard {
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid var(--nt-color-divider);
+    border-radius: 0;
+    padding-left: 0;
+  }
+
+  .nt-select-trigger--standard:not(:disabled):not([data-disabled]):hover {
+    border-bottom-color: var(--nt-color-text);
+  }
+
+  .nt-select-trigger--standard[data-popup-open] {
+    border-bottom-color: var(--nt-color-primary);
+    box-shadow: inset 0 -1px 0 0 var(--nt-color-primary);
+  }
+
+  .nt-select-trigger--standard:disabled,
+  .nt-select-trigger--standard[data-disabled] {
+    background-color: transparent;
+    border-bottom-color: var(--nt-color-action-disabled-bg);
+  }
+
+  .nt-select-trigger--error,
+  .nt-select-trigger--error:not(:disabled):not([data-disabled]):hover,
+  .nt-select-trigger--error[data-popup-open] {
+    border-color: var(--nt-color-error);
+  }
+
+  .nt-select-trigger--standard.nt-select-trigger--error,
+  .nt-select-trigger--standard.nt-select-trigger--error:not(:disabled):not([data-disabled]):hover,
+  .nt-select-trigger--standard.nt-select-trigger--error[data-popup-open] {
+    border-bottom-color: var(--nt-color-error);
+    box-shadow: inset 0 -1px 0 0 var(--nt-color-error);
+  }
+
+  .nt-select-value {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-select-placeholder {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-select-icon {
+    position: absolute;
+    right: var(--nt-space-sm);
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: var(--nt-color-text);
+    font-size: var(--nt-space-xxl);
+    --nt-icon-size: var(--nt-space-xxl);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-select-trigger--compact .nt-select-icon {
+    right: var(--nt-space-micro);
+  }
+
+  .nt-select-trigger:disabled .nt-select-icon,
+  .nt-select-trigger[data-disabled] .nt-select-icon {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-select-icon[data-popup-open] {
+    transform: translateY(-50%) rotate(180deg);
+  }
+
+  .nt-select-description {
+    margin: var(--nt-space-xs) 0 0 0;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-select-description--error {
+    color: var(--nt-color-error);
+  }
+
+  /* --------------------------------------------------------------------------
+   * Shared Select Portal / Popup / List / Option Surface
+   * ------------------------------------------------------------------------ */
+  .nt-select-backdrop {
+    position: fixed;
+    inset: 0;
+    background: transparent;
+  }
+
+  .nt-select-positioner {
+    outline: none;
+  }
+
+  .nt-select-popup {
+    box-sizing: border-box;
+    min-width: var(--nt-select-anchor-width, 120px);
+    max-height: min(320px, var(--nt-select-available-height, 320px));
+    overflow-y: auto;
+    background-color: var(--nt-color-surface-overlay);
+    background-image: none;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-lg);
+    color: var(--nt-color-text);
+    outline: none;
+    transform-origin: top center;
+    transition:
+      opacity var(--nt-motion-fast) ease,
+      transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-select-popup[data-starting-style],
+  .nt-select-popup[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+
+  .nt-select-popup:focus,
+  .nt-select-popup:focus-visible {
+    outline: none;
+  }
+
+  .nt-select-list {
+    padding: var(--nt-space-xs) 0;
+    outline: none;
+  }
+
+  .nt-select-item {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+    min-height: var(--nt-control-height-sm);
+    margin: 0 var(--nt-space-xs);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    gap: var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+    user-select: none;
+    outline: none;
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+
+  @media (pointer: coarse) {
+    .nt-select-item {
+      min-height: var(--nt-control-height-xl);
+    }
+  }
+
+  .nt-select-item:hover,
+  .nt-select-item[data-highlighted] {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-select-item[data-selected],
+  .nt-select-item[data-selected]:hover,
+  .nt-select-item[data-selected][data-highlighted] {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-select-item[data-disabled] {
+    color: var(--nt-color-text-disabled);
+    pointer-events: none;
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .nt-select-item-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-select-group {
+    padding: 0;
+  }
+
+  .nt-select-group + .nt-select-group {
+    margin-top: var(--nt-space-xs);
+    padding-top: var(--nt-space-xs);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-select-group-label {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: var(--nt-control-height-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+    padding: 0 var(--nt-space-lg);
+  }
+
+  .nt-select-empty {
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    text-align: center;
+  }
+
+  /* --------------------------------------------------------------------------
+   * NodeSelect & NodeMenuItem (editor density controls)
+   * ------------------------------------------------------------------------ */
+  .nt-node-select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-node-select-trigger {
+    appearance: none;
+    box-sizing: border-box;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    font-family: var(--nt-font-sans);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-overlay-subtle);
+    border: 1px solid transparent;
+    border-radius: var(--nt-radius-control);
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      border-color var(--nt-motion-fast) ease,
+      background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-node-select-trigger--compact {
+    height: var(--nt-control-height-xs);
+    min-height: var(--nt-control-height-xs);
+  }
+
+  .nt-node-select-trigger--normal {
+    height: var(--nt-control-height-sm);
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-node-select-trigger.nt-editor-scope-node {
+    font-size: var(--nt-font-size-caption);
+    padding: var(--nt-space-xs) var(--nt-space-xxl) var(--nt-space-xs) var(--nt-space-md);
+  }
+
+  .nt-node-select-trigger.nt-editor-scope-inspector {
+    font-size: var(--nt-font-size-label);
+    padding: var(--nt-space-sm) var(--nt-space-xxl) var(--nt-space-sm) calc(var(--nt-space-md) + var(--nt-space-micro));
+  }
+
+  .nt-node-select-trigger:not(:disabled):not([data-disabled]):hover {
+    background-color: var(--nt-color-action-selected);
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .nt-node-select-trigger:focus-visible,
+  .nt-node-select-trigger[data-popup-open] {
+    background-color: var(--nt-color-action-selected);
+    border-color: var(--nt-color-primary);
+    outline: none;
+    box-shadow: inset 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .nt-node-select-trigger--invalid,
+  .nt-node-select-trigger--invalid:not(:disabled):not([data-disabled]):hover,
+  .nt-node-select-trigger--invalid:focus-visible,
+  .nt-node-select-trigger--invalid[data-popup-open] {
+    border-color: var(--nt-color-error);
+  }
+
+  .nt-node-select-trigger--changed {
+    border-right-width: 2px;
+    border-right-color: var(--nt-color-primary);
+  }
+
+  .nt-node-select-trigger:disabled,
+  .nt-node-select-trigger[data-disabled] {
+    background-color: var(--nt-color-action-disabled-bg);
+    color: var(--nt-color-text-disabled);
+    cursor: not-allowed;
+  }
+
+  .nt-node-select-icon {
+    position: absolute;
+    right: var(--nt-space-md);
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-space-xxl);
+    --nt-icon-size: var(--nt-space-xxl);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-node-select-trigger.nt-editor-scope-inspector .nt-node-select-icon {
+    right: calc(var(--nt-space-md) + var(--nt-space-micro));
+  }
+
+  .nt-node-select-icon[data-popup-open] {
+    transform: translateY(-50%) rotate(180deg);
+  }
+
+  .nt-editor-menu-item--divider {
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-select-trigger,
+    .nt-select-icon,
+    .nt-select-popup,
+    .nt-select-item,
+    .nt-node-select-trigger,
+    .nt-node-select-icon {
+      transition: none;
+    }
+  }
+}

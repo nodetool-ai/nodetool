@@ -10,6 +10,7 @@ import type {
   WorkspaceTabMode
 } from "../../stores/WorkspaceTabsStore";
 import { WithDocumentBar, workspaceDocumentBar } from "./documentBarParts";
+import "./ImageSurface.css";
 
 interface ImageSurfaceProps {
   refId: string;
@@ -53,7 +54,7 @@ const ImageSurface = ({ refId, mode, tab }: ImageSurfaceProps) => {
       : t("batch2_0.imageNotFound");
     return (
       <WithDocumentBar tab={tab}>
-        <FlexColumn fullWidth fullHeight align="center" justify="center" sx={{ p: 2 }}>
+        <FlexColumn fullWidth fullHeight align="center" justify="center" className="nt-web-image-surface-d8d02e-sx-1">
           <ErrorBanner
             onRetry={() => void refetch()}
             report={{

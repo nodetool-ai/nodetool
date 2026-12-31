@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createEmptyDocument } from "@nodetool-ai/app-runtime";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { stub } from "../../../test-utils/doubles";
 import { mockMatchMedia } from "../../../test-utils/matchMedia";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
@@ -207,7 +206,7 @@ import ApplicationSurface from "../ApplicationSurface";
 
 const renderSurface = (mode: "edit" | "view" = "edit") =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { mutations: { retry: false } } })
@@ -215,7 +214,7 @@ const renderSurface = (mode: "edit" | "view" = "edit") =>
       >
         <ApplicationSurface refId="app-1" mode={mode} tab={appTab()} />
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const originalMatchMedia = window.matchMedia;
@@ -270,7 +269,7 @@ describe("ApplicationSurface", () => {
     ];
     const client = new QueryClient();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider client={client}>
           <ApplicationSurface
             refId="app-1"
@@ -280,7 +279,7 @@ describe("ApplicationSurface", () => {
           />
           <ApplicationSurface refId="app-1" mode="edit" tab={appTab()} />
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(runMounted).toHaveBeenCalledTimes(1);
     await userEvent.click(

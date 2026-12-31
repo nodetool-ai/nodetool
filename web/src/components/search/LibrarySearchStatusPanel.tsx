@@ -23,6 +23,7 @@ import {
   Text,
   Tooltip
 } from "../ui_primitives";
+import "./LibrarySearchStatusPanel.css";
 
 const LOCAL_EMBEDDING_PROVIDERS: ReadonlySet<string> = new Set([
   "transformers_js",
@@ -165,7 +166,7 @@ const LibrarySearchStatusPanel: React.FC = () => {
       <FlexColumn gap={GAP.normal} data-testid="library-search-status">
         {textModel ? (
           <Tooltip title={textModel.rawId} placement="top-start">
-            <Text size="small" sx={{ alignSelf: "flex-start" }}>
+            <Text size="small" className="nt-web-library-search-status-panel-bd4637-sx-1">
               {summaryLine}
             </Text>
           </Tooltip>

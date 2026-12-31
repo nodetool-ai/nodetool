@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { refusalText } from "../refusalText";
 
 import { restFetch } from "../../../lib/rest-fetch";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import { promptForMissingRuntimePackage } from "../../../stores/RuntimePackagePromptStore";
 import {
   importedFromFile,

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ModelList from "../ModelList";
 import type { ModelRowBadge } from "../ModelList";
@@ -39,13 +38,13 @@ describe("ModelList — row badge", () => {
         ? { label: "Free tier", tooltip: "Rate limited", color: "warning" }
         : null;
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ModelList
           models={[freeModel, paidModel]}
           onSelect={jest.fn()}
           rowBadge={rowBadge}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getAllByText("Free tier")).toHaveLength(1);
     expect(screen.getByLabelText("Free tier: Rate limited")).toBeInTheDocument();

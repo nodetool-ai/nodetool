@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import InsertDriveFile from "@mui/icons-material/InsertDriveFile";
+import { InsertDriveFileIcon as InsertDriveFile } from "@nodetool-ai/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { useAssetDeletion } from "../../serverState/useAssetDeletion";

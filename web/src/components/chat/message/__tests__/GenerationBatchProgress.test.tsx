@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useGenerationBatchStore } from "../../../../stores/GenerationBatchStore";
 import { GenerationBatchProgress, batchFromResult } from "../GenerationBatchProgress";
 
@@ -11,7 +10,7 @@ jest.mock("../../../ui_primitives/ResponsiveImage", () => ({
 }));
 
 const renderBar = (props: { toolCallId: string; resultContent?: unknown }) =>
-  render(<ThemeProvider theme={mockTheme}><GenerationBatchProgress {...props} /></ThemeProvider>);
+  render(<ThemeRoot><GenerationBatchProgress {...props} /></ThemeRoot>);
 
 describe("GenerationBatchProgress", () => {
   beforeEach(() => useGenerationBatchStore.setState({ batches: {} }));

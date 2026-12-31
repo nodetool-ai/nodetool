@@ -1,0 +1,5 @@
+@layer nt.editors {
+  .nt-video-look-step-field {
+    max-width: 320px;
+  }
+}

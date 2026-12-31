@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-clip-actions-f426b4-actions-row-styles {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    gap: var(--nt-space-micro);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}

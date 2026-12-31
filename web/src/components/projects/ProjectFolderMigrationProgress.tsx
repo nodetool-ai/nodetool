@@ -17,10 +17,10 @@ import {
   ProgressBar,
   SPACING,
   Surface,
-  Text,
-  Z_INDEX
+  Text
 } from "../ui_primitives";
 import { fileManagerKind } from "../../utils/platform";
+import "./ProjectFolderMigrationProgress.css";
 
 /** Failures listed by name. The rest are counted. */
 const LISTED_FAILURES = 5;
@@ -68,14 +68,7 @@ const ProjectFolderMigrationProgress = ({
       aria-label={t("projectFolder.migration.progressRegion")}
       elevation={3}
       rounded="medium"
-      sx={(theme) => ({
-        position: "fixed",
-        right: theme.spacing(SPACING.xl),
-        bottom: theme.spacing(SPACING.xl),
-        zIndex: Z_INDEX.toast,
-        width: `min(${theme.spacing(45)}, calc(100vw - ${theme.spacing(SPACING.xl * 2)}))`,
-        p: SPACING.lg
-      })}
+      className="nt-project-folder-migration-toast"
     >
       <FlexColumn gap={SPACING.md}>
         <Text size="normal" weight={600}>
@@ -106,14 +99,14 @@ const ProjectFolderMigrationProgress = ({
           </Text>
         ) : null}
         {!done && progress.current_project ? (
-          <Text size="small" color="secondary" sx={{ overflowWrap: "anywhere" }}>
+          <Text size="small" color="secondary" className="nt-web-project-folder-migration-progress-694277-sx-1">
             {t("projectFolder.migration.currentProject", {
               project: progress.current_project
             })}
           </Text>
         ) : null}
         {done && location ? (
-          <Text size="small" sx={{ overflowWrap: "anywhere" }}>
+          <Text size="small" className="nt-web-project-folder-migration-progress-694277-sx-1">
             {t("projectFolder.migration.donePath", { path: location })}
           </Text>
         ) : null}
@@ -137,13 +130,13 @@ const ProjectFolderMigrationProgress = ({
               ) : undefined
             }
           >
-            <FlexColumn component="ul" gap={SPACING.micro} sx={{ m: 0, pl: SPACING.lg }}>
+            <FlexColumn component="ul" gap={SPACING.micro} className="nt-web-project-folder-migration-progress-694277-sx-2">
               {status.failures.slice(0, LISTED_FAILURES).map((failure) => (
                 <Text
                   key={`${failure.kind}:${failure.id}`}
                   component="li"
                   size="small"
-                  sx={{ overflowWrap: "anywhere" }}
+                  className="nt-web-project-folder-migration-progress-694277-sx-1"
                 >
                   {t("projectFolder.migration.failureItem", {
                     name: failure.project_name && failure.kind === "asset"

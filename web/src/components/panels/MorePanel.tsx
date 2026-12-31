@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import ChevronRightOutlinedIcon from "@mui/icons-material/ChevronRightOutlined";
+import { ChevronRightOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   LEFT_PANEL_MORE_GROUPS,
@@ -20,6 +20,7 @@ import {
   PanelHeader
 } from "../ui_primitives";
 import AppPagesList from "./AppPagesList";
+import "./MorePanel.css";
 
 interface MorePanelProps {
   readonly onSelectView: (view: LeftPanelView) => void;
@@ -47,26 +48,6 @@ const CATEGORY_KEY_BY_ID: Partial<Record<LeftPanelView, string>> = {
   skills: "skills"
 };
 
-const MORE_ROW_SX = {
-  minHeight: CONTROL.height.lg,
-  borderRadius: BORDER_RADIUS.sm,
-  gap: SPACING.md,
-  px: SPACING.md,
-  py: SPACING.xs,
-  color: "text.primary",
-  "& .MuiListItemIcon-root": {
-    minWidth: ICON_SIZE.lg,
-    color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md }
-  }
-} as const;
-
-const MORE_ROW_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary"
-  }
-} as const;
-
 const MorePanelCategoryRow = ({
   category,
   onSelectView
@@ -81,12 +62,12 @@ const MorePanelCategoryRow = ({
       icon={category.icon}
       primary={category.label}
       secondary={category.description}
-      buttonSx={MORE_ROW_SX}
-      textSx={MORE_ROW_TEXT_SX}
+      buttonClassName="nt-more-row-btn"
+      textClassName="nt-more-row-text"
       onClick={handleClick}
     >
       <ChevronRightOutlinedIcon
-        sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+        className="nt-web-more-panel-266664-sx-1"
         aria-hidden
       />
     </ListItemRow>
@@ -139,11 +120,15 @@ const MorePanel: React.FC<MorePanelProps> = ({
       <ScrollArea
         fullHeight
         thin
-        sx={{ flex: 1, minHeight: 0, height: "auto" }}
+        className="nt-web-more-panel-266664-sx-2"
       >
         <FlexColumn
           gap={SPACING.lg}
-          sx={{ pt: SPACING.md, pb: SPACING.md, px: isMobile ? SPACING.xl : 0 }}
+          className={
+            isMobile
+              ? "nt-web-more-panel-266664-sx-3 nt-web-more-panel-266664-sx-3-mobile"
+              : "nt-web-more-panel-266664-sx-3"
+          }
         >
           {filteredGroups.map((group) => (
             <FlexColumn key={group.id}>

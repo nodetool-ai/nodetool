@@ -1,15 +1,13 @@
 import { useEffect, useState, type ReactElement } from "react";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
-import WallpaperOutlinedIcon from "@mui/icons-material/WallpaperOutlined";
-import { useColorScheme, useTheme } from "@mui/material/styles";
+import { AudiotrackOutlinedIcon, ImageOutlinedIcon, ViewInArOutlinedIcon, WallpaperOutlinedIcon } from "@nodetool-ai/ui/icons";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import type { GameAssetMediaKind } from "@nodetool-ai/protocol";
 
-import { BORDER_RADIUS, Box, Caption, FlexRow, ResponsiveImage, TYPOGRAPHY, getSpacingPx } from "../../../ui_primitives";
+import { Box, Caption, FlexRow, ResponsiveImage } from "../../../ui_primitives";
 import { asResolvedMediaUrl } from "../../../../utils/resolveMediaUri";
 import type { GameAssetSource } from "./gameAssetBrowserModel";
 import { audioWaveform, gameAssetLocator, gameFontFamily, modelThumbnail } from "./gameAssetMedia";
+import "./GameAssetThumbnail.css";
 
 export interface GameAssetThumbnailProps {
   readonly source: GameAssetSource;
@@ -19,9 +17,6 @@ export interface GameAssetThumbnailProps {
   readonly bounds?: { readonly min: { x: number; y: number; z: number }; readonly max: { x: number; y: number; z: number } };
   readonly size?: "row" | "tile" | "detail";
 }
-
-/** Square side in spacing units: a 24px list icon, a 56px-tall grid tile that fills its column, a 64px detail preview. */
-const SIZE_UNITS = { row: 6, tile: 14, detail: 16 } as const;
 
 interface Preview {
   readonly key: string;
@@ -45,13 +40,10 @@ function Waveform({ peaks }: { readonly peaks: readonly number[] }): ReactElemen
  * renderer, and fonts show a sample set in the font itself.
  */
 export default function GameAssetThumbnail({ source, mediaKind, digest, label, bounds, size = "row" }: GameAssetThumbnailProps): ReactElement {
-  const theme = useTheme();
   // The renderer needs literal colors, so read the active scheme's palette rather than the CSS variables.
-  const { mode, systemMode } = useColorScheme();
-  const colorMode = mode === "dark" || (mode === "system" && systemMode === "dark") ? "dark" : "light";
-  const palette = theme.colorSchemes?.[colorMode]?.palette ?? theme.palette;
-  const background = palette.background.default;
-  const light = palette.common.white;
+  const palette = useDrawPalette();
+  const background = palette.bg;
+  const light = palette.white;
   const key = `${mediaKind}:${digest}`;
   const [preview, setPreview] = useState<Preview | null>(null);
   // Built-in assets are drawn by the runtime and have no stored bytes to preview.
@@ -69,22 +61,19 @@ export default function GameAssetThumbnail({ source, mediaKind, digest, label, b
   const peaks = current?.peaks ?? null;
   const family = current?.family ?? null;
   const rendered = current?.url ?? null;
-  const side = getSpacingPx(SIZE_UNITS[size]);
-  const frame = { width: size === "tile" ? "100%" : side, height: side, flexShrink: 0, borderRadius: BORDER_RADIUS.sm, overflow: "hidden",
-    bgcolor: "action.hover", color: "text.secondary",
-    "& svg": { fontSize: size === "row" ? TYPOGRAPHY.sans.label.fontSize : TYPOGRAPHY.sans.title.fontSize } } as const;
+  const frameClass = `nt-game-asset-thumbnail-frame nt-game-asset-thumbnail-frame--${size}`;
   if (mediaKind === "image" && !builtin) {
-    return <ResponsiveImage locator={gameAssetLocator(source)} alt={label} preferThumbnail loading="lazy" fit="contain" sx={frame} />;
+    return <ResponsiveImage locator={gameAssetLocator(source)} alt={label} preferThumbnail loading="lazy" fit="contain" className={frameClass} />;
   }
   const modelUrl = asResolvedMediaUrl(rendered);
   if (mediaKind === "model" && modelUrl) {
-    return <ResponsiveImage src={modelUrl} alt={label} fit="contain" sx={frame} />;
+    return <ResponsiveImage src={modelUrl} alt={label} fit="contain" className={frameClass} />;
   }
-  return <FlexRow align="center" justify="center" sx={frame} role="img" aria-label={label}>
-    {mediaKind === "audio" && peaks ? <Box sx={{ width: "100%", height: "50%" }}><Waveform peaks={peaks} /></Box>
+  return <FlexRow align="center" justify="center" className={frameClass} role="img" aria-label={label}>
+    {mediaKind === "audio" && peaks ? <Box className="nt-web-game-asset-thumbnail-5967b4-sx-1"><Waveform peaks={peaks} /></Box>
       : mediaKind === "audio" ? <AudiotrackOutlinedIcon fontSize="small" />
       : mediaKind === "image" ? <ImageOutlinedIcon fontSize="small" />
-      : mediaKind === "font" ? <Caption sx={family ? { fontFamily: family } : undefined}>Aa</Caption>
+      : mediaKind === "font" ? <Caption style={family ? { fontFamily: family } : undefined}>Aa</Caption>
       : mediaKind === "hdri" ? <WallpaperOutlinedIcon fontSize="small" />
       : <ViewInArOutlinedIcon fontSize="small" />}
   </FlexRow>;

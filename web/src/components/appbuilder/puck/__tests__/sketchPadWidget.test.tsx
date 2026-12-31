@@ -8,12 +8,13 @@
  * stub keeps the one seam that matters: the `onExportImage` callback the pad
  * hands the session, which is how a flattened drawing reaches the binding.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, INPUT_KEY } from "../../__tests__/testRuntime";
 
 const handleClearLayer = jest.fn();
@@ -33,10 +34,10 @@ const sketchStoreState = {
   canRedo: () => false
 };
 
-jest.mock("../../../sketch", () => {
+jest.mock("../../../../editor_host/sketch/components", () => {
   // The document helpers are pure and the pad's own tests cover them, so they
   // stay real; everything that needs a canvas is replaced.
-  const types = jest.requireActual("../../../sketch/types");
+  const types = jest.requireActual("@nodetool-ai/sketch-editor/model");
   return {
     __esModule: true,
     createDefaultDocument: types.createDefaultDocument,
@@ -100,7 +101,7 @@ jest.mock("../../../sketch", () => {
 });
 
 // The provider builds a real store bundle the stubbed session never reads.
-jest.mock("../../../../stores/sketch/SketchInstance", () => ({
+jest.mock("../../../../editor_host/sketch/stores/SketchInstance", () => ({
   __esModule: true,
   SketchProvider: ({ children }: { children: React.ReactNode }) => children
 }));
@@ -113,11 +114,11 @@ const PNG = "data:image/png;base64,AAA";
 const renderPad = (props: Record<string, unknown> = {}) => {
   const runtime = makeTestRuntime();
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <SketchPadSurface id="pad-1" binding="prompt" {...props} />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { ...runtime, view };
 };
@@ -210,15 +211,23 @@ describe("SketchPadWidget", () => {
     // widget.
     const runtime = makeTestRuntime({}, { designMode: true });
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <runtime.wrapper>
           <SketchPadSurface id="pad-1" binding="prompt" />
         </runtime.wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const pane = screen.getByTestId("sketch-canvas").parentElement;
-    expect(pane).toHaveStyle({ pointerEvents: "none" });
+    expect(pane).toHaveAttribute("data-interactive", "false");
+    expect(pane).toHaveClass("nt-web-sketch-pad-surface-b14e29-sx-5");
+    const css = readFileSync(
+      join(__dirname, "../SketchPadSurface.css"),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.nt-web-sketch-pad-surface-b14e29-sx-5\[data-interactive="false"\]\s*\{[^}]*pointer-events:\s*none/
+    );
     expect(container).toBeTruthy();
   });
 
@@ -234,11 +243,11 @@ describe("SketchPadWidget seeding", () => {
       inputs: { [INPUT_KEY]: { value: initial, dirty: true, revision: 1 } }
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <runtime.wrapper>
           <SketchPadSurface id="pad-1" binding="prompt" />
         </runtime.wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 

@@ -3,9 +3,8 @@
  * already carries, and a kind with nothing to draw falls back to its glyph
  * rather than an empty box.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TYPE_GLYPH } from "../../workspace/tabTypeIdentity";
 import type { ProjectDocument } from "../projectStatus";
 
@@ -39,9 +38,9 @@ const document = (over: Partial<ProjectDocument>): ProjectDocument => ({
 
 const renderPreview = (doc: ProjectDocument) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectDocumentPreview document={doc} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ProjectDocumentPreview", () => {

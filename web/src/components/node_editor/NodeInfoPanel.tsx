@@ -1,12 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useMemo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
-import { Tooltip, Text, EditorButton, PanelHeader, Box, MOTION, BORDER_RADIUS, SHADOW, SPACING, getSpacingPx } from "../ui_primitives";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { Tooltip, Text, EditorButton, PanelHeader, Box } from "../ui_primitives";
+import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { useReactFlow, useViewport, type Node } from "@xyflow/react";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import useMetadataStore from "../../stores/MetadataStore";
@@ -17,6 +13,7 @@ import { nodeErrorToDisplayString } from "../../stores/ErrorStore";
 import { useNodeError } from "../../hooks/nodes/useNodeExecState";
 import type { NodeData } from "../../stores/NodeData";
 import { absoluteNodePosition } from "../../utils/absoluteNodePosition";
+import "./NodeInfoPanel.css";
 
 const PrettyNamespace = memo<{ namespace: string }>(({ namespace }) => {
   const parts = namespace.split(".");
@@ -30,11 +27,7 @@ const PrettyNamespace = memo<{ namespace: string }>(({ namespace }) => {
           <Text
             key={prefix}
             component="span"
-            className={isLast ? "namespace-part-last" : undefined}
-            sx={{
-              fontWeight: isLast ? 500 : 400,
-              color: isLast ? "var(--palette-grey-400)" : "inherit"
-            }}
+            className={isLast ? "namespace-part-last" : "namespace-part"}
           >
             {part.replace("huggingface", "HF").replace("nodetool", "NT")}
             {!isLast && "."}
@@ -61,137 +54,6 @@ const PANEL_WIDTH = 320;
 const PANEL_GAP = 16;
 const VIEWPORT_MARGIN = 16;
 const MIN_PANEL_HEIGHT = 200;
-// Floating node-editor overlay: above the editor status message (10000), below
-// the find dialog (20000), beyond the shared Z_INDEX scale.
-const PANEL_Z_INDEX = 15000;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.node-info-panel": {
-      position: "fixed",
-      width: `${PANEL_WIDTH}px`,
-      zIndex: PANEL_Z_INDEX,
-      display: "flex",
-      flexDirection: "column",
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.xl,
-      boxShadow: SHADOW(theme).lg,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      overflow: "hidden",
-      animation: `slideIn ${MOTION.normal} forwards`,
-      "& @keyframes slideIn": {
-        "0%": { opacity: 0, transform: "translateX(20px)" },
-        "100%": { opacity: 1, transform: "translateX(0)" }
-      }
-    },
-    "& .panel-content": {
-      flex: 1,
-      overflowY: "auto",
-      padding: getSpacingPx(SPACING.lg)
-    },
-    "& .node-description": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      lineHeight: 1.5,
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    "& .node-tags": {
-      display: "flex",
-      flexWrap: "wrap",
-      gap: getSpacingPx(SPACING.xs),
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    "& .node-tags span": {
-      fontWeight: 500,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      backgroundColor: theme.vars.palette.action.hover,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.sm,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-      textTransform: "uppercase",
-      display: "inline-block",
-      cursor: "pointer",
-      transition: `background-color ${MOTION.normal}`,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.selected,
-        color: theme.vars.palette.primary.main
-      }
-    },
-    "& .node-use-cases": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      lineHeight: 1.5,
-      marginTop: getSpacingPx(SPACING.md),
-      "& h5": {
-        fontSize: "var(--fontSizeSmaller)",
-        fontWeight: 600,
-        color: theme.vars.palette.text.primary,
-        marginBottom: getSpacingPx(SPACING.xs),
-        textTransform: "uppercase"
-      },
-      "& ul": {
-        margin: 0,
-        paddingLeft: getSpacingPx(SPACING.xl),
-        "& li": {
-          marginBottom: getSpacingPx(SPACING.micro)
-        }
-      }
-    },
-    "& .error-message": {
-      marginTop: getSpacingPx(SPACING.md),
-      padding: `${theme.spacing(2)} ${theme.spacing(3)}`,
-      backgroundColor: `${theme.vars.palette.error.main}15`,
-      borderRadius: BORDER_RADIUS.lg,
-      borderLeft: `3px solid ${theme.vars.palette.error.main}`
-    },
-    "& .error-text": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.error.main,
-      lineHeight: 1.4
-    },
-    "& .position-text": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.disabled,
-      fontFamily: "var(--fontFamily2)",
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    "& .namespace-button": {
-      display: "block",
-      margin: `0 -${getSpacingPx(SPACING.xs)}`,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: "transparent",
-      color: "var(--palette-grey-400)",
-      fontSize: "var(--fontSizeSmaller)",
-      textTransform: "uppercase",
-      textAlign: "left",
-      flexGrow: 1,
-      overflow: "hidden",
-      letterSpacing: "0.05em",
-      fontWeight: 500,
-      minWidth: 0,
-      "& .pretty-namespace": { display: "inline-block" },
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.selected,
-        color: "var(--palette-primary-main)"
-      },
-      "&:hover .pretty-namespace span": {
-        color: "var(--palette-primary-main) !important"
-      }
-    },
-    "& .action-button": {
-      flex: 1,
-      minWidth: "80px",
-      fontSize: "var(--fontSizeSmall)",
-      padding: `${theme.spacing(1.5)} ${theme.spacing(3)}`,
-      borderRadius: BORDER_RADIUS.md,
-      marginTop: getSpacingPx(SPACING.lg),
-      "& .MuiButton-startIcon": {
-        marginRight: getSpacingPx(SPACING.xs)
-      }
-    }
-  });
 
 /**
  * Renders the panel body for the currently inspected node. Mounted only
@@ -220,11 +82,9 @@ const canvasPosition = (
 const NodeInfoPanelContent: React.FC<{ inspectedNodeId: string }> = memo(
   ({ inspectedNodeId }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { setCenter, flowToScreenPosition } = useReactFlow();
   const { x: viewportX, y: viewportY, zoom } = useViewport();
   const setInspectedNodeId = useInspectedNodeStore((state) => state.setInspectedNodeId);
-  const panelStyles = useMemo(() => styles(theme), [theme]);
   const getMetadata = useMetadataStore((state) => state.getMetadata);
 
   const inspectedNodeBounds = useNodes((state) => {
@@ -385,7 +245,7 @@ const NodeInfoPanelContent: React.FC<{ inspectedNodeId: string }> = memo(
   }
 
   return (
-    <Box className="node-info-panel" css={panelStyles} style={panelStyle}>
+    <Box className="node-info-panel" style={panelStyle}>
       <PanelHeader title={nodeInfo.label} onClose={handleClose} />
       <Box className="panel-content">
 
@@ -394,11 +254,11 @@ const NodeInfoPanelContent: React.FC<{ inspectedNodeId: string }> = memo(
             <span>
               <Text
                 component="span"
-                sx={{ fontSize: "var(--fontSizeSmall)", fontWeight: 500 }}
+                className="nt-web-node-info-panel-9d191c-sx-1"
               >
                 {nodeInfo.namespace}
               </Text>
-              <Text component="span" sx={{ display: "block" }}>
+              <Text component="span" className="nt-web-node-info-panel-9d191c-sx-2">
                 {t("nodeInfoPanel.clickToShowInNodeMenu")}
               </Text>
             </span>

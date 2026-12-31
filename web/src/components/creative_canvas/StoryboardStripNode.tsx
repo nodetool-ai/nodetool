@@ -3,99 +3,54 @@
  *
  * Subscribes to `useStoryboardStore` for live two-way sync with open storyboard
  * tabs, hydrates from `trpcClient.storyboards.get` when the board is not yet in
- * the store, renders the storyboard header and per-scene headers with empty row
- * lanes, and reconciles each visible shot as a first-class child React Flow
- * `StoryboardShotItem` node via `syncStoryboardShots`.
+ * the store, and renders the storyboard header and per-scene headers with empty
+ * row lanes. Child `StoryboardShotItem` reconciliation runs outside the item
+ * layer in `CanvasLinkedStoryboards` (`CreativeCanvas.tsx`) so culled strips
+ * stay synced.
  */
 
 import React, {
   memo,
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
   useState
 } from "react";
-import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import WbSunnyOutlinedIcon from "@mui/icons-material/WbSunnyOutlined";
+import { AddOutlinedIcon as AddIcon, ExpandLessIcon, ExpandMoreIcon, MovieOutlinedIcon, OpenInNewIcon, WbSunnyOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import type { CanvasItem, StoryboardShotItem, StoryboardStripItem } from "./types";
-import {
-  useStoryboardStore,
-  type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../../stores/storyboard/StoryboardGenerationStore";
+import type { StoryboardBoard } from "@nodetool-ai/storyboard-editor/store";
 import {
   boardToDocument,
-  responseToBoard,
-  useStoryboardServerSync
-} from "../../hooks/storyboard/useStoryboardServerSync";
+  responseToBoard
+} from "@nodetool-ai/storyboard-editor/sync";
 import {
   flushStoryboardSave,
-  hasStoryboardSaver,
-  subscribeStoryboardSavers
-} from "../../hooks/storyboard/storyboardSaveRegistry";
-import { sceneOrder, type SceneGroup } from "../../lib/storyboard/sceneOrder";
+  hasStoryboardSaver
+} from "@nodetool-ai/storyboard-editor/storyboardSaveRegistry";
+import {
+  getCanvasStoryboardStore,
+  getCreativeCanvasHost,
+  useCreativeCanvasHost,
+  type CreativeCanvasSceneClipBrackets,
+  type CreativeCanvasSceneClipDraft
+} from "./creativeCanvasHost";
+import { sceneOrder, type SceneGroup } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
 import { getErrorMessage } from "../../utils/errorHandling";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  ICON_SIZE,
-  InlineEditableText,
-  LoadingSpinner,
-  SPACING,
-  SPACING_PX,
-  Text,
-  ToolbarIconButton
-} from "../ui_primitives";
-import {
-  SceneClipBracket,
-  SceneClipGroupHint,
-  SCENE_CLIP_BRACKET_HEIGHT
-} from "../storyboard/SceneClipBracket";
-import SceneClipStage from "../storyboard/SceneClipStage";
-import {
-  useSceneClipBrackets,
-  type SceneClipBrackets,
-  type SceneClipDraft
-} from "../storyboard/useSceneClipBrackets";
+import { Box, Caption, FlexColumn, FlexRow, InlineEditableText, LoadingSpinner, SPACING, SPACING_PX, Text, ToolbarIconButton } from "../ui_primitives";
 import { SHOT_STILL_HEIGHT } from "./layout";
 import { useCanvasBoard } from "./useCanvasBoard";
 import { useShowTakes } from "./useShowTakes";
-
-const SceneClipDialog = React.lazy(
-  () => import("../storyboard/SceneClipDialog")
-);
+import "./StoryboardStripNode.css";
 
 /** The strip and lane borders a child shot node does not sit inside. */
 const LANE_BORDER_OFFSET = 2;
-
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
 
 export const UNSCENED_KEY = "__unscened__";
 export const STRIP_HEADER_HEIGHT = 44;
@@ -184,7 +139,7 @@ export const computeStripLayout = (
     const laneHeight = collapsed
       ? 0
       : group.shots.length > 1
-        ? SCENE_LANE_HEIGHT + SCENE_CLIP_BRACKET_HEIGHT
+        ? SCENE_LANE_HEIGHT + getCreativeCanvasHost().sceneClipBracketHeight
         : SCENE_LANE_HEIGHT;
     const height = SCENE_HEADER_HEIGHT + laneHeight;
     const top = currentY;
@@ -264,7 +219,7 @@ export const persistStoryboard = async (boardId: string): Promise<void> => {
     await flushStoryboardSave(boardId);
     return;
   }
-  const store = useStoryboardStore.getState();
+  const store = getCanvasStoryboardStore().getState();
   const board = store.boards[boardId];
   if (!board) {
     return;
@@ -290,7 +245,7 @@ interface SceneLaneHeaderProps {
   onToggleCollapse: (sceneKey: string) => void;
   onUpdateScene: (sceneId: string, patch: { slugline?: string; lighting?: string }) => void;
   onAddShotToScene: (afterShotId: string | null) => void;
-  brackets: SceneClipBrackets;
+  brackets: CreativeCanvasSceneClipBrackets;
 }
 
 const SceneLaneHeader = memo(
@@ -301,7 +256,8 @@ const SceneLaneHeader = memo(
     onAddShotToScene,
     brackets
   }: SceneLaneHeaderProps): React.ReactElement => {
-    const theme = useTheme();
+    const { SceneClipBracket, SceneClipGroupHint, SceneClipStage } =
+      useCreativeCanvasHost();
     const [editingSlugline, setEditingSlugline] = useState(false);
     const [editingLighting, setEditingLighting] = useState(false);
     const { group, sceneKey, sceneNumber, collapsed } = scene;
@@ -312,30 +268,14 @@ const SceneLaneHeader = memo(
     return (
       <FlexColumn
         data-testid={`scene-strip-${sceneKey}`}
-        sx={{
-          height: scene.height,
-          flexShrink: 0,
-          borderRadius: BORDER_RADIUS.sm,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.025)`,
-          boxSizing: "border-box",
-          overflow: "hidden",
-          pointerEvents: "none"
-        }}
+        style={{ height: scene.height }}
+        className="nt-web-storyboard-strip-node-2ab78b-sx-1"
       >
         <FlexRow
-          className="nodrag nopan"
-          sx={{
-            height: SCENE_HEADER_HEIGHT,
-            flexShrink: 0,
-            alignItems: "center",
-            gap: SPACING.sm,
-            px: SPACING.md,
-            borderBottom: collapsed ? "none" : `1px solid ${theme.vars.palette.divider}`,
-            bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)`,
-            boxSizing: "border-box",
-            pointerEvents: "auto"
-          }}
+          data-stage-interactive="drag select"
+          data-collapsed={collapsed ? "true" : undefined}
+          style={{ height: SCENE_HEADER_HEIGHT }}
+          className="nt-web-storyboard-strip-node-2ab78b-sx-2"
         >
           <ToolbarIconButton
             icon={collapsed ? <ExpandMoreIcon /> : <ExpandLessIcon />}
@@ -348,13 +288,13 @@ const SceneLaneHeader = memo(
               onToggleCollapse(sceneKey);
             }}
           />
-          <Text size="smaller" weight={600} color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Text size="smaller" weight={600} color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-3">
             {`Scene ${sceneNumber}`}
           </Text>
 
           {group.sceneId ? (
             <>
-              <Box sx={{ flex: 1, minWidth: 100 }}>
+              <Box className="nt-web-storyboard-strip-node-2ab78b-sx-4">
                 <InlineEditableText
                   value={slugline}
                   editing={editingSlugline}
@@ -363,26 +303,12 @@ const SceneLaneHeader = memo(
                   allowEmpty
                   placeholder="Add slugline…"
                   ariaLabel={`Scene ${sceneNumber} slugline`}
-                  className="nodrag nopan"
+                  className="nodrag nopan nt-web-storyboard-strip-node-2ab78b-sx-5"
                   displayAsInput
-                  sx={{
-                    width: "100%",
-                    fontSize: "var(--fontSizeSmall)",
-                    fontWeight: 500,
-                    color: theme.vars.palette.text.primary
-                  }}
                 />
               </Box>
-              <FlexRow
-                sx={{
-                  alignItems: "center",
-                  gap: SPACING.micro,
-                  minWidth: 96,
-                  maxWidth: 180,
-                  color: theme.vars.palette.text.secondary
-                }}
-              >
-                <WbSunnyOutlinedIcon sx={{ fontSize: ICON_SIZE.xs, flexShrink: 0 }} />
+              <FlexRow className="nt-web-storyboard-strip-node-2ab78b-sx-6">
+                <WbSunnyOutlinedIcon className="nt-web-storyboard-strip-node-2ab78b-sx-7" />
                 <InlineEditableText
                   value={lighting}
                   editing={editingLighting}
@@ -391,23 +317,18 @@ const SceneLaneHeader = memo(
                   allowEmpty
                   placeholder="Lighting…"
                   ariaLabel={`Scene ${sceneNumber} lighting`}
-                  className="nodrag nopan"
+                  className="nodrag nopan nt-web-storyboard-strip-node-2ab78b-sx-8"
                   displayAsInput
-                  sx={{
-                    width: "100%",
-                    fontSize: "var(--fontSizeSmaller)",
-                    color: theme.vars.palette.text.secondary
-                  }}
                 />
               </FlexRow>
             </>
           ) : (
-            <Caption color="secondary" sx={{ flex: 1 }}>
+            <Caption color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-9">
               Unscened shots
             </Caption>
           )}
 
-          <Caption color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Caption color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-3">
             {`${group.shots.length} shot${group.shots.length === 1 ? "" : "s"}`}
           </Caption>
           <ToolbarIconButton
@@ -424,12 +345,8 @@ const SceneLaneHeader = memo(
 
         {!collapsed && (
           <Box
-            sx={{
-              position: "relative",
-              height: scene.laneHeight,
-              flexShrink: 0,
-              pointerEvents: "none"
-            }}
+            style={{ height: scene.laneHeight }}
+            className="nt-web-storyboard-strip-node-2ab78b-sx-10"
           >
             {group.shots.map((shot, col) => {
               const cell = brackets.cells.get(shot.id);
@@ -441,17 +358,12 @@ const SceneLaneHeader = memo(
                   {(cell || groupShot) && (
                     <Box
                       data-bracket-shot-id={shot.id}
-                      className="nodrag nopan"
-                      sx={{
-                        position: "absolute",
-                        left,
-                        top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT,
-                        width: SHOT_WIDTH,
-                        pointerEvents: "auto"
-                      }}
+                      data-stage-interactive="drag select"
+                      style={{ left, top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT, width: SHOT_WIDTH }}
+                      className="nt-web-storyboard-strip-node-2ab78b-sx-11"
                     >
                       {cell ? (
-                        <SceneClipBracket {...cell} overhang={SHOT_GAP / 2} />
+                        <SceneClipBracket cell={cell} overhang={SHOT_GAP / 2} />
                       ) : groupShot ? (
                         <SceneClipGroupHint onGroup={groupShot} />
                       ) : null}
@@ -467,8 +379,7 @@ const SceneLaneHeader = memo(
                 // Under the shot node, which clears its still while this plays.
                 <Box
                   key="scene-clip-stage"
-                  sx={{
-                    position: "absolute",
+                  style={{
                     left:
                       SCENE_LANE_PADDING_X -
                       LANE_BORDER_OFFSET +
@@ -478,9 +389,9 @@ const SceneLaneHeader = memo(
                         SHOT_PITCH,
                     top: SCENE_LANE_PADDING_Y - LANE_BORDER_OFFSET,
                     width: SHOT_WIDTH,
-                    height: SHOT_STILL_HEIGHT,
-                    pointerEvents: "auto"
+                    height: SHOT_STILL_HEIGHT
                   }}
+                  className="nt-web-storyboard-strip-node-2ab78b-sx-11"
                 >
                   <SceneClipStage {...brackets.stage} />
                 </Box>
@@ -498,9 +409,10 @@ const StoryboardStripNodeInner = ({
   id,
   data,
   selected
-}: NodeProps<CanvasNode>): React.ReactElement => {
+}: CanvasNodeProps): React.ReactElement => {
   const item = data.item as StoryboardStripItem;
-  const theme = useTheme();
+  const { storyboardStore, useSceneClipBrackets, SceneClipDialog } =
+    useCreativeCanvasHost();
   const canvasStore = useCreativeCanvasStoreApi();
   const { board, loading, loadError } = useCanvasBoard(item.storyboardId);
   const [retryingLoad, setRetryingLoad] = useState(false);
@@ -517,7 +429,7 @@ const StoryboardStripNodeInner = ({
       void trpcClient.storyboards.get
         .query({ id: item.storyboardId })
         .then((res) => {
-          const sbStore = useStoryboardStore.getState();
+          const sbStore = storyboardStore.getState();
           const serverBoard = responseToBoard(res);
           sbStore.loadBoard(item.storyboardId, serverBoard);
           sbStore.setServerRevision(item.storyboardId, res.updatedAt, {
@@ -534,7 +446,7 @@ const StoryboardStripNodeInner = ({
           setRetryingLoad(false);
         });
     },
-    [item.storyboardId, retryingLoad]
+    [item.storyboardId, retryingLoad, storyboardStore]
   );
 
   const effectiveError = board ? null : (retryError ?? loadError);
@@ -547,7 +459,7 @@ const StoryboardStripNodeInner = ({
 
   const layout = useMemo(() => computeStripLayout(item, board), [item, board]);
 
-  const [sceneClipDraft, setSceneClipDraft] = useState<SceneClipDraft | null>(
+  const [sceneClipDraft, setSceneClipDraft] = useState<CreativeCanvasSceneClipDraft | null>(
     null
   );
   const showTakes = useShowTakes();
@@ -563,31 +475,6 @@ const StoryboardStripNodeInner = ({
     onOpenClip: ({ boardId, ownerShotId }) => showTakes(boardId, ownerShotId),
     onChange: persistSceneClips
   });
-
-  // Reconcile child `StoryboardShotItem` nodes and strip bounds whenever the
-  // board, scene collapse state, or visible shots change.
-  useEffect(() => {
-    if (!board) {
-      return;
-    }
-    canvasStore.getState().syncStoryboardShots(
-      id,
-      layout.shots,
-      {
-        width: layout.width,
-        height: layout.height
-      },
-      layout.hiddenShotIds
-    );
-  }, [
-    board,
-    canvasStore,
-    id,
-    layout.hiddenShotIds,
-    layout.height,
-    layout.shots,
-    layout.width
-  ]);
 
   const handleToggleCollapse = useCallback(
     (sceneKey: string) => {
@@ -606,15 +493,15 @@ const StoryboardStripNodeInner = ({
 
   const handleUpdateScene = useCallback(
     (sceneId: string, patch: { slugline?: string; lighting?: string }) => {
-      useStoryboardStore.getState().updateScene(item.storyboardId, sceneId, patch);
+      storyboardStore.getState().updateScene(item.storyboardId, sceneId, patch);
       void persistStoryboard(item.storyboardId);
     },
-    [item.storyboardId]
+    [item.storyboardId, storyboardStore]
   );
 
   const handleAddShot = useCallback(
     (afterShotId?: string | null) => {
-      const sb = useStoryboardStore.getState();
+      const sb = storyboardStore.getState();
       if (afterShotId) {
         sb.insertShot(item.storyboardId, afterShotId);
       } else {
@@ -622,14 +509,14 @@ const StoryboardStripNodeInner = ({
       }
       void persistStoryboard(item.storyboardId);
     },
-    [item.storyboardId]
+    [item.storyboardId, storyboardStore]
   );
 
   const handleAddScene = useCallback(() => {
     const lastSceneId = allGroups[allGroups.length - 1]?.sceneId ?? null;
-    useStoryboardStore.getState().createScene(item.storyboardId, lastSceneId);
+    storyboardStore.getState().createScene(item.storyboardId, lastSceneId);
     void persistStoryboard(item.storyboardId);
-  }, [allGroups, item.storyboardId]);
+  }, [allGroups, item.storyboardId, storyboardStore]);
 
   const handleOpenInTab = useCallback(() => {
     useWorkspaceTabsStore.getState().openTab({
@@ -645,46 +532,25 @@ const StoryboardStripNodeInner = ({
   return (
     <Box
       data-testid={`storyboard-strip-node-${item.storyboardId}`}
-      sx={{ position: "relative", width: "100%", height: "100%" }}
+      className="nt-web-storyboard-strip-node-2ab78b-sx-12"
     >
-      <Handle type="source" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-      <Handle type="target" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-
       <FlexColumn
-        sx={{
-          width: "100%",
-          height: "100%",
-          borderRadius: BORDER_RADIUS.md,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${
-            selected ? theme.vars.palette.primary.main : theme.vars.palette.divider
-          }`,
-          boxShadow: theme.shadows[4],
-          overflow: "hidden",
-          boxSizing: "border-box"
-        }}
+        data-selected={selected ? "true" : undefined}
+        className="nt-web-storyboard-strip-node-2ab78b-sx-13"
       >
         {/* Strip header bar */}
         <FlexRow
-          sx={{
-            height: STRIP_HEADER_HEIGHT,
-            flexShrink: 0,
-            alignItems: "center",
-            gap: SPACING.sm,
-            px: SPACING.lg,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`,
-            bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)`,
-            boxSizing: "border-box"
-          }}
+          style={{ height: STRIP_HEADER_HEIGHT }}
+          className="nt-web-storyboard-strip-node-2ab78b-sx-14"
         >
-          <MovieOutlinedIcon sx={{ fontSize: ICON_SIZE.sm, color: theme.vars.palette.primary.main }} />
-          <Text size="normal" weight={600} lineClamp={1} sx={{ flex: 1 }}>
+          <MovieOutlinedIcon className="nt-web-storyboard-strip-node-2ab78b-sx-15" />
+          <Text size="normal" weight={600} lineClamp={1} className="nt-web-storyboard-strip-node-2ab78b-sx-9">
             {board?.title || "Storyboard"}
           </Text>
-          <Caption color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Caption color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-3">
             {`${allGroups.length} scene${allGroups.length === 1 ? "" : "s"} · ${totalShots} shot${totalShots === 1 ? "" : "s"}`}
           </Caption>
-          <FlexRow className="nodrag nopan" sx={{ alignItems: "center", gap: SPACING.xs }}>
+          <FlexRow data-stage-interactive="drag select" align="center" gap={SPACING.xs}>
             {!item.sceneId && (
               <Box
                 component="button"
@@ -693,21 +559,7 @@ const StoryboardStripNodeInner = ({
                   event.stopPropagation();
                   handleAddScene();
                 }}
-                sx={{
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  borderRadius: BORDER_RADIUS.sm,
-                  bgcolor: "transparent",
-                  color: theme.vars.palette.text.secondary,
-                  px: SPACING.sm,
-                  py: SPACING.micro,
-                  cursor: "pointer",
-                  font: "inherit",
-                  fontSize: "var(--fontSizeSmaller)",
-                  "&:hover": {
-                    color: theme.vars.palette.text.primary,
-                    borderColor: theme.vars.palette.primary.main
-                  }
-                }}
+                className="nt-web-storyboard-strip-node-2ab78b-sx-16"
               >
                 + Scene
               </Box>
@@ -721,21 +573,7 @@ const StoryboardStripNodeInner = ({
                   layout.scenes[layout.scenes.length - 1]?.group.shots.slice(-1)[0]?.id ?? null
                 );
               }}
-              sx={{
-                border: `1px solid ${theme.vars.palette.divider}`,
-                borderRadius: BORDER_RADIUS.sm,
-                bgcolor: "transparent",
-                color: theme.vars.palette.text.secondary,
-                px: SPACING.sm,
-                py: SPACING.micro,
-                cursor: "pointer",
-                font: "inherit",
-                fontSize: "var(--fontSizeSmaller)",
-                "&:hover": {
-                  color: theme.vars.palette.text.primary,
-                  borderColor: theme.vars.palette.primary.main
-                }
-              }}
+              className="nt-web-storyboard-strip-node-2ab78b-sx-16"
             >
               + Shot
             </Box>
@@ -754,29 +592,16 @@ const StoryboardStripNodeInner = ({
 
         {/* Scene lanes body (non-blocking for child StoryboardShotNode items) */}
         <FlexColumn
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            p: SPACING.md,
-            gap: SPACING.md,
-            pointerEvents: "none",
-            boxSizing: "border-box"
-          }}
+          className="nt-web-storyboard-strip-node-2ab78b-sx-17"
         >
           {effectiveLoading ? (
-            <FlexRow sx={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <FlexRow className="nt-web-storyboard-strip-node-2ab78b-sx-18">
               <LoadingSpinner size="small" />
             </FlexRow>
           ) : effectiveError ? (
             <FlexRow
-              className="nodrag nopan"
-              sx={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-                p: SPACING.md,
-                pointerEvents: "auto"
-              }}
+              data-stage-interactive="drag select"
+              className="nt-web-storyboard-strip-node-2ab78b-sx-19"
             >
               <ErrorBanner
                 compact
@@ -786,20 +611,14 @@ const StoryboardStripNodeInner = ({
                   errorText: effectiveError
                 }}
                 onRetry={handleRetryLoad}
-                sx={{ maxWidth: "100%" }}
+                className="nt-web-storyboard-strip-node-2ab78b-sx-20"
               >
                 {effectiveError}
               </ErrorBanner>
             </FlexRow>
           ) : layout.scenes.length === 0 ? (
             <FlexColumn
-              sx={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: SPACING.sm,
-                p: SPACING.lg
-              }}
+              className="nt-web-storyboard-strip-node-2ab78b-sx-21"
             >
               <Caption color="secondary">
                 {item.sceneId ? "This scene has no shots yet." : "This storyboard has no shots yet."}
@@ -822,7 +641,7 @@ const StoryboardStripNodeInner = ({
       {sceneClipDraft && (
         // A portal's events still bubble to the node through React.
         <Box
-          className="nodrag nopan"
+          data-stage-interactive="drag select wheel keys"
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
@@ -848,54 +667,3 @@ const StoryboardStripNodeInner = ({
 
 export const StoryboardStripNode = memo(StoryboardStripNodeInner);
 StoryboardStripNode.displayName = "StoryboardStripNode";
-
-const CanvasBoardWriter = ({ boardId }: { boardId: string }): null => {
-  useStoryboardServerSync(boardId);
-  // Renders that were running before a reload land on the canvas too.
-  useStoryboardGenerationSubscriptions(boardId);
-  return null;
-};
-
-const CanvasBoardSyncSession = ({
-  boardId
-}: {
-  boardId: string;
-}): React.ReactElement | null => {
-  // Only take sync ownership once the board is known to exist on the server,
-  // so a deleted board is never recreated empty.
-  const hasServerRevision = useStoryboardStore((state) =>
-    Boolean(state.serverRevisions[boardId])
-  );
-  const [writer, setWriter] = useState(() => !hasStoryboardSaver(boardId));
-
-  useEffect(() => {
-    if (writer) {
-      return;
-    }
-    const takeOverWhenFree = (): void => {
-      if (!hasStoryboardSaver(boardId)) {
-        setWriter(true);
-      }
-    };
-    takeOverWhenFree();
-    return subscribeStoryboardSavers(takeOverWhenFree);
-  }, [writer, boardId]);
-
-  return writer && hasServerRevision ? <CanvasBoardWriter boardId={boardId} /> : null;
-};
-
-/**
- * Keeps every storyboard behind a strip or a take on this canvas synced
- * with server updates (such as agent edits) when no storyboard tab already
- * owns that board's saver.
- */
-export const CanvasLinkedStoryboards = memo(
-  ({ boardIds }: { boardIds: readonly string[] }): React.ReactElement => (
-    <>
-      {boardIds.map((boardId) => (
-        <CanvasBoardSyncSession key={boardId} boardId={boardId} />
-      ))}
-    </>
-  )
-);
-CanvasLinkedStoryboards.displayName = "CanvasLinkedStoryboards";

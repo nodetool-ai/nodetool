@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument, gameDocument3D, gameParticles, type GameDocument } from "@nodetool-ai/protocol";
 import { applyGameOps, applyGameOps3D } from "@nodetool-ai/game-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameInspector from "../../panels/inspector/GameInspector";
 import GameInspector3D from "../../panels/inspector/GameInspector3D";
 import type { GameComponentEditorProps } from "../componentEditors";
@@ -30,9 +29,9 @@ describe("registered component editors in game inspectors", () => {
       ] }]
     });
     let edited = initial;
-    render(<ThemeProvider theme={mockTheme}><GameInspector3D document={initial} sceneId="scene"
+    render(<ThemeRoot><GameInspector3D document={initial} sceneId="scene"
       onOps={(ops) => { edited = applyGameOps3D(edited, ops); }} onScript={() => undefined}
-      onOperationError={(message) => { throw new Error(message); }} /></ThemeProvider>);
+      onOperationError={(message) => { throw new Error(message); }} /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Set 3d environment" }));
     expect(edited.scenes[0].environment.background).toBe("#123456");
     expect(edited.scenes[0].entities).toEqual(initial.scenes[0].entities);
@@ -47,8 +46,8 @@ describe("registered component editors in game inspectors", () => {
       scenes: [{ id: "scene", name: "Scene", entities: [{ id: "emitter", transform2d: { x: 0, y: 0 } }] }]
     });
     const onOps = jest.fn();
-    render(<ThemeProvider theme={mockTheme}><GameInspector document={document} activeSceneId="scene" selectedIds={["emitter"]}
-      onOps={onOps} onSceneChange={() => undefined} onEditScript={() => undefined} /></ThemeProvider>);
+    render(<ThemeRoot><GameInspector document={document} activeSceneId="scene" selectedIds={["emitter"]}
+      onOps={onOps} onSceneChange={() => undefined} onEditScript={() => undefined} /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Add component" }));
     const particles = screen.getByRole("menuitem", { name: "Particles" });
     expect(particles).toHaveAttribute("aria-disabled", "true");
@@ -72,7 +71,7 @@ describe("registered component editors in game inspectors", () => {
           setDocument(next);
         }} onSceneChange={() => undefined} onEditScript={() => undefined} />;
     }
-    render(<ThemeProvider theme={mockTheme}><Fixture /></ThemeProvider>);
+    render(<ThemeRoot><Fixture /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Add component" }));
     await user.click(screen.getByRole("menuitem", { name: "Particles" }));
     expect(gameParticles.safeParse(received.at(-1)?.scenes[0].entities[0].particles).success).toBe(true);
@@ -91,8 +90,8 @@ describe("registered component editors in game inspectors", () => {
         particles: { emitters: [{ id: "original" }] } }] }]
     });
     let edited = initial;
-    render(<ThemeProvider theme={mockTheme}><GameInspector document={initial} activeSceneId="scene" selectedIds={["emitter"]}
-      onOps={(ops) => { edited = applyGameOps(edited, ops); }} onSceneChange={() => undefined} onEditScript={() => undefined} /></ThemeProvider>);
+    render(<ThemeRoot><GameInspector document={initial} activeSceneId="scene" selectedIds={["emitter"]}
+      onOps={(ops) => { edited = applyGameOps(edited, ops); }} onSceneChange={() => undefined} onEditScript={() => undefined} /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Set 2d particles" }));
     expect(edited.scenes[0].entities[0].particles?.emitters[0]).toEqual(expect.objectContaining({ id: "edited", rate: 7 }));
     expect(edited.scenes[0].entities[0].transform2d).toEqual(initial.scenes[0].entities[0].transform2d);
@@ -111,9 +110,9 @@ describe("registered component editors in game inspectors", () => {
       ] }]
     });
     let edited = initial;
-    render(<ThemeProvider theme={mockTheme}><GameInspector3D document={initial} sceneId="scene" entityId="emitter"
+    render(<ThemeRoot><GameInspector3D document={initial} sceneId="scene" entityId="emitter"
       onOps={(ops) => { edited = applyGameOps3D(edited, ops); }} onScript={() => undefined}
-      onOperationError={(message) => { throw new Error(message); }} /></ThemeProvider>);
+      onOperationError={(message) => { throw new Error(message); }} /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Set 3d particles" }));
     expect(edited.scenes[0].entities[1].particles?.emitters[0]).toEqual(expect.objectContaining({ id: "edited", rate: 7 }));
     expect(edited.scenes[0].entities[1].transform3d).toEqual(initial.scenes[0].entities[1].transform3d);

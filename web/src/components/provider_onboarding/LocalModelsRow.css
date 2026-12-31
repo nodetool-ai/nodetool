@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-local-models-row-e3bed5-sx-1 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-local-models-icon {
+    width: var(--nt-icon-size-lg);
+    height: var(--nt-icon-size-lg);
+  }
+
+  :root:not(.light):not([data-nt-scheme="light"]) .nt-local-models-icon,
+  .dark .nt-local-models-icon,
+  [data-nt-scheme="dark"] .nt-local-models-icon {
+    filter: invert(1);
+  }
+
+  .light .nt-local-models-icon,
+  [data-nt-scheme="light"] .nt-local-models-icon {
+    filter: none;
+  }
+}

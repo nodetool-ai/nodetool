@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../__mocks__/themeMock";
 import { useProviders } from "../../hooks/useProviders";
 import { useProviderOnboardingStore } from "../../stores/ProviderOnboardingStore";
 import ImageModelSelect from "../../components/properties/ImageModelSelect";
@@ -54,13 +53,13 @@ jest.mock("../useStudioCredits", () => ({
 
 const inStudio = (ui: React.ReactElement) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StudioProvider>{ui}</StudioProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const inWorkspace = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("Studio curated model pickers", () => {
   beforeEach(() => {

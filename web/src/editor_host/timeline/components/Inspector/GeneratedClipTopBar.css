@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-generated-clip-top-bar {
+    position: sticky;
+    top: 0;
+    z-index: var(--nt-z-sticky);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-inline: 0;
+    background-color: var(--nt-color-bg);
+  }
+}

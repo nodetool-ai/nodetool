@@ -42,25 +42,10 @@ jest.mock("../../../stores/PanelStore", () => ({
 jest.mock("../../../hooks/useWorkspaceMenuShortcuts", () => ({
   useWorkspaceMenuShortcuts: jest.fn()
 }));
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
   useMediaQuery: () => false
-}));
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => ({
-    breakpoints: { down: () => "@media(max-width: 600px)" },
-    shape: { borderRadius: 8 },
-    spacing: (factor: number) => `${factor * 8}px`,
-    vars: {
-      palette: {
-        action: { hover: "#f5f5f5" },
-        c_app_header: "#ffffff",
-        divider: "#dddddd",
-        text: { primary: "#111111" }
-      }
-    }
-  })
 }));
 
 // The real spinner styles itself from theme fields the mocked theme lacks.

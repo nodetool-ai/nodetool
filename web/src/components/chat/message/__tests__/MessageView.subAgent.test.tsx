@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MessageView } from "../MessageView";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { Message } from "../../../../stores/ApiTypes";
 
 const storeState = {
@@ -66,14 +65,14 @@ const subtaskMessage = {
 
 const renderView = (message: Message) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MessageView
         message={message}
         threadId="thread-1"
         isThoughtExpanded={() => false}
         onToggleThought={() => {}}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MessageView sub-agent card", () => {

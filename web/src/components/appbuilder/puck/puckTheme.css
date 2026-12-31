@@ -10,6 +10,7 @@
  * Attribute selectors match Puck's CSS-module classes without depending on the
  * build hash: `Puck_` (root, direct child) and `PuckLayout_` (layout + inner).
  */
+@layer nt.overrides {
 .appbuilder-editor > [class*="Puck_"] {
   height: 100%;
 }
@@ -107,4 +108,5 @@
   /* Borders read from the (now dark) grey ramp; nudge a couple for contrast. */
   --puck-color-border: var(--puck-color-grey-09);
   --puck-color-border-muted: var(--puck-color-grey-10);
+}
 }

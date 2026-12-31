@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { DatetimeRenderer } from "../../../components/node/output/DatetimeRenderer";
 import { Datetime } from "../../../stores/ApiTypes";
 import { formatDateTime } from "../../../utils/formatUtils";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock the Actions component to avoid complex theme requirements
 jest.mock("../../../components/node/output/Actions", () =>
@@ -12,7 +11,7 @@ jest.mock("../../../components/node/output/Actions", () =>
 );
 
 const renderWithTheme = (component: React.ReactElement) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("DatetimeRenderer", () => {

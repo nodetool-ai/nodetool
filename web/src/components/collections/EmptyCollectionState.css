@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-web-empty-collection-state-4133cf-sx-1 {
+    margin-top: var(--nt-space-md);
+    max-width: 600px;
+  }
+
+  .nt-web-empty-collection-state-4133cf-sx-2 {
+    margin: var(--nt-space-xl) 0 var(--nt-space-md) 0;
+  }
+
+  .nt-web-empty-collection-state-4133cf-sx-3 {
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-empty-collection-state-4133cf-sx-4 {
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-empty-collection-state-4133cf-sx-5 {
+    margin-block: var(--nt-space-lg);
+  }
+
+  .nt-empty-collection-list {
+    padding-left: var(--nt-space-xl);
+    margin-bottom: var(--nt-space-xs);
+    list-style: disc;
+  }
+}

@@ -3,11 +3,10 @@
  * and routes it through the editor's property resolver, so the check that
  * matters is that a kind lands on its real editor rather than on a text box.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { getComponentForProperty } from "../../../node/PropertyInput.resolver";
 import { createPropertyForInput } from "../../inputProperty";
@@ -57,7 +56,7 @@ describe("FixedKindInputWidget", () => {
   it("labels a path control from the widget's own label", () => {
     const { wrapper: Wrapper } = makeTestRuntime();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Wrapper>
           <FixedKindInputWidget
             id="f1"
@@ -66,7 +65,7 @@ describe("FixedKindInputWidget", () => {
             placeholder="Pick a file…"
           />
         </Wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     // PropertyLabel title-cases whatever name it is given.
     expect(screen.getByText(/Source File/i)).toBeInTheDocument();
@@ -83,7 +82,7 @@ describe("input controls without a node store", () => {
     (kind) => {
       const { container } = render(
         <QueryClientProvider client={new QueryClient()}>
-          <ThemeProvider theme={mockTheme}>
+          <ThemeRoot>
             <WorkflowInputControl
               input={{
                 nodeId: "n1",
@@ -95,7 +94,7 @@ describe("input controls without a node store", () => {
               value={undefined}
               onValue={() => undefined}
             />
-          </ThemeProvider>
+          </ThemeRoot>
         </QueryClientProvider>
       );
       expect(container.firstChild).not.toBeNull();

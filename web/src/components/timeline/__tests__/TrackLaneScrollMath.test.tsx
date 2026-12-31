@@ -8,21 +8,10 @@
  * positions or px→ms conversions (seek, rubber-band).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installPointerEvent } from "../../../test-utils/pointerEvent";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-
-// ── Heavy media hooks → no-op mocks ─────────────────────────────────────────
-
-jest.mock("../Tracks/useClipThumbnails", () =>
-  jest
-    .requireActual("../../../test-utils/timelineClipMocks")
-    .clipThumbnailsMock()
-);
-jest.mock("../Tracks/useAudioPeaks", () =>
-  jest.requireActual("../../../test-utils/timelineClipMocks").audioPeaksMock()
-);
+import { screen, fireEvent } from "@testing-library/react";
+import { render } from "../../../test-utils/renderTimeline";
 
 // ── Stores that pull in network/api dependencies → light mocks ─────────────
 
@@ -37,17 +26,17 @@ jest.mock("../../../stores/WorkflowRunsStore", () =>
 jest.mock("../../../stores/ErrorStore", () =>
   jest.requireActual("../../../test-utils/timelineClipMocks").errorStoreMock()
 );
-jest.mock("../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
 );
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { TrackLane } from "../Tracks/TrackLane";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../stores/timeline/TimelinePlaybackStore";
+import { TrackLane } from "@nodetool-ai/timeline-editor/tracks";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
 
 beforeAll(installPointerEvent);
 
@@ -82,9 +71,9 @@ const SCROLL_LEFT_PX = 300;
 
 const renderLane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TrackLane track={track} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-setup-footer-field-e30088-sx-1 {
+    white-space: nowrap;
+  }
+
+  .nt-web-setup-footer-field-e30088-sx-2 {
+    min-width: 0;
+    width: var(--nt-setup-footer-field-width);
+  }
+}

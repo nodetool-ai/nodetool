@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Dialog } from "../components/ui_primitives/Dialog";
-import { Button } from "../components/ui_primitives/muiReexports";
+import { Dialog } from "@nodetool-ai/ui";
+import { EditorButton } from "../components/ui_primitives";
 
 /**
  * Dialogs render into a portal. The stories keep them open by default so the
@@ -45,9 +45,9 @@ export const Interactive: Story = {
       const [open, setOpen] = useState(false);
       return (
         <div style={{ padding: 24 }}>
-          <Button variant="contained" onClick={() => setOpen(true)}>
+          <EditorButton variant="contained" onClick={() => setOpen(true)}>
             Open dialog
-          </Button>
+          </EditorButton>
           <Dialog
             {...args}
             open={open}

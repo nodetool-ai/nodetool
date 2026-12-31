@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -67,14 +68,12 @@ jest.mock("three", () => ({
   }
 }));
 
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("Model3DViewer", () => {
   const testUrl = "https://example.com/model.glb";
 
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+    <ThemeRoot>{children}</ThemeRoot>
   );
 
   test("renders loading state initially", () => {

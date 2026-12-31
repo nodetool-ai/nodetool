@@ -7,7 +7,7 @@ import useSelect from "../nodes/useSelect";
 
 export function useNodeEvents() {
   const { openContextMenu } = useContextMenu();
-  const { close: closeSelect } = useSelect();
+  const closeSelect = useSelect((state) => state.close);
 
   const onNodesChange = useNodes((state) => state.onNodesChange);
 

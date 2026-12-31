@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-effect-card-a4b985-sx-1 {
+    position: relative;
+  }
+
+  .nt-web-effect-card-a4b985-sx-2 {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+  }
+}

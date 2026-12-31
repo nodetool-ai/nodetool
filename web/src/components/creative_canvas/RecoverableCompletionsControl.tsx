@@ -6,30 +6,15 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useTheme } from "@mui/material/styles";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { useMediaUrl } from "./mediaStore";
 import type { RecoverableCompletion } from "./types";
 import { assetLocator } from "../../utils/mediaRef";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
-import {
-  BORDER_RADIUS,
-  Box,
-  Button,
-  Caption,
-  Divider,
-  FlexColumn,
-  FlexRow,
-  Popover,
-  ResponsiveImage,
-  SPACING,
-  ScrollArea,
-  Text
-} from "../ui_primitives";
-
-const THUMB_SIZE = 56;
+import { Box, Caption, Divider, EditorButton, FlexColumn, FlexRow, Popover, ResponsiveImage, SPACING, ScrollArea, Text } from "../ui_primitives";
+import "./RecoverableCompletionsControl.css";
 
 const RecoverableCompletionRow = ({
   entry,
@@ -40,35 +25,20 @@ const RecoverableCompletionRow = ({
   onPlace: (slotId: string) => void;
   onDismiss: (slotId: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const localUrl = useMediaUrl(entry.mediaKey || undefined);
   const label = entry.prompt || entry.caption || "Finished generation";
 
   return (
     <FlexRow
-      sx={{
-        alignItems: "flex-start",
-        gap: SPACING.md,
-        p: SPACING.md
-      }}
+      align="flex-start" gap={SPACING.md} padding={SPACING.md}
     >
-      <Box
-        sx={{
-          width: THUMB_SIZE,
-          height: THUMB_SIZE,
-          flexShrink: 0,
-          borderRadius: BORDER_RADIUS.sm,
-          overflow: "hidden",
-          bgcolor: theme.vars.palette.background.default,
-          border: `1px solid ${theme.vars.palette.divider}`
-        }}
-      >
+      <Box className="nt-web-recoverable-completions-control-9e2ca8-sx-1">
         {localUrl ? (
           <ResponsiveImage
             src={asResolvedMediaUrl(localUrl) ?? ""}
             alt={label}
             fit="cover"
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-web-recoverable-completions-control-9e2ca8-sx-2"
           />
         ) : entry.assetId ? (
           <ResponsiveImage
@@ -76,30 +46,30 @@ const RecoverableCompletionRow = ({
             preferThumbnail
             alt={label}
             fit="cover"
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-web-recoverable-completions-control-9e2ca8-sx-2"
           />
         ) : null}
       </Box>
-      <FlexColumn sx={{ flex: 1, minWidth: 0, gap: SPACING.xs }}>
+      <FlexColumn className="nt-web-recoverable-completions-control-9e2ca8-sx-3">
         <Text size="small" weight={500} lineClamp={2} title={label}>
           {label}
         </Text>
         <Caption color="secondary">Finished after undo</Caption>
-        <FlexRow sx={{ gap: SPACING.xs, pt: SPACING.micro }}>
-          <Button
+        <FlexRow className="nt-web-recoverable-completions-control-9e2ca8-sx-4">
+          <EditorButton
             size="small"
             variant="contained"
             onClick={() => onPlace(entry.slotId)}
           >
             Place on canvas
-          </Button>
-          <Button
+          </EditorButton>
+          <EditorButton
             size="small"
             variant="outlined"
             onClick={() => onDismiss(entry.slotId)}
           >
             Dismiss
-          </Button>
+          </EditorButton>
         </FlexRow>
       </FlexColumn>
     </FlexRow>
@@ -130,17 +100,17 @@ export const RecoverableCompletionsControl = (): React.ReactElement | null => {
 
   return (
     <>
-      <Button
+      <EditorButton
         ref={anchorRef}
         size="small"
         variant="outlined"
-        startIcon={<AutoAwesomeIcon sx={{ fontSize: "1.1em" }} />}
+        startIcon={<AutoAwesomeIcon className="nt-web-recoverable-completions-control-9e2ca8-sx-5" />}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
         {triggerLabel}
-      </Button>
+      </EditorButton>
       <Popover
         open={open}
         anchorEl={anchorRef.current}
@@ -149,8 +119,8 @@ export const RecoverableCompletionsControl = (): React.ReactElement | null => {
         maxWidth={360}
         maxHeight="60vh"
       >
-        <FlexColumn sx={{ width: 340, maxWidth: "100%" }}>
-          <FlexColumn sx={{ px: SPACING.md, py: SPACING.sm, gap: SPACING.micro }}>
+        <FlexColumn className="nt-web-recoverable-completions-control-9e2ca8-sx-6">
+          <FlexColumn className="nt-web-recoverable-completions-control-9e2ca8-sx-7">
             <Text size="small" weight={500}>
               Finished generations
             </Text>

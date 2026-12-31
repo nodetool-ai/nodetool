@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
-import { ShotPromptPreview } from "../ShotPromptPreview";
+import { ShotPromptPreview } from "../../../editor_host/storyboard/ShotPromptPreview";
 
 const KLING = "fal-ai/kling-video/v2.6/pro/image-to-video";
 const LTX = "fal-ai/ltx-video";
@@ -28,7 +27,7 @@ const renderPreview = async (
   videoModelId: string | null
 ) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotPromptPreview
         shot={shot(camera)}
         scene={null}
@@ -36,9 +35,12 @@ const renderPreview = async (
         castNames={[]}
         videoModelId={videoModelId}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
-  await userEvent.click(screen.getByText("Prompts"));
+  const trigger = screen.getByRole("button", { name: "Prompts" });
+  if (trigger.getAttribute("aria-expanded") !== "true") {
+    await userEvent.click(trigger);
+  }
 };
 
 describe("ShotPromptPreview camera presets", () => {

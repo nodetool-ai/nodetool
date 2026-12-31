@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-app-pages-list-054d45-sx-1 {
+    padding-bottom: var(--nt-space-md);
+  }
+}
+
+@layer nt.editors {
+  .nt-app-page-row-btn {
+    min-height: var(--nt-control-height-lg);
+    border-radius: var(--nt-radius-sm);
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    color: var(--nt-color-text);
+  }
+
+  .nt-app-page-row-btn .nt-list-item-icon {
+    min-width: var(--nt-icon-size-lg);
+    color: var(--nt-color-text-secondary);
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-app-page-row-text {
+    color: var(--nt-color-text);
+  }
+}

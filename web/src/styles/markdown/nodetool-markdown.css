@@ -1,3 +1,4 @@
+@layer app {
 /* markdown overrides */
 
 /* selection */
@@ -23,7 +24,8 @@
 .markdown-body pre>div,
 .markdown-body pre>div code,
 .markdown-body pre>div span {
-  font-family: var(--fontFamily2) !important;
+  /* Override react-syntax-highlighter inline font-family */
+  font-family: var(--nt-font-mono) !important;
 }
 
 .markdown-body .highlight pre,
@@ -41,4 +43,5 @@
 /* list */
 .markdown-body ol > li {
   list-style-type: auto;
+}
 }

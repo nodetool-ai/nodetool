@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { tabId } from "../../../stores/WorkspaceTabsStore";
@@ -69,14 +68,14 @@ const renderFile = (
   const mode = props.mode ?? "edit";
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceFileText
           workspaceId={workspaceId}
           path={path}
           kind={kind}
           mode={mode}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { ...view, queryClient, workspaceId, path };

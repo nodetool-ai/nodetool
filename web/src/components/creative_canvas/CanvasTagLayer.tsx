@@ -5,27 +5,61 @@
  */
 
 import { memo, useMemo } from "react";
-import { ViewportPortal, useViewport } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
+import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 
 import { isCanvasItemHidden, useCreativeCanvas } from "./CreativeCanvasStore";
-import { TAG_HEIGHT, tagAnchors, type TagAnchor } from "./canvasCapture";
-import { BORDER_RADIUS, FlexRow, SPACING, Text, Z_INDEX } from "../ui_primitives";
+import { layoutTags, tagAnchors } from "./tagLayout";
+import type { CanvasItem } from "./types";
+import { FlexRow, Text } from "../ui_primitives";
+import "./CanvasTagLayer.css";
+
+export interface CanvasTagLayerProps {
+  readonly slot?: StageSlotContext;
+}
+
+const previewResolvedItems = (
+  items: readonly CanvasItem[],
+  slot: StageSlotContext | undefined
+): CanvasItem[] => {
+  if (!slot) {
+    return [...items];
+  }
+  return items.map((item) => {
+    const live = slot.itemsById.get(item.id);
+    if (
+      !live ||
+      (live.x === item.x &&
+        live.y === item.y &&
+        live.width === item.width &&
+        live.height === item.height)
+    ) {
+      return item;
+    }
+    return {
+      ...item,
+      x: live.x,
+      y: live.y,
+      width: live.width,
+      height: live.height
+    };
+  });
+};
 
 /**
- * Active overlay that subscribes to `useViewport()`. Mounted only while tags
- * are actually shown (composer open/focused or an item hovered) so idle
- * pan/zoom frames pay zero React re-renders.
+ * Active overlay mounted only while tags are actually shown (composer
+ * open/focused or an item hovered) so idle pan/zoom frames pay zero React
+ * re-renders.
  */
 const CanvasTagOverlay = ({
   hoveredId,
-  writing
+  writing,
+  slot
 }: {
   hoveredId: string | null;
   writing: boolean;
+  slot?: StageSlotContext;
 }): React.ReactElement | null => {
-  const theme = useTheme();
-  const { x, y, zoom } = useViewport();
+  const storeViewport = useCreativeCanvas((state) => state.viewport);
   const items = useCreativeCanvas((state) => state.items);
   const itemsById = useCreativeCanvas((state) => state.itemsById);
   const hiddenParentIds = useCreativeCanvas((state) => state.hiddenParentIds);
@@ -34,120 +68,118 @@ const CanvasTagOverlay = ({
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const frame = useCreativeCanvas((state) => state.frame);
 
+  const camera = slot?.camera ?? storeViewport;
+  const { x, y, zoom } = camera;
+  const viewWidth = slot && slot.size.width > 0 ? slot.size.width : frame.width;
+  const viewHeight = slot && slot.size.height > 0 ? slot.size.height : frame.height;
+
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const resolvedItems = useMemo(
+    () => previewResolvedItems(items, slot),
+    [items, slot]
+  );
+  const resolvedById = useMemo(
+    () =>
+      slot
+        ? Object.fromEntries(resolvedItems.map((item) => [item.id, item]))
+        : itemsById,
+    [itemsById, resolvedItems, slot]
+  );
+
   const region = {
     x: -x / zoom,
     y: -y / zoom,
-    width: frame.width / zoom,
-    height: frame.height / zoom
+    width: viewWidth / zoom,
+    height: viewHeight / zoom
   };
 
-  // When only hovering a single item (not writing), compute only that item's
-  // anchor rather than walking every item and relationship on the board.
-  let anchors: TagAnchor[];
+  // Always compute and lay out tags over ALL visible anchors identically to
+  // `canvasCapture.ts` first, then filter to the subset shown in hover or
+  // writing mode so coincident items keep exact collision-shifted coordinates.
+  const visibleItems = resolvedItems.filter(
+    (item) => !isCanvasItemHidden(item, resolvedById, hiddenParentIds)
+  );
+  const allAnchors = tagAnchors(
+    {
+      items: visibleItems,
+      itemsById: resolvedById,
+      hiddenParentIds,
+      relationships,
+      tags,
+      selectedIds
+    },
+    region,
+    zoom
+  );
+
+  if (allAnchors.length === 0) {
+    return null;
+  }
+
+  const allPlaced = layoutTags(allAnchors, {
+    width: viewWidth,
+    height: viewHeight
+  });
+
+  let placedTags = allPlaced;
   if (!writing && hoveredId) {
-    const hoveredItem = itemsById[hoveredId];
-    if (hoveredItem && isCanvasItemHidden(hoveredItem, itemsById, hiddenParentIds)) {
-      anchors = [];
-    } else if (hoveredItem) {
-      const subset = [hoveredItem];
-      const seen = new Set<string>([hoveredItem.id]);
-      let parentId = hoveredItem.parentId;
-      while (parentId && !seen.has(parentId)) {
-        seen.add(parentId);
-        const parent = itemsById[parentId];
-        if (!parent) {
-          break;
-        }
-        subset.push(parent);
-        parentId = parent.parentId;
-      }
-      anchors = tagAnchors(
-        { items: subset, itemsById, hiddenParentIds, relationships: [], tags, selectedIds },
-        region,
-        zoom
-      ).filter((anchor) => anchor.id === hoveredId);
-    } else {
-      const visibleItems = items.filter(
-        (item) => !isCanvasItemHidden(item, itemsById, hiddenParentIds)
-      );
-      anchors = tagAnchors(
-        { items: visibleItems, itemsById, hiddenParentIds, relationships, tags, selectedIds },
-        region,
-        zoom
-      ).filter((anchor) => anchor.id === hoveredId);
-    }
+    placedTags = allPlaced.filter((placed) => placed.id === hoveredId);
   } else {
     // Strokes and arrows show theirs only under the pointer: people name
     // pictures, and a number on every mark would hide the work.
-    const visibleItems = items.filter(
-      (item) => !isCanvasItemHidden(item, itemsById, hiddenParentIds)
-    );
     const named = new Set<string>();
     for (const item of visibleItems) {
       if (item.type !== "ink") {
         named.add(item.id);
       }
     }
-    anchors = tagAnchors(
-      { items: visibleItems, itemsById, hiddenParentIds, relationships, tags, selectedIds },
-      region,
-      zoom
-    ).filter((anchor) => anchor.id === hoveredId || (writing && named.has(anchor.id)));
+    placedTags = allPlaced.filter(
+      (placed) => placed.id === hoveredId || (writing && named.has(placed.id))
+    );
   }
 
-  if (anchors.length === 0) {
+  if (placedTags.length === 0) {
     return null;
   }
 
-  // Inside the viewport the numbers stay under the composer and toolbars. The
-  // scale is undone, so they keep one size at every zoom.
+  // Rendered in canvas-space inside `<CanvasStage overlay={...}>`. The scale
+  // is undone so tags keep the exact viewport-CSS-pixel rectangles from `layoutTags`.
   return (
-    <ViewportPortal>
-      {anchors.map((anchor) => (
+    <>
+      {placedTags.map((placed) => (
         <FlexRow
-          key={anchor.id}
+          key={placed.id}
           aria-hidden
-          data-testid={`canvas-tag-${anchor.tag}`}
+          data-testid={`canvas-tag-${placed.tag}`}
+          data-selected={selected.has(placed.id) ? "true" : undefined}
           align="center"
           justify="center"
-          sx={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            transform: `translate(${region.x + Math.max(anchor.x, 0) / zoom}px, ${region.y + Math.max(anchor.y - TAG_HEIGHT - 2, 0) / zoom}px) scale(${1 / zoom})`,
-            transformOrigin: "0 0",
-            zIndex: Z_INDEX.canvasTagOverlay,
-            pointerEvents: "none",
-            height: TAG_HEIGHT,
-            px: SPACING.xs,
-            borderRadius: BORDER_RADIUS.xs,
-            bgcolor: selected.has(anchor.id)
-              ? theme.vars.palette.primary.main
-              : theme.vars.palette.background.paper,
-            color: selected.has(anchor.id)
-              ? theme.vars.palette.primary.contrastText
-              : theme.vars.palette.text.primary,
-            border: `1px solid ${selected.has(anchor.id) ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
-            boxSizing: "border-box",
-            minWidth: TAG_HEIGHT
+          style={{
+            transform: `translate(${region.x + placed.x / zoom}px, ${region.y + placed.y / zoom}px) scale(${1 / zoom})`,
+            width: placed.width,
+            height: placed.height
           }}
+          className="nt-web-canvas-tag-layer-cf838c-sx-1"
         >
           <Text size="smaller" weight={600} color="inherit">
-            {anchor.tag}
+            {placed.tag}
           </Text>
         </FlexRow>
       ))}
-    </ViewportPortal>
+    </>
   );
 };
 
-export const CanvasTagLayer = memo((): React.ReactElement | null => {
-  const writing = useCreativeCanvas((state) => state.composerOpen || state.composerFocused);
-  const hoveredId = useCreativeCanvas((state) => state.hoveredId);
-  if (!writing && !hoveredId) {
-    return null;
+export const CanvasTagLayer = memo(
+  ({ slot }: CanvasTagLayerProps): React.ReactElement | null => {
+    const writing = useCreativeCanvas(
+      (state) => state.composerOpen || state.composerFocused
+    );
+    const hoveredId = useCreativeCanvas((state) => state.hoveredId);
+    if (!writing && !hoveredId) {
+      return null;
+    }
+    return <CanvasTagOverlay hoveredId={hoveredId} writing={writing} slot={slot} />;
   }
-  return <CanvasTagOverlay hoveredId={hoveredId} writing={writing} />;
-});
+);
 CanvasTagLayer.displayName = "CanvasTagLayer";

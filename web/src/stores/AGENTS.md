@@ -96,28 +96,21 @@ registerTypeToFocus(inputRef, (key) => setSearch(key));
   app. `canTakeFocus` returns false inside an `[inert]` subtree, which is what
   stops it.
 
-`keyboard/no-window-key-listener` (`web/tools/oxlint/keyboard.ts`, wired through
-`web/.oxlintrc.json`) flags `window`/`document` `keydown`/`keyup`/`keypress`
-listeners. It ships as **warn**, not error, because nine files have not moved
-yet — the count is the backlog, the way the root `AGENTS.md` tracks anti-slop
-pairs. A listener bound to a specific DOM node (a canvas, a cell editor) is not
-in scope and is not flagged.
+The web [keyboard rule](../../tools/oxlint/keyboard.ts) warns about
+`keydown`, `keyup` and `keypress` listeners on `window` or `document`.
+Listeners on individual elements such as a canvas or cell editor are
+outside its scope. The web shortcut store dispatches combos on keydown.
+These components also need keyup or capture handling.
 
-| File | Why it has not moved |
+| Component | Why it listens directly |
 |---|---|
-| `components/timeline/Tracks/TracksRegion.tsx` | arrow-nudge batch closes on keyup |
-| `components/content/Help/KeyboardShortcutsView.tsx` | visualizes physical keys; needs every key in capture phase |
-| `components/sketch/useEditorKeyboardShortcuts.ts` | sketch action registry: capture phase, keyup, own suspend flag |
-| `components/sketch/shortcuts/springLoadedModifiers.ts` | hold-to-engage modifier; needs keyup |
-| `components/sketch/sketchCanvasHooks/useKeyboardModifiers.ts` | modifier-hold state on both edges |
-| `components/sketch/tools/ShapeTool.ts` | reads Shift/Alt on both edges mid-drag |
-| `components/sketch/SketchCanvasContextMenu.tsx` | capture + `stopPropagation` must swallow Escape before the editor |
-| `components/sketch/TransformContextMenu.tsx` | same |
-| `components/timeline/preview/ClipTransformContextMenu.tsx` | same |
-
-The store dispatches combos on **keydown only**, which is what blocks six of
-those nine. Giving `registerComboCallback` a keyup edge is the change that would
-close most of this backlog.
+| [TracksRegion](../../../packages/timeline-editor/src/components/Tracks/TracksRegion.tsx) | Ends a batch of arrow-key nudges on keyup. |
+| [KeyboardShortcutsView](../components/content/Help/KeyboardShortcutsView.tsx) | Displays physical keys during capture. |
+| [useEditorKeyboardShortcuts](../../../packages/sketch-editor/src/components/useEditorKeyboardShortcuts.ts) | Handles capture, keyup and Sketch's suspend flag. |
+| [springLoadedModifiers](../../../packages/sketch-editor/src/components/shortcuts/springLoadedModifiers.ts) | Releases a held modifier on keyup. |
+| [useKeyboardModifiers](../../../packages/sketch-editor/src/components/sketchCanvasHooks/useKeyboardModifiers.ts) | Tracks held modifiers on both key events. |
+| [ShapeTool](../../../packages/sketch-editor/src/components/tools/ShapeTool.ts) | Tracks Shift and Alt during a drag. |
+| [SketchCanvasContextMenu](../../../packages/sketch-editor/src/components/SketchCanvasContextMenu.tsx), [TransformContextMenu](../../../packages/sketch-editor/src/components/TransformContextMenu.tsx) and [ClipTransformContextMenu](../../../packages/timeline-editor/src/components/preview/ClipTransformContextMenu.tsx) | Intercept Escape before it reaches the editor. |
 
 ## Testing
 

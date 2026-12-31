@@ -1,39 +1,28 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
-import { useTheme, type Theme } from "@mui/material/styles";
-import PlanIcon from "@mui/icons-material/AutoAwesome";
-import TaskIcon from "@mui/icons-material/Assignment";
-import ToolIcon from "@mui/icons-material/Build";
-import LogIcon from "@mui/icons-material/InfoOutlined";
-import WarningIcon from "@mui/icons-material/Warning";
-import ErrorIcon from "@mui/icons-material/ErrorOutline";
+import { AutoAwesomeIcon as PlanIcon, AssignmentIcon as TaskIcon, BuildIcon as ToolIcon, InfoOutlinedIcon as LogIcon, WarningIcon, ErrorOutlineIcon as ErrorIcon } from "@nodetool-ai/ui/icons";
 import { Chunk } from "../../../stores/ApiTypes";
+import "./AgentStatusRenderer.css";
 
-import { BORDER_RADIUS, SPACING, getSpacingPx, EYEBROW } from "../../ui_primitives";
 type Props = {
   chunk: Chunk;
 };
 
 type Kind = "planning" | "task" | "tool_call" | "log";
+type Tone = "error" | "warning" | "info" | "success" | "primary" | "neutral";
 
-const palette = (
-  theme: Theme,
-  kind: Kind,
-  severity: string
-) => {
-  const v = theme.vars?.palette ?? theme.palette;
-  if (severity === "error") return v.error.main;
-  if (severity === "warning") return v.warning.main;
+const toneFor = (kind: Kind, severity: string): Tone => {
+  if (severity === "error") return "error";
+  if (severity === "warning") return "warning";
   switch (kind) {
     case "planning":
-      return v.info.main;
+      return "info";
     case "task":
-      return v.success.main;
+      return "success";
     case "tool_call":
-      return v.primary.main;
+      return "primary";
     case "log":
     default:
-      return v.text.secondary;
+      return "neutral";
   }
 };
 
@@ -71,59 +60,22 @@ const IconFor: React.FC<{ kind: Kind; severity: string }> = ({
 };
 
 export const AgentStatusRenderer: React.FC<Props> = memo(({ chunk }) => {
-  const theme = useTheme();
   const meta = chunk.content_metadata ?? {};
   const kind = (meta.kind as Kind) ?? "log";
   const severity = String(meta.severity ?? "info");
-  const color = palette(theme, kind, severity);
+  const tone = toneFor(kind, severity);
   const label = labelFor(kind, meta);
   const text = (chunk.content as string) ?? "";
 
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 8,
-        padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
-        margin: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-        borderLeft: `2px solid ${color}`,
-        background: `${color}14`,
-        borderRadius: BORDER_RADIUS.sm,
-        fontSize: "0.82em",
-        lineHeight: 1.4,
-        color: theme.vars?.palette.text.primary ?? theme.palette.text.primary
-      }}
-    >
-      <span
-        style={{
-          color,
-          display: "inline-flex",
-          alignItems: "center",
-          fontSize: "1em",
-          marginTop: 2
-        }}
-      >
+    <div className="nt-agent-status" data-tone={tone}>
+      <span className="nt-agent-status-icon">
         <IconFor kind={kind} severity={severity} />
       </span>
-      <span
-        style={{
-          color,
-          ...EYEBROW,
-          flexShrink: 0,
-          paddingTop: 2
-        }}
-      >
+      <span className="nt-agent-status-label">
         {label}
       </span>
-      <span
-        style={{
-          flex: 1,
-          fontFamily: theme.fontFamily2 ?? undefined,
-          whiteSpace: "pre-wrap",
-          wordBreak: "break-word"
-        }}
-      >
+      <span className="nt-agent-status-text">
         {text}
       </span>
     </div>

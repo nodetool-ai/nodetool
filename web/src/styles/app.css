@@ -1,0 +1,12 @@
+/* Web root stylesheet entry.
+ * Imported via `web/src/styles/bootstrap.css` right after `@nodetool-ai/ui/styles.css`;
+ * `@import "@nodetool-ai/ui/layers.css"` repeats the canonical layer order
+ * cleanly at the top of this stylesheet before layered vendor/app imports. */
+@import "@nodetool-ai/ui/layers.css";
+@import "./vendor/reactflow.css";
+@import "./vars.css";
+@import "./index.css";
+@import "./microtip.css";
+@import "./command_menu.css";
+@import "./mobile.css";
+@import "../lib/dragdrop/dragdrop.css" layer(app);

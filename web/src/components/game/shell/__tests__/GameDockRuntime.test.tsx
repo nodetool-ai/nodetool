@@ -1,8 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useRef } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { createTopDownRoomGame, type GameSession } from "@nodetool-ai/game-runtime";
 
 import GameViewport from "../../viewport2d/GameViewport";
@@ -13,7 +13,6 @@ import { useDockPresentation } from "../../../dock/useDockPresentation";
 import { createGamePanelLayoutStore, type GamePanelLayoutState } from "../../../../stores/game/GamePanelLayoutStore";
 import type { GamePanelView } from "../GameEditorShell";
 import type { GamePanelRegistration } from "../panelRegistry";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const mockSessions: GameSession[] = [];
 const mockRenderers: Array<{ dispose: jest.Mock; render: jest.Mock }> = [];
@@ -97,7 +96,7 @@ it("docks real 2D viewport and script pane without replacing session, renderer, 
     { id: "scripts", node: <GameScriptPane entityId="player" entityName="Player" behaviorIndex={0}
       behavior={{ kind: "script", source: "original", maxCommands: 16, maxTickMs: 8 }} onChange={jest.fn()} onClose={jest.fn()} /> }
   ];
-  const rendered = render(<ThemeProvider theme={mockTheme}><RuntimeDock store={store} views={views} /></ThemeProvider>);
+  const rendered = render(<ThemeRoot><RuntimeDock store={store} views={views} /></ThemeRoot>);
   try {
     await waitFor(() => expect(screen.getByLabelText("Host backend")).toHaveTextContent("Canvas 2D"), { timeout: 5000 });
     const previewSessions = mockSessions.length;

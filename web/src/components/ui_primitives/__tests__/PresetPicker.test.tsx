@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { PresetPicker } from "../PresetPicker";
 import { makePreset } from "../../../test-utils/presetFixtures";
 
@@ -22,7 +21,7 @@ const Harness: React.FC<{
 }> = ({ initial = [], spy, filter }) => {
   const [value, setValue] = useState<string[]>(initial);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PresetPicker
         presets={PRESETS}
         value={value}
@@ -32,13 +31,19 @@ const Harness: React.FC<{
           setValue(ids);
         }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
 const card = (name: string) => screen.getByRole("option", { name });
 
 describe("PresetPicker", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
   it("selects and deselects presets", () => {
     const spy = jest.fn();
     render(<Harness spy={spy} />);

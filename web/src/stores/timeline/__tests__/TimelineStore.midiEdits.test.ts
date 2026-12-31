@@ -6,7 +6,7 @@
  * quantize is undone in one keystroke, not note by note.
  */
 import { describe, it, expect } from "@jest/globals";
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 import type { MidiNote } from "@nodetool-ai/timeline";
 
 /** A store with one midi track holding one clip with the given notes. */

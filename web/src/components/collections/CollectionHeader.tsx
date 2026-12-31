@@ -1,4 +1,4 @@
-import InfoIcon from "@mui/icons-material/InfoOutlined";
+import { InfoOutlinedIcon as InfoIcon } from "@nodetool-ai/ui/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -8,11 +8,9 @@ import {
   Caption,
   Box,
   Popover,
-  SPACING,
-  getSpacingPx,
-  activateOnKey,
-  ICON_SIZE
+  activateOnKey
 } from "../ui_primitives";
+import "./CollectionHeader.css";
 
 const CollectionHeader = () => {
   const { t } = useTranslation();
@@ -21,14 +19,11 @@ const CollectionHeader = () => {
   );
 
   return (
-    <Box sx={{ mb: 2 }}>
+    <Box className="nt-web-collection-header-ad4711-sx-1">
       <FlexRow
         align="center"
         gap={1}
-        sx={{
-          cursor: "pointer",
-          "&:hover": { color: "primary.main" }
-        }}
+        className="nt-web-collection-header-ad4711-sx-2"
         onClick={(e) => setFormatInfoAnchor(e.currentTarget)}
         onKeyDown={activateOnKey<HTMLDivElement>((e) =>
           setFormatInfoAnchor(e.currentTarget)
@@ -38,7 +33,7 @@ const CollectionHeader = () => {
         aria-haspopup="dialog"
         aria-expanded={Boolean(formatInfoAnchor)}
       >
-        <InfoIcon sx={{ fontSize: ICON_SIZE.sm }} />
+        <InfoIcon size="sm" />
         <Text size="small" weight={600}>
           {t("i18n-next30.collections.headerTitle")}
         </Text>
@@ -49,17 +44,11 @@ const CollectionHeader = () => {
         onClose={() => setFormatInfoAnchor(null)}
         placement="bottom-left"
       >
-        <FlexColumn gap={1} sx={{ p: 2, maxWidth: 400 }}>
+        <FlexColumn gap={1} className="nt-web-collection-header-ad4711-sx-3">
           <Caption color="secondary">
             {t("i18n-next30.collections.headerDescription")}
           </Caption>
-          <ul
-            style={{
-              marginTop: getSpacingPx(SPACING.xs),
-              paddingLeft: getSpacingPx(SPACING.xl),
-              listStyle: "disc"
-            }}
-          >
+          <ul className="nt-collection-header-list">
             <li>{t("i18n-next30.collections.fileTypesText")}</li>
             <li>{t("i18n-next30.collections.fileTypesStructured")}</li>
           </ul>

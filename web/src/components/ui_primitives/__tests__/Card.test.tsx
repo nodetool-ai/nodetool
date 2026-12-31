@@ -1,17 +1,15 @@
+import { ThemeRoot, Card } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { Card } from "../Card";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 import { firstElement } from "../../../test-utils/doubles";
 
 describe("Card", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -33,8 +31,7 @@ describe("Card", () => {
     );
     
     const card = firstElement(container);
-    const styles = window.getComputedStyle(card);
-    expect(styles.border).not.toBe("");
+    expect(card).toHaveClass("nt-card", "nt-card--outlined");
   });
 
   it("handles click when clickable", async () => {

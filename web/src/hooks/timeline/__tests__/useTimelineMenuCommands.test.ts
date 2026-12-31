@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import type { ContextCommand } from "../../../stores/CommandMenuStore";
 import { initKeyListeners, useKeyPressedStore } from "../../../stores/KeyPressedStore";
-import { useTimelineMenuCommands } from "../useTimelineMenuCommands";
+import { useTimelineMenuCommands } from "../../../editor_host/timeline/hooks/useTimelineMenuCommands";
 
 let mockCommands: ContextCommand[] = [];
 jest.mock("../../useContextCommands", () => ({
@@ -9,7 +9,7 @@ jest.mock("../../useContextCommands", () => ({
     mockCommands = commands;
   }
 }));
-jest.mock("../../../stores/timeline/TimelineInstance", () => ({
+jest.mock("../../../editor_host/timeline/TimelineInstance", () => ({
   useTimelineIsActive: () => true
 }));
 

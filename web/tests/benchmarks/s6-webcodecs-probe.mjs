@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { chromium } from "playwright";
-import { build } from "esbuild";
+import { bundleTimelineBrowser } from "../../../scripts/lib/timeline-browser-bundle.mjs";
 
 const fixture = process.argv[2];
 if (!fixture) throw new Error("Usage: node s6-webcodecs-probe.mjs <fixture.mp4>");
@@ -18,14 +18,9 @@ for (const index of [0, 1, 12, 24, 36]) {
   if (result.status !== 0) throw new Error(`FFmpeg reference frame ${index}: ${result.stderr}`);
   ffmpegFrames.set(`/ffmpeg-${index}.png`, result.stdout);
 }
-const library = await readFile(new URL("../../../node_modules/mediabunny/dist/bundles/mediabunny.mjs", import.meta.url));
-const [{ text: sourceModule }] = (await build({
-  entryPoints: [new URL("../../src/components/timeline/render/SequentialVideoSource.ts", import.meta.url).pathname],
-  bundle: true,
-  platform: "browser",
-  format: "esm",
-  write: false
-})).outputFiles;
+const [{ text: sourceModule }] = (await bundleTimelineBrowser(
+  new URL("./s6-webcodecs-entry.mjs", import.meta.url)
+)).outputFiles;
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
@@ -35,7 +30,6 @@ try {
   page.on("framenavigated", (frame) => process.stderr.write(`navigated: ${frame.url()}\n`));
   await page.route("http://localhost:9176/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/mediabunny.mjs") return route.fulfill({ contentType: "text/javascript", body: library });
     if (path === "/s6-source.mjs") return route.fulfill({ contentType: "text/javascript", body: sourceModule });
     if (ffmpegFrames.has(path)) return route.fulfill({ contentType: "image/png", body: ffmpegFrames.get(path) });
     if (path === "/video.mp4") {
@@ -55,7 +49,9 @@ try {
   });
   await page.goto("http://localhost:9176/");
   const result = await page.evaluate(async () => {
-    const { Input, Mp4InputFormat, BlobSource, EncodedPacketSink, VideoSampleSink } = await import("/mediabunny.mjs");
+    const {
+      Input, Mp4InputFormat, BlobSource, EncodedPacketSink, VideoSampleSink, SequentialVideoSource
+    } = await import("/s6-source.mjs");
     const blob = new Blob([await (await fetch("/video.mp4")).arrayBuffer()], { type: "video/mp4" });
     const input = new Input({ source: new BlobSource(blob), formats: [new Mp4InputFormat()] });
     const track = await input.getPrimaryVideoTrack();
@@ -100,7 +96,6 @@ try {
     const sortedPacketTimes = [...packetTimes].sort((a, b) => a - b);
     const maxTimestampDeltaUs = Math.max(...sampleTimes.map((t, i) => Math.abs(t - sortedPacketTimes[i])));
     input.dispose();
-    const { SequentialVideoSource } = await import("/s6-source.mjs");
     const source = await SequentialVideoSource.open("/video.mp4");
     if (!source) throw new Error("Sequential source was unavailable");
     const sourceStart = performance.now();

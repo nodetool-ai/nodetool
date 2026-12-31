@@ -59,12 +59,12 @@ jest.mock("../useApplications", () => ({
 }));
 
 const mockSketchSession = { documentId: "other-sketch" };
-jest.mock("../../stores/sketch/SketchInstance", () => ({
+jest.mock("../../editor_host/sketch/stores/SketchInstance", () => ({
   getActiveSketchInstance: () => ({
     session: { getState: () => mockSketchSession }
   })
 }));
-jest.mock("../../stores/sketch/SketchSessionStore", () => ({
+jest.mock("../../editor_host/sketch/stores/SketchSessionStore", () => ({
   renameSketchDocument: jest.fn()
 }));
 

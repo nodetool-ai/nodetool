@@ -5,8 +5,6 @@
 
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ReactFlowProvider } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import type { StoreApi } from "zustand";
 
 import {
@@ -39,23 +37,19 @@ import { isPermanentSaveError } from "../../utils/saveErrors";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
-  BORDER_RADIUS,
   Box,
-  Button,
+  EditorButton,
   FlexColumn,
   FlexRow,
   LoadingSpinner,
-  SPACING,
-  Z_INDEX,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
+import "./CreativeCanvasPage.css";
 
 const CanvasAgentPanel = lazy(() => import("./CanvasAgentPanel"));
 
 const SAVE_DELAY_MS = 400;
 const SAVE_RETRY_DELAYS_MS = [2_000, 5_000, 10_000] as const;
-const AGENT_PANEL_WIDTH = 380;
-const EDGE = getSpacingPx(SPACING.xl);
 
 interface LoadedSession {
   store: StoreApi<CreativeCanvasState>;
@@ -68,28 +62,11 @@ interface CopySavedSnapshot {
 }
 
 const AgentDock = (): React.ReactElement => {
-  const theme = useTheme();
   const open = useCreativeCanvas((state) => state.agentOpen);
   return (
     <FlexColumn
-      sx={[
-        {
-          position: "absolute",
-          top: 64,
-          right: EDGE,
-          bottom: EDGE,
-          width: AGENT_PANEL_WIDTH,
-          maxWidth: "calc(100% - 32px)",
-          zIndex: Z_INDEX.sticky,
-          borderRadius: BORDER_RADIUS.lg,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          bgcolor: theme.vars.palette.background.paper,
-          boxShadow: theme.shadows[8],
-          overflow: "hidden",
-          minHeight: 0
-        },
-        !open && { display: "none" }
-      ]}
+      className="nt-web-creative-canvas-page-agent-dock"
+      data-open={open ? "true" : "false"}
     >
       <Suspense fallback={null}>
         <CanvasAgentPanel />
@@ -148,31 +125,24 @@ const CanvasConflictBanner = ({
 
   return (
     <Box
-      sx={{
-        position: "absolute",
-        top: 56,
-        left: "50%",
-        transform: "translateX(-50%)",
-        zIndex: Z_INDEX.sticky,
-        maxWidth: "min(640px, calc(100% - 32px))"
-      }}
+      className="nt-web-creative-canvas-page-a64847-sx-1"
     >
       <AlertBanner
         severity="warning"
         compact
         action={
-          <FlexRow sx={{ gap: SPACING.xs, alignItems: "center" }}>
-            <Button
+          <FlexRow gap={SPACING.xs} align="center">
+            <EditorButton
               size="small"
               variant="outlined"
               disabled={copying}
               onClick={() => void handleSaveCopy()}
             >
               {copying ? "Saving copy…" : "Save as copy"}
-            </Button>
-            <Button size="small" variant="contained" onClick={onReload}>
+            </EditorButton>
+            <EditorButton size="small" variant="contained" onClick={onReload}>
               Reload latest
-            </Button>
+            </EditorButton>
           </FlexRow>
         }
       >
@@ -198,14 +168,7 @@ const CanvasSaveErrorBanner = ({
 
   return (
     <Box
-      sx={{
-        position: "absolute",
-        top: 56,
-        left: "50%",
-        transform: "translateX(-50%)",
-        zIndex: Z_INDEX.sticky,
-        maxWidth: "min(640px, calc(100% - 32px))"
-      }}
+      className="nt-web-creative-canvas-page-a64847-sx-1"
     >
       <ErrorBanner
         compact
@@ -650,15 +613,9 @@ export const CanvasDocumentHost = ({
   if (loadError) {
     return (
       <FlexRow
-        sx={{
-          width: "100%",
-          height: "100%",
-          alignItems: "center",
-          justifyContent: "center",
-          p: SPACING.xl
-        }}
+        fullWidth fullHeight align="center" justify="center" padding={SPACING.xl}
       >
-        <Box sx={{ maxWidth: 480, width: "100%" }}>
+        <Box className="nt-web-creative-canvas-page-a64847-sx-2">
           <ErrorBanner
             title="Could not load canvas"
             report={{
@@ -678,12 +635,7 @@ export const CanvasDocumentHost = ({
   if (!session) {
     return (
       <FlexRow
-        sx={{
-          width: "100%",
-          height: "100%",
-          alignItems: "center",
-          justifyContent: "center"
-        }}
+        fullWidth fullHeight align="center" justify="center"
       >
         <LoadingSpinner />
       </FlexRow>
@@ -692,22 +644,20 @@ export const CanvasDocumentHost = ({
 
   return (
     <CreativeCanvasStoreContext.Provider value={session.store}>
-      <ReactFlowProvider>
-        <FlexRow sx={{ position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
-          <CreativeCanvas active={active} />
-          <CanvasConflictBanner
-            projectId={projectId}
-            onReload={handleReloadLatest}
-            onCopySaved={handleCopySaved}
-          />
-          <CanvasSaveErrorBanner
-            error={saveError}
-            onRetry={handleManualRetrySave}
-            onDismiss={handleDismissSaveError}
-          />
-          <AgentDock />
-        </FlexRow>
-      </ReactFlowProvider>
+      <FlexRow className="nt-web-creative-canvas-page-a64847-sx-3">
+        <CreativeCanvas active={active} />
+        <CanvasConflictBanner
+          projectId={projectId}
+          onReload={handleReloadLatest}
+          onCopySaved={handleCopySaved}
+        />
+        <CanvasSaveErrorBanner
+          error={saveError}
+          onRetry={handleManualRetrySave}
+          onDismiss={handleDismissSaveError}
+        />
+        <AgentDock />
+      </FlexRow>
     </CreativeCanvasStoreContext.Provider>
   );
 };
@@ -738,16 +688,10 @@ const NewCanvasRedirect = (): React.ReactElement => {
 
   return (
     <FlexRow
-      sx={{
-        width: "100%",
-        height: "100%",
-        alignItems: "center",
-        justifyContent: "center",
-        p: SPACING.xl
-      }}
+      fullWidth fullHeight align="center" justify="center" padding={SPACING.xl}
     >
       {error ? (
-        <Box sx={{ maxWidth: 480, width: "100%" }}>
+        <Box className="nt-web-creative-canvas-page-a64847-sx-2">
           <ErrorBanner
             title="Could not create canvas"
             report={{

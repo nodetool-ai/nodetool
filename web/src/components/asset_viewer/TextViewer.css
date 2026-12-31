@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-web-text-viewer-46ecc5-styles.text-viewer {
+    width: 100%;
+    height: calc(90vh - 120px);
+    padding: var(--nt-space-xl) var(--nt-space-lg) var(--nt-space-xxl) var(--nt-space-lg);
+    margin: var(--nt-space-xl) auto;
+    max-width: 1000px;
+    background-color: var(--nt-color-surface);
+  }
+  .nt-web-text-viewer-46ecc5-styles p {
+    font-family: var(--nt-font-sans);
+  }
+  .nt-web-text-viewer-46ecc5-styles pre {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-family: var(--nt-font-sans);
+  }
+  .nt-web-text-viewer-46ecc5-styles .progress {
+    position: absolute;
+    top: var(--nt-space-xl);
+    left: var(--nt-space-xl);
+  }
+}

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { NodeContext } from "../../../contexts/NodeContext";
 import { createNodeStore } from "../../../stores/NodeStore";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
-import mockTheme from "../../../__mocks__/themeMock";
 import { installGlobal } from "../../../test-utils/doubles";
 import KeyframeTimingStrip from "../KeyframeTimingStrip";
 
@@ -82,7 +81,7 @@ function setup(duration: number | undefined) {
   } as never);
   const data = store.getState().findNode("model")!.data;
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodeContext.Provider value={store}>
         <KeyframeTimingStrip
           id="model"
@@ -91,7 +90,7 @@ function setup(duration: number | undefined) {
           data={data}
         />
       </NodeContext.Provider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return store;
 }

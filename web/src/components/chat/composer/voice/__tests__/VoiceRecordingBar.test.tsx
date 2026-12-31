@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { VoiceRecordingBar, formatDuration } from "../VoiceRecordingBar";
-import mockTheme from "../../../../../__mocks__/themeMock";
 
 const levelsRef = { current: new Float32Array(8) };
 
@@ -14,7 +13,7 @@ const renderBar = (
 ) => {
   const onCancel = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VoiceRecordingBar
         levelsRef={levelsRef}
         durationMs={0}
@@ -22,7 +21,7 @@ const renderBar = (
         onCancel={onCancel}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onCancel };
 };

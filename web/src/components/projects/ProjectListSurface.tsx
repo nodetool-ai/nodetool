@@ -8,29 +8,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  AutoGrid,
-  Box,
-  CONTROL,
-  Caption,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  PageHeader,
-  SPACING,
-  ScrollArea,
-  SearchInput,
-  SectionHeader,
-  TruncatedText,
-  TYPOGRAPHY,
-  activateOnKey,
-  selectableRowStyles,
-  selectableTileStyles
-} from "../ui_primitives";
+import { AutoGrid, Box, Caption, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, PageHeader, SPACING, ScrollArea, SearchInput, SectionHeader, TruncatedText, activateOnKey } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { isRecord, isString } from "../../utils/typePredicates";
 import type { RouterOutputs } from "../../trpc/client";
@@ -54,6 +34,7 @@ import NewProjectDialog from "./NewProjectDialog";
 import { PROJECT_GLYPH } from "./projectIdentity";
 import type { ProjectDetail } from "./projectStatus";
 import { PROJECT_FILE_EXTENSION } from "../../utils/projectArchive";
+import "./ProjectListSurface.css";
 
 /**
  * How many loose documents the strip lists. Every document a user has ever
@@ -67,12 +48,6 @@ const LOOSE_STRIP_LIMIT = 12;
  * laptop-wide screen.
  */
 const PROJECT_CARD_MIN_WIDTH = 360;
-
-/** A loose document's name is cut short so one long title keeps its row. */
-const LOOSE_TILE_MAX_WIDTH = 280;
-
-/** The search box's width beside the title on a tablet or wider. */
-const SEARCH_WIDTH = 280;
 
 const formatRelativeTime = (
   date: Date | string,
@@ -108,9 +83,6 @@ const formatRelativeTime = (
   }
   return formatter.format(-Math.floor(elapsedDays / 365), "year");
 };
-
-/** Page gutter: the desktop margin wastes a phone's width. */
-const PAGE_PX = { xs: SPACING.lg, sm: SPACING.xxl };
 
 /** A loose document travels as its `(type, ref, name)` on the drag payload. */
 type LooseDocument = RouterOutputs["projects"]["unassigned"][number];
@@ -291,19 +263,13 @@ const ProjectListSurface = () => {
   );
 
   return (
-    <FlexColumn fullHeight sx={{ overflow: "hidden" }}>
+    <FlexColumn fullHeight className="nt-web-project-list-surface-416a82-sx-1">
       {/* On phones the search drops to its own full-width row and the
           explainer hides, so neither the title nor the button is squeezed. */}
       <FlexRow
         align="center"
         wrap
-        sx={{
-          columnGap: { xs: SPACING.md, sm: SPACING.xl },
-          rowGap: SPACING.md,
-          px: PAGE_PX,
-          pt: { xs: SPACING.xl, sm: SPACING.xxl },
-          pb: SPACING.lg
-        }}
+        className="nt-project-list-header"
       >
         <PageHeader
           variant="plain"
@@ -311,13 +277,8 @@ const ProjectListSurface = () => {
           subtitle={t("pass3_34.projects.list.subtitle")}
           hideSubtitleOnMobile
         />
-        <Box sx={{ flex: 1 }} />
-        <Box
-          sx={{
-            order: { xs: 1, sm: 0 },
-            flexBasis: { xs: "100%", sm: SEARCH_WIDTH }
-          }}
-        >
+        <Box className="nt-web-project-list-surface-416a82-sx-2" />
+        <Box className="nt-project-list-search">
           <SearchInput
             value={search}
             onChange={setSearch}
@@ -329,7 +290,7 @@ const ProjectListSurface = () => {
           variant="outlined"
           onClick={chooseImportFile}
           loading={importProject.isPending}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-project-list-surface-416a82-sx-3"
         >
           {importProject.isPending
             ? t("pass3_34.projects.list.importing")
@@ -348,13 +309,13 @@ const ProjectListSurface = () => {
           color="primary"
           onClick={openNewProject}
           startIcon={<AddIcon />}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-project-list-surface-416a82-sx-3"
         >
           {t("pass3_34.projects.list.newProject")}
         </EditorButton>
       </FlexRow>
 
-      <ScrollArea fullHeight sx={{ px: PAGE_PX, pt: SPACING.md, pb: SPACING.xxl }}>
+      <ScrollArea fullHeight className="nt-project-list-scroll">
         {summaries.isPending ? (
           <LoadingSpinner />
         ) : summaries.error ? (
@@ -372,7 +333,7 @@ const ProjectListSurface = () => {
         ) : (
           <AutoGrid
             minItemWidth={PROJECT_CARD_MIN_WIDTH}
-            sx={{ gap: { xs: SPACING.lg, sm: SPACING.xl } }}
+            className="nt-project-list-grid"
           >
             {matches.map((detail) => (
               <ProjectCard
@@ -386,7 +347,7 @@ const ProjectListSurface = () => {
         )}
 
         {loose.length > 0 && (
-          <FlexColumn gap={SPACING.md} sx={{ mt: SPACING.xxl }}>
+          <FlexColumn gap={SPACING.md} className="nt-web-project-list-surface-416a82-sx-4">
             <SectionHeader
               size="small"
               title={
@@ -400,7 +361,7 @@ const ProjectListSurface = () => {
               action={
                 <Caption
                   color="muted"
-                  sx={{ display: { xs: "none", sm: "block" } }}
+                  className="nt-project-list-drag-hint"
                 >
                   {t("pass3_34.projects.list.loose.dragHint")}
                 </Caption>
@@ -423,28 +384,19 @@ const ProjectListSurface = () => {
                   }
                   onClick={() => handleOpenLoose(document)}
                   onKeyDown={activateOnKey(() => handleOpenLoose(document))}
-                  sx={(theme) => ({
-                    ...selectableTileStyles(theme),
-                    px: SPACING.lg,
-                    height: CONTROL.height.md,
-                    maxWidth: LOOSE_TILE_MAX_WIDTH,
-                    cursor: "grab",
-                    bgcolor: "background.paper"
-                  })}
+                  className="nt-project-list-loose-tile"
                 >
                   <Box
                     component="span"
                     aria-hidden
-                    sx={{
-                      color: TYPE_COLOR[document.type],
-                      ...TYPOGRAPHY.sans.caption
-                    }}
+                    style={{ color: TYPE_COLOR[document.type] }}
+                    className="nt-web-project-list-surface-416a82-sx-5"
                   >
                     {TYPE_GLYPH[document.type]}
                   </Box>
                   <TruncatedText
                     showTooltip
-                    sx={{ ...TYPOGRAPHY.sans.label, color: "text.secondary" }}
+                    className="nt-web-project-list-surface-416a82-sx-6"
                   >
                     {document.name}
                   </TruncatedText>
@@ -455,7 +407,7 @@ const ProjectListSurface = () => {
         )}
 
         {(archived.data?.length ?? 0) > 0 && (
-          <FlexColumn gap={SPACING.sm} sx={{ mt: SPACING.xxl }}>
+          <FlexColumn gap={SPACING.sm} className="nt-web-project-list-surface-416a82-sx-4">
             <SectionHeader
               size="small"
               title={t("pass3_34.projects.list.archived", {
@@ -467,27 +419,23 @@ const ProjectListSurface = () => {
                 key={project.id}
                 align="center"
                 gap={SPACING.md}
-                sx={(theme) => ({
-                  ...selectableRowStyles(theme),
-                  px: SPACING.md,
-                  minHeight: CONTROL.height.lg
-                })}
+                className="nt-project-list-archived-row"
               >
                 <Box
                   component="span"
                   aria-hidden
-                  sx={{ color: "text.disabled", ...TYPOGRAPHY.sans.caption }}
+                  className="nt-web-project-list-surface-416a82-sx-7"
                 >
                   {PROJECT_GLYPH}
                 </Box>
                 <TruncatedText
                   showTooltip
-                  sx={{ flex: 1, minWidth: 0, ...TYPOGRAPHY.sans.label, color: "text.secondary" }}
+                  className="nt-web-project-list-surface-416a82-sx-8"
                 >
                   {project.name}
                 </TruncatedText>
                 {project.archivedAt && (
-                  <Caption color="muted" sx={{ whiteSpace: "nowrap" }}>
+                  <Caption color="muted" className="nt-web-project-list-surface-416a82-sx-3">
                     {t("pass3_34.projects.list.archivedAt", {
                       relativeTime: formatRelativeTime(
                         project.archivedAt,

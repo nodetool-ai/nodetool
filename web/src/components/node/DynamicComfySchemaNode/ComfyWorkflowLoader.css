@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-comfy-workflow-loader-18ae04-sx-1 {
+    padding: var(--nt-space-xs);
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-comfy-workflow-loader-18ae04-sx-1:hover {
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-overlay);
+  }
+
+  .nt-web-comfy-workflow-loader-18ae04-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-comfy-workflow-loader-18ae04-sx-3 {
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-web-comfy-workflow-loader-18ae04-sx-4 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-comfy-params-scroll {
+    max-height: 180px;
+  }
+}

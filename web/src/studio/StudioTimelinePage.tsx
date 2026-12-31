@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio timeline page: the full timeline editor — the product's finishing
  * surface — inside the Studio chrome. The editor brings its own top bar,
@@ -16,10 +15,11 @@ import { useTranslation } from "react-i18next";
 import { LoadingSpinner } from "../components/ui_primitives";
 import { trpc } from "../trpc/client";
 import VideoSetupHost from "../components/setup/video/VideoSetupHost";
+import { WebTimelineCrossEditorProvider } from "../components/workspace/timelineCrossEditorBridge";
 import StudioShell from "./StudioShell";
 
 const TimelineEditor = lazy(
-  () => import("../components/timeline/TimelineEditor")
+  () => import("../editor_host/timeline/components/TimelineEditor")
 );
 
 const StudioTimelinePage = () => {
@@ -63,7 +63,9 @@ const StudioTimelinePage = () => {
         <Suspense fallback={<LoadingSpinner />}>
           {/* Keyed by sequence: switching sequences unmounts the editor, and
               its closing autosave flush writes the previous one's edits. */}
-          <TimelineEditor key={sequenceId} sequenceId={sequenceId} active />
+          <WebTimelineCrossEditorProvider>
+            <TimelineEditor key={sequenceId} sequenceId={sequenceId} active />
+          </WebTimelineCrossEditorProvider>
         </Suspense>
       )}
     </StudioShell>

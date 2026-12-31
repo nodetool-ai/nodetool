@@ -4,12 +4,11 @@
  * A model list that failed to load offers a way to ask again (V6): without
  * one the format step was stuck until a reload.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { DirectorModelPicker } from "../DirectorModelPicker";
 
 const mockRefetch = jest.fn(async () => undefined);
@@ -38,9 +37,9 @@ describe("DirectorModelPicker", () => {
   it("offers Try again when the model list could not be read", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DirectorModelPicker />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -53,9 +52,9 @@ describe("DirectorModelPicker", () => {
 
   it("offers Report when the model list could not be read (V4)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DirectorModelPicker />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
   });
@@ -65,9 +64,9 @@ describe("DirectorModelPicker", () => {
       directorModel: { id: "gpt-x", provider: "openai", name: "GPT X" }
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DirectorModelPicker />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Plan still uses GPT X, the model picked before."

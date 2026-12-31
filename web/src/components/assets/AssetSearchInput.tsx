@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
-import Public from "@mui/icons-material/Public";
-import Folder from "@mui/icons-material/FolderOutlined";
+import { PublicIcon as Public, FolderOutlinedIcon as Folder } from "@nodetool-ai/ui/icons";
 import { registerTypeToFocus } from "../../stores/KeyPressedStore";
 import { useDebouncedCallback } from "../../hooks/useDebouncedCallback";
 import { useAssetGridStore } from "../../stores/AssetGridStore";

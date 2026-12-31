@@ -1,24 +1,10 @@
 import React, { useCallback, ReactElement, memo } from "react";
 import { useTranslation } from "react-i18next";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PauseIcon from "@mui/icons-material/Pause";
-import RepeatIcon from "@mui/icons-material/Repeat";
-import VolumeOffOutlinedIcon from "@mui/icons-material/VolumeOffOutlined";
-import VolumeUpOutlinedIcon from "@mui/icons-material/VolumeUpOutlined";
-import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import ZoomInIcon from "@mui/icons-material/ZoomIn";
+import { PlayArrowIcon, PauseIcon, RepeatIcon, VolumeOffOutlinedIcon, VolumeUpOutlinedIcon, FileDownloadOutlinedIcon, ZoomInIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  FlexRow,
-  SPACING,
-  Slider,
-  ToolbarIconButton,
-  TYPOGRAPHY
-} from "../ui_primitives";
+import { Box, Caption, FlexRow, SPACING, Slider, ToolbarIconButton } from "../ui_primitives";
 import { getAudioDownloadFilename } from "../../utils/audioFormat";
+import "./AudioControls.css";
 
 interface AudioControlsProps {
   /** `normal` draws the larger controls of the asset viewer. */
@@ -149,16 +135,16 @@ const AudioControls: React.FC<AudioControlsProps> = memo(
 
     return (
       <FlexRow
-        className="audio-controls nodrag"
+        className="audio-controls nodrag nt-web-audio-controls-894717-sx-1"
+        data-size={large ? "large" : "compact"}
         role="group"
         aria-label={t("batch2_15.audio.playbackControls")}
         align="center"
         wrap
         gap={large ? SPACING.md : SPACING.xs}
-        sx={{ pt: large ? SPACING.md : SPACING.xs, rowGap: SPACING.micro }}
       >
         <ToolbarIconButton
-          className="play-button"
+          className="play-button nt-web-audio-controls-894717-sx-2"
           icon={
             isPlaying ? (
               <PauseIcon fontSize={iconSize} />
@@ -170,37 +156,18 @@ const AudioControls: React.FC<AudioControlsProps> = memo(
           tooltipPlacement="top"
           size={buttonSize}
           onClick={onPlayPause}
-          sx={{
-            borderRadius: BORDER_RADIUS.circle,
-            bgcolor: "primary.main",
-            color: "primary.contrastText",
-            "&:hover": {
-              bgcolor: "primary.dark",
-              color: "primary.contrastText"
-            }
-          }}
+         
         />
         <Caption
           className="audio-time"
           color="secondary"
-          sx={{
-            ...(large ? TYPOGRAPHY.mono.label : TYPOGRAPHY.mono.caption),
-            whiteSpace: "nowrap"
-          }}
         >
           {formatPlayerTime(currentTime)} / {formatPlayerTime(duration)}
         </Caption>
         <FlexRow
-          className="audio-zoom"
+          className="audio-zoom nt-web-audio-controls-894717-sx-3"
           align="center"
           gap={SPACING.xs}
-          sx={{
-            flex: "1 1 0",
-            minWidth: large ? 160 : 40,
-            maxWidth: large ? 240 : 160,
-            mx: SPACING.md,
-            color: "text.secondary"
-          }}
         >
           {large && <ZoomInIcon fontSize="small" aria-hidden />}
           <Slider
@@ -213,7 +180,7 @@ const AudioControls: React.FC<AudioControlsProps> = memo(
             onChange={handleSliderChange}
           />
         </FlexRow>
-        <Box sx={{ flexGrow: 1 }} />
+        <Box className="nt-web-audio-controls-894717-sx-4" />
         <FlexRow align="center" gap={SPACING.micro}>
           <ToolbarIconButton
             className="loop-button"

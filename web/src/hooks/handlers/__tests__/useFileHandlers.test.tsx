@@ -28,7 +28,10 @@ const mockCreateNode = jest.fn(() => ({
 const mockGetLocalFilePath = jest.fn<string | null, [File]>(() => null);
 
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: mockUploadAsset })
+  useAssetUpload: (selector?: (state: { uploadAsset: typeof mockUploadAsset }) => unknown) => {
+    const state = { uploadAsset: mockUploadAsset };
+    return selector ? selector(state) : state;
+  }
 }));
 jest.mock("../../../stores/NotificationStore", () => ({
   useNotificationStore: (selector: (state: unknown) => unknown) =>

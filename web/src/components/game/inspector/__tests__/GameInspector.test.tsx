@@ -1,7 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument, type GameDocument } from "@nodetool-ai/protocol/game.js";
 import { applyGameOps, type GameDocumentOp } from "@nodetool-ai/game-runtime";
 
@@ -27,16 +27,18 @@ function Fixture({ onDocument, onSceneChange, selectedIds = ["hero"] }: { onDocu
     setDocument(next);
     onDocument(next);
   };
-  return <ThemeProvider theme={mockTheme}><GameInspector document={document} activeSceneId={activeSceneId} selectedIds={selectedIds} onOps={apply}
-    onSceneChange={(id) => { setActiveSceneId(id); onSceneChange?.(id); }} onEditScript={() => undefined} /></ThemeProvider>;
+  return <ThemeRoot><GameInspector document={document} activeSceneId={activeSceneId} selectedIds={selectedIds} onOps={apply}
+    onSceneChange={(id) => { setActiveSceneId(id); onSceneChange?.(id); }} onEditScript={() => undefined} /></ThemeRoot>;
 }
 
 describe("game inspector edits", () => {
   it("aligns fields with their eyebrow section headings", () => {
     render(<Fixture onDocument={() => undefined} selectedIds={[]} />);
     const music = screen.getByRole("button", { name: "Music" });
-    expect(getComputedStyle(screen.getByText("Music").parentElement!).textTransform).toBe("uppercase");
-    const body = music.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
+    expect(screen.getByText("Music").parentElement).toHaveClass("nt-inspector-section-title");
+    const body =
+      music.parentElement?.querySelector(".nt-inspector-section__body") ??
+      music.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
     expect(body).toBeTruthy();
     expect(getComputedStyle(body!).paddingLeft).not.toBe(mockTheme.spacing(SPACING.xxxl));
   });
@@ -99,9 +101,9 @@ describe("game inspector edits", () => {
 
   it("follows an active scene change made outside the inspector", () => {
     const props = { document: initial, selectedIds: [], onOps: () => undefined, onSceneChange: () => undefined, onEditScript: () => undefined };
-    const { rerender } = render(<ThemeProvider theme={mockTheme}><GameInspector {...props} activeSceneId="main" /></ThemeProvider>);
+    const { rerender } = render(<ThemeRoot><GameInspector {...props} activeSceneId="main" /></ThemeRoot>);
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Main");
-    rerender(<ThemeProvider theme={mockTheme}><GameInspector {...props} activeSceneId="bonus" /></ThemeProvider>);
+    rerender(<ThemeRoot><GameInspector {...props} activeSceneId="bonus" /></ThemeRoot>);
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bonus");
   });
 });

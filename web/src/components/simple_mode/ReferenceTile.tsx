@@ -8,10 +8,7 @@
  */
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
+import { DeleteOutlineIcon, EditOutlinedIcon as EditIcon, PersonOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import {
@@ -24,6 +21,7 @@ import {
   Text,
   ToolbarIconButton
 } from "../ui_primitives";
+import "./ReferenceTile.css";
 
 const TALL_PORTRAIT_RATIO_THRESHOLD = 0.85;
 
@@ -35,7 +33,6 @@ interface ReferenceTileProps {
 
 const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const name = entity.name || t("screens4_22.entities.untitled");
   const image = entity.reference_images?.[0];
   const imageKey = image?.asset_id ?? image?.uri ?? "";
@@ -81,16 +78,7 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
       onClick={edit}
       onKeyDown={handleKeyDown}
       gap={SPACING.xs}
-      sx={{
-        minWidth: 0,
-        cursor: "pointer",
-        // Touch screens have no hover: Remove stays in view. A tap on the tile
-        // already edits, so the Edit button would only crowd a phone tile.
-        "@media (hover: none)": {
-          "& .media-thumbnail-actions": { opacity: 1 },
-          "& .reference-tile-edit": { display: "none" }
-        }
-      }}
+      className="nt-web-reference-tile-1e662f-sx-1"
     >
       <MediaThumbnail
         {...(image ? { locator: image } : {})}
@@ -101,35 +89,15 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
         borderRadius={BORDER_RADIUS.lg}
         icon={<PersonOutlineIcon />}
         onLoadCapture={handleImageLoadCapture}
-        sx={{
-          backgroundColor: theme.vars.palette.background.paper,
-          "& img": {
-            objectPosition: isTallPortrait ? "center" : "50% 20%"
-          }
-        }}
+        className={
+          isTallPortrait
+            ? "nt-web-reference-tile-thumb nt-web-reference-tile-thumb--portrait"
+            : "nt-web-reference-tile-thumb"
+        }
         actions={
           <FlexRow
             gap={SPACING.micro}
-            sx={(theme) => ({
-              // A pill, so the buttons read on a light picture too.
-              bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-              color: theme.vars.palette.text.primary,
-              borderRadius: BORDER_RADIUS.pill,
-              px: SPACING.xs,
-              "& .MuiIconButton-root": { color: theme.vars.palette.text.primary },
-              // A touch screen shows the button on every tile at the 44px
-              // touch size: it draws its own 32px disc, not a wide pill.
-              "@media (hover: none)": {
-                bgcolor: "transparent",
-                px: 0,
-                "& .MuiIconButton-root": {
-                  p: SPACING.sm,
-                  backgroundClip: "content-box",
-                  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-                  borderRadius: BORDER_RADIUS.circle
-                }
-              }
-            })}
+            className="nt-web-reference-tile-actions"
           >
             <ToolbarIconButton
               className="reference-tile-edit"
@@ -153,7 +121,7 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
           </FlexRow>
         }
       />
-      <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
+      <FlexColumn className="nt-web-reference-tile-1e662f-sx-2">
         <Text weight={500} truncate>
           {name}
         </Text>

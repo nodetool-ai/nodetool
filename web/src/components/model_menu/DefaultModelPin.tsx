@@ -1,10 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback, memo } from "react";
-import PushPinIcon from "@mui/icons-material/PushPin";
-import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
-import { StateIconButton, MOTION } from "../ui_primitives";
+import { PushPinIcon, PushPinOutlinedIcon } from "@nodetool-ai/ui/icons";
+import { StateIconButton } from "../ui_primitives";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
+import "./DefaultModelPin.css";
 
 interface DefaultModelPinProps {
   /**
@@ -24,16 +22,6 @@ interface DefaultModelPinProps {
 // With a mouse, hidden until the row is hovered (see ModelList's `.default-pin`
 // hover rule), except when this model is the active default. Always visible on
 // touch.
-const wrapperStyles = css({
-  display: "inline-flex",
-  alignItems: "center",
-  transition: MOTION.all,
-  "@media (hover: hover)": {
-    opacity: 0,
-    "&:focus-within": { opacity: 1 }
-  }
-});
-
 const DefaultModelPin: React.FC<DefaultModelPinProps> = memo(
   function DefaultModelPin({
     modelType,
@@ -83,8 +71,8 @@ const DefaultModelPin: React.FC<DefaultModelPinProps> = memo(
 
     return (
       <span
-        className="default-pin"
-        css={wrapperStyles}
+        className="default-pin nt-web-default-model-pin-1730ff-wrapper-styles"
+       
         style={{ opacity: isDefault ? 1 : undefined }}
       >
         <StateIconButton

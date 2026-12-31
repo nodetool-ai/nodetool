@@ -1,16 +1,10 @@
-/** @jsxImportSource @emotion/react */
 import React, { useMemo, useState, useCallback, memo } from "react";
-import { useTheme } from "@mui/material/styles";
 import Actions from "./Actions";
 import { MaybeMarkdown } from "./markdown";
-import { outputStyles } from "./styles";
-
-import {
-  Box,
-  BORDER_RADIUS,
-  Collapse, getSpacingPx, SPACING
-} from "../../ui_primitives";
+import { outputClassName } from "./styles";
+import { Collapse } from "../../ui_primitives";
 import { ReasoningToggle } from "../../common/ReasoningToggle";
+import "./TextRenderer.css";
 
 type Props = {
   text: string;
@@ -65,53 +59,30 @@ const parseThinkSections = (input: string): Section[] => {
 };
 
 const ThinkBlock: React.FC<{ content: string }> = memo(({ content }) => {
-  const theme = useTheme();
   const [open, setOpen] = useState(false);
   const handleToggle = useCallback(() => {
     setOpen((v) => !v);
   }, []);
 
-  const containerBoxStyle = useMemo(() => ({
-    my: 1,
-    borderRadius: BORDER_RADIUS.xs,
-    overflow: "hidden"
-  }), []);
-
-  const reasoningContentStyle = useMemo(() => ({
-    padding: `0 ${getSpacingPx(SPACING.md)}`,
-    margin: 0,
-    lineHeight: 1.2,
-    fontSize: theme.vars.fontSizeSmaller,
-    fontFamily: theme.vars.fontFamily2,
-    color: theme.vars.palette.text.secondary
-  }), [theme.vars.fontSizeSmaller, theme.vars.fontFamily2, theme.vars.palette.text.secondary]);
-
   return (
-    <Box
-      sx={containerBoxStyle}
-    >
+    <div className="nt-text-think-block">
       <ReasoningToggle isOpen={open} onToggle={handleToggle} />
       <Collapse in={open} timeout="auto" unmountOnExit>
-        <Box
-          className="reasoning-content"
-          sx={reasoningContentStyle}
-        >
+        <div className="reasoning-content nt-text-reasoning-content">
           <MaybeMarkdown text={content} />
-        </Box>
+        </div>
       </Collapse>
-    </Box>
+    </div>
   );
 });
 
 export const TextRenderer: React.FC<Props> = memo(({ text, showActions = true }) => {
-  const theme = useTheme();
   const sections = useMemo(() => parseThinkSections(text), [text]);
-  const memoizedStyles = useMemo(() => outputStyles(theme, showActions), [theme, showActions]);
   if (!text) {
     return null;
   }
   return (
-    <div className="output value noscroll" css={memoizedStyles}>
+    <div className={outputClassName(showActions, "output value noscroll")}>
       {showActions && <Actions copyValue={text} />}
       {sections.map((s) =>
         s.type === "think" ? (

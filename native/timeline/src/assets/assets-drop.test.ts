@@ -4,11 +4,11 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { restFetch } from '../../../../web/src/lib/rest-fetch';
 import { makeClip, makeTrack, clipFitsTrack, type DropMode } from '@nodetool-ai/timeline';
-import { createTimelineStore } from '../../../../web/src/stores/timeline/TimelineStore';
-import { importVideoWithAudio } from '../../../../web/src/hooks/timeline/useVideoAudioImport';
-import { assetMediaType } from '../../../../web/src/components/timeline/dnd/assetToClipAdapter';
-import { snapAssetDropMs } from '../../../../web/src/components/timeline/Tracks/dropSnap';
-import { runAsOneUndoEntry } from '../../../../web/src/stores/timeline/useTimelineHistoryBatch';
+import { createTimelineStore } from '../../../../packages/timeline-editor/src/stores/TimelineStore';
+import { importVideoWithAudio } from '../../../../web/src/editor_host/timeline/hooks/useVideoAudioImport';
+import { assetMediaType } from '../../../../packages/timeline-editor/src/components/dnd/assetToClipAdapter';
+import { snapAssetDropMs } from '../../../../packages/timeline-editor/src/components/Tracks/dropSnap';
+import { runAsOneUndoEntry } from '../../../../packages/timeline-editor/src/stores/useTimelineHistoryBatch';
 import type { Asset } from '../../../../web/src/stores/ApiTypes';
 import { checkIds, inputIds, normalize } from '../../scripts/conformance/normalize';
 

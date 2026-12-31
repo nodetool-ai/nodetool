@@ -13,10 +13,9 @@
  * - Has correct CSS classes and MUI Typography props
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import StatusMessage from "../StatusMessage";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock the WorkflowRunner store
 const mockStatusMessage = "Running workflow...";
@@ -54,9 +53,9 @@ describe("StatusMessage", () => {
   // Helper to render with theme
   const renderWithTheme = () => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StatusMessage />
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -321,9 +320,9 @@ describe("StatusMessage", () => {
 
       // Rerender with same props
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <StatusMessage />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       // Component should still be there (not crashed)

@@ -10,7 +10,7 @@ import {
   blankStoryboardFields,
   useStoryboardStore,
   type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
+} from "../../editor_host/storyboard/StoryboardStore";
 
 const makeBoard = (id: string, title = "Board"): StoryboardBoard => ({
   ...blankStoryboardFields(),

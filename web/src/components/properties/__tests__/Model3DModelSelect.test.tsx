@@ -1,7 +1,6 @@
-import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import Model3DModelSelect from "../Model3DModelSelect";
 
 jest.mock("../../../hooks/useModelProviderSetup", () => ({
@@ -20,16 +19,16 @@ it("lists the 3D models the server's models.model3d procedure returns", async ()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DModelSelect onChange={jest.fn()} value="meshy-4" provider="meshy" />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   expect(await screen.findByText("Meshy-4 Text-to-3D")).toBeInTheDocument();
   expect(mockModel3d).toHaveBeenCalledTimes(1);
 });
 
-it("ticks only the selected provider's model when two providers share an id", () => {
+it("ticks only the selected provider's model when two providers share an id", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } }
   });
@@ -40,18 +39,25 @@ it("ticks only the selected provider's model when two providers share an id", ()
       { id: "shared", name: "Shared B", provider: "beta" }
     ]
   );
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DModelSelect onChange={jest.fn()} value="shared" provider="beta" />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
   fireEvent.click(screen.getByText("Shared B"));
+  await act(async () => {
+    await Promise.resolve();
+  });
 
   const selected = screen
     .getAllByRole("menuitem")
-    .filter((item) => item.classList.contains("Mui-selected"));
+    .filter((item) => item.classList.contains("nt-menu-item--selected"));
   expect(selected.map((item) => item.textContent)).toEqual(["Shared B"]);
+  unmount();
+  await act(async () => {
+    await Promise.resolve();
+  });
 });

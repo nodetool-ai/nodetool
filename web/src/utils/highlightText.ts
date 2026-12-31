@@ -107,7 +107,7 @@ export const highlightText = (
   let hasColoredMatch = false;
   const rgbColor = hexToRgb(
     getComputedStyle(document.documentElement).getPropertyValue(
-      "--palette-primary-main"
+      "--nt-color-primary"
     ) || "#fff"
   );
 
@@ -129,7 +129,7 @@ export const highlightText = (
       `<span class="highlight" style="border-bottom: ${borderWidth} solid rgba(${
         rgbColor || "255, 0, 0"
       }, ${opacity}%);${
-        shouldColor ? `color: var(--palette-primary-main);` : ""
+        shouldColor ? `color: var(--nt-color-primary);` : ""
       }transition: ${MOTION.all};">${escapeHtml(match.text)}</span>`
     );
 

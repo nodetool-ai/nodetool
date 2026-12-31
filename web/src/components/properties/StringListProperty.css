@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-string-list-property {
+    margin-bottom: var(--nt-space-xs);
+    width: 100%;
+  }
+}

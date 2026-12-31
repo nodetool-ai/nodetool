@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import EntitySetupHost from "../EntitySetupHost";
 import { writeEntitySetupDraft } from "../entitySetupDraft";
 import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
@@ -89,7 +88,7 @@ const renderHost = (
   });
   const view = render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EntitySetupHost
           projectId="project-1"
           initialDescriptor="A space explorer"
@@ -97,7 +96,7 @@ const renderHost = (
           onFinish={onFinish}
           onChangeFlow={onChangeFlow}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { onFinish, ...view };
@@ -681,13 +680,13 @@ describe("EntitySetupHost", () => {
       });
       return render(
         <QueryClientProvider client={client}>
-          <ThemeProvider theme={mockTheme}>
+          <ThemeRoot>
             <EntitySetupHost
               projectId="project-1"
               draftKey="flow-1"
               onFinish={jest.fn()}
             />
-          </ThemeProvider>
+          </ThemeRoot>
         </QueryClientProvider>
       );
     };

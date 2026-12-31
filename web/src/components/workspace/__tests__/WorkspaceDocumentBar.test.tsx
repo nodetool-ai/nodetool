@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTab
@@ -14,8 +13,9 @@ import WorkspaceDocumentBar, {
 
 let phone = false;
 
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => phone,
   useMediaQuery: () => phone
 }));
 
@@ -42,9 +42,9 @@ const renderBar = (
   props?: Partial<WorkspaceDocumentBarProps>
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkspaceDocumentBar tab={tab} status={<span>status</span>} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("WorkspaceDocumentBar", () => {
@@ -109,9 +109,9 @@ describe("WorkspaceDocumentBar", () => {
 
     const editTab: WorkspaceTab = { ...docTab, mode: "edit" };
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceDocumentBar tab={editTab} status={<span>status</span>} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute(
       "aria-pressed",
@@ -151,9 +151,9 @@ describe("WorkspaceDocumentBar", () => {
 
     const editAppTab: WorkspaceTab = { ...appTab, mode: "edit" };
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceDocumentBar tab={editAppTab} status={<span>status</span>} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute(
       "aria-pressed",
@@ -177,9 +177,9 @@ describe("WorkspaceDocumentBar", () => {
     expect(screen.queryByRole("group", { name: "Document mode" })).toBeNull();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceDocumentBar tab={defaultTab} mode={null} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByRole("group", { name: "Document mode" })).toBeNull();
   });

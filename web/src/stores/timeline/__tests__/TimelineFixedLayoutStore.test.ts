@@ -2,11 +2,11 @@ import { act, renderHook } from "@testing-library/react";
 
 import useAuth from "../../useAuth";
 import { createDockLayoutStore, type DockLayoutStorage } from "../../dock/DockLayoutStore";
-import { timelineDockLayoutModel } from "../TimelineDockLayout";
+import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores";
 import {
   timelineEditorModeKey,
   useTimelineEditorModeStore
-} from "../TimelineEditorMode";
+} from "../../../editor_host/timeline/TimelineEditorMode";
 import {
   DEFAULT_FIXED_PANE_SIZES,
   hasCustomizedTimelineDockLayout,
@@ -14,7 +14,7 @@ import {
   timelineWorkspaceLayoutKey,
   useTimelineFixedLayout,
   useTimelineFixedLayoutStore
-} from "../TimelineFixedLayoutStore";
+} from "../../../editor_host/timeline/stores/TimelineFixedLayoutStore";
 
 jest.mock("../../useAuth", () => {
   const { create } = jest.requireActual("zustand");

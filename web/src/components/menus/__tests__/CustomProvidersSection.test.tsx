@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import { trpcClient } from "../../../trpc/client";
 
 jest.mock("../../../trpc/client", () => ({
@@ -47,9 +46,9 @@ function renderSection(searchTerm?: string): void {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CustomProvidersSection searchTerm={searchTerm} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }
@@ -110,9 +109,9 @@ describe("CustomProvidersSection", () => {
     });
     const { container } = render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CustomProvidersSection searchTerm="unrelated-xyz-query" />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     await waitFor(() => expect(container).toBeEmptyDOMElement());

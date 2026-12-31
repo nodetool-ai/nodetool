@@ -2,7 +2,7 @@
 // Compare both browser-export decode paths on the L3 one-stream fixture.
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
-import { build } from "esbuild";
+import { bundleTimelineBrowser } from "../../../scripts/lib/timeline-browser-bundle.mjs";
 
 const fixture = process.argv[2];
 if (!fixture) throw new Error("Usage: node s6-browser-export-probe.mjs <one-1080p.mp4>");
@@ -10,22 +10,9 @@ const format = process.argv[3] === "mp4" ? "mp4" : "png_sequence";
 const headed = process.argv.includes("--headed");
 const canvas2d = process.argv.includes("--canvas2d");
 const media = await readFile(fixture);
-const [{ text: entry }] = (await build({
-  stdin: {
-    contents: [
-      'export { renderTimeline } from "./web/src/components/timeline/render/TimelineRenderer.ts";',
-      'export { makeClip, makeTrack } from "./packages/timeline/src/index.ts";',
-      'export { unzipSync } from "fflate";',
-      'export { Input, BlobSource, Mp4InputFormat, VideoSampleSink, Output, BufferTarget, Mp4OutputFormat, CanvasSource } from "mediabunny";'
-    ].join("\n"),
-    resolveDir: new URL("../../..", import.meta.url).pathname,
-    sourcefile: "s6-export-entry.ts"
-  },
-  bundle: true,
-  platform: "browser",
-  format: "esm",
-  write: false
-})).outputFiles;
+const [{ text: entry }] = (await bundleTimelineBrowser(
+  new URL("./s6-browser-export-entry.mjs", import.meta.url)
+)).outputFiles;
 
 const browser = await chromium.launch({
   headless: !headed,

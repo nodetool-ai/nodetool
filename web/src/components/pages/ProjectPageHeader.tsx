@@ -7,14 +7,8 @@
  */
 
 import { memo, type ReactNode } from "react";
-import {
-  Box,
-  EYEBROW,
-  FlexColumn,
-  FlexRow,
-  SPACING,
-  Text
-} from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, SPACING, Text } from "../ui_primitives";
+import "./ProjectPageHeader.css";
 
 /** Shared content column width across project pages, in px. */
 export const PROJECT_PAGE_MAX_WIDTH = 1040;
@@ -56,24 +50,24 @@ const ProjectPageHeaderInternal = ({
     wrap
   >
     {compactMobile ? (
-      <Box sx={{ ...EYEBROW, color: "text.secondary", minWidth: 0 }}>
+      <Box className="nt-web-project-page-header-2e8e93-sx-1">
         {kicker}
       </Box>
     ) : (
-      <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0, flex: "1 1 auto" }}>
-        <Box sx={{ ...EYEBROW, color: "text.secondary" }}>{kicker}</Box>
+      <FlexColumn gap={SPACING.xs} className="nt-web-project-page-header-2e8e93-sx-2">
+        <Box className="nt-web-project-page-header-2e8e93-sx-3">{kicker}</Box>
         <Text component="h1" size="big">
           {title}
         </Text>
         {description ? (
-          <Text component="p" size="normal" color="secondary" sx={{ m: 0 }}>
+          <Text component="p" size="normal" color="secondary" className="nt-web-project-page-header-2e8e93-sx-4">
             {description}
           </Text>
         ) : null}
       </FlexColumn>
     )}
     {actions ? (
-      <FlexRow align="center" gap={SPACING.sm} wrap sx={{ flexShrink: 0 }}>
+      <FlexRow align="center" gap={SPACING.sm} wrap className="nt-web-project-page-header-2e8e93-sx-5">
         {actions}
       </FlexRow>
     ) : null}

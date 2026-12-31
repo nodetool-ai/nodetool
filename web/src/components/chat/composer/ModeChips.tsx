@@ -8,24 +8,7 @@
  */
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import AppsIcon from "@mui/icons-material/Apps";
-import AspectRatioIcon from "@mui/icons-material/CropOriginal";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import BurstModeIcon from "@mui/icons-material/BurstMode";
-import VolumeUpIcon from "@mui/icons-material/VolumeUp";
-import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import DisplaySettingsIcon from "@mui/icons-material/Tv";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import LayersIcon from "@mui/icons-material/Layers";
-import MovieIcon from "@mui/icons-material/Movie";
-import MovieFilterIcon from "@mui/icons-material/MovieFilter";
-import SpeedIcon from "@mui/icons-material/Speed";
-import TuneIcon from "@mui/icons-material/Tune";
-import ReplayIcon from "@mui/icons-material/Replay";
-import TimelineIcon from "@mui/icons-material/Timeline";
-import FirstPageIcon from "@mui/icons-material/FirstPage";
-import LastPageIcon from "@mui/icons-material/LastPage";
+import { AppsIcon, CropOriginalIcon as AspectRatioIcon, AudiotrackIcon, BurstModeIcon, VolumeUpIcon, AutoFixHighIcon, AccessTimeIcon, TvIcon as DisplaySettingsIcon, GraphicEqIcon, LayersIcon, MovieIcon, MovieFilterIcon, SpeedIcon, TuneIcon, ReplayIcon, TimelineIcon, FirstPageIcon, LastPageIcon } from "@nodetool-ai/ui/icons";
 
 import useMediaGenerationStore, {
   AUDIO_FORMATS,

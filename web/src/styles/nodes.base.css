@@ -1,3 +1,4 @@
+@layer app {
 /* NODE BASE STYLES */
 
 /* --------------------------------------------- */
@@ -14,16 +15,16 @@
 }
 
 .react-flow__node {
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   width: auto;
-  cursor: default !important;
+  cursor: default;
   padding: 0;
-  border-radius: var(--rounded-node);
+  border-radius: var(--nt-radius-node);
   background-color: transparent;
   transform-origin: center center;
-  transition: background-color var(--motion-fast) ease,
-    box-shadow var(--motion-normal) ease-in-out,
-    outline-color var(--motion-normal) ease;
+  transition: background-color var(--nt-motion-fast) ease,
+    box-shadow var(--nt-motion-normal) ease-in-out,
+    outline-color var(--nt-motion-normal) ease;
 }
 
 /* Tween the node's `transform` only when the user is NOT actively
@@ -32,9 +33,9 @@
    cursor (React Flow adds the `dragging` class for the duration of
    the drag gesture, so the selector below stops matching mid-drag). */
 .react-flow__node:not(.dragging) {
-  transition: background-color var(--motion-fast) ease,
-    box-shadow var(--motion-normal) ease-in-out,
-    transform var(--motion-normal) ease, outline-color var(--motion-normal) ease;
+  transition: background-color var(--nt-motion-fast) ease,
+    box-shadow var(--nt-motion-normal) ease-in-out,
+    transform var(--nt-motion-normal) ease, outline-color var(--nt-motion-normal) ease;
 }
 
 /* Group children move without receiving .dragging or .selected. Suppress
@@ -42,9 +43,9 @@
    stay aligned with their parent. Selection drags use the handler's class. */
 .react-flow:has(.react-flow__node.dragging) .react-flow__node,
 .react-flow.nodesselection-dragging .react-flow__node {
-  transition: background-color var(--motion-fast) ease,
-    box-shadow var(--motion-normal) ease-in-out,
-    outline-color var(--motion-normal) ease;
+  transition: background-color var(--nt-motion-fast) ease,
+    box-shadow var(--nt-motion-normal) ease-in-out,
+    outline-color var(--nt-motion-normal) ease;
 }
 
 /* A corner resize that repositions the node (every corner but bottom-right)
@@ -53,20 +54,20 @@
    origin ~180ms behind — the node visibly lags out of place and snaps back on
    release. The media-aspect resize handle adds `node-resizing` for the gesture. */
 .react-flow.node-resizing .react-flow__node {
-  transition: background-color var(--motion-fast) ease,
-    box-shadow var(--motion-normal) ease-in-out,
-    outline-color var(--motion-normal) ease;
+  transition: background-color var(--nt-motion-fast) ease,
+    box-shadow var(--nt-motion-normal) ease-in-out,
+    outline-color var(--nt-motion-normal) ease;
 }
 
 .node-drag-handle {
-  cursor: grabbing !important;
+  cursor: grabbing;
 }
 
 .react-flow__node .node-body {
   display: flex;
   flex-direction: column;
   padding: 0;
-  border-radius: var(--rounded-node);
+  border-radius: var(--nt-radius-node);
   overflow: visible;
   position: relative;
   isolation: isolate;
@@ -90,7 +91,7 @@
 }
 
 .react-flow .has-result {
-  border-bottom: 3px solid var(--palette-primary-main);
+  border-bottom: 3px solid var(--nt-color-primary);
 }
 
 /* --------------------------------------------- */
@@ -114,8 +115,8 @@
   position: relative;
   width: calc(100% + 10px);
   height: 20px;
-  padding: 0px var(--spacing-micro);
-  margin: var(--spacing-xs) calc(-1 * var(--spacing-sm)) 0; /* was 5px */
+  padding: 0px var(--nt-space-micro);
+  margin: var(--nt-space-xs) calc(-1 * var(--nt-space-sm)) 0; /* was 5px */
   background: var(--c_node_menu);
 }
 
@@ -128,7 +129,7 @@
 
 .react-flow__node-toolbar button {
   opacity: 0.7;
-  transition: opacity var(--motion-normal);
+  transition: opacity var(--nt-motion-normal);
 }
 .react-flow__node-toolbar button:hover {
   opacity: 1;
@@ -140,8 +141,9 @@
 /* --------------------------------------------- */
 /* REROUTE NODE */
 .react-flow__node.react-flow__node-nodetool\.control\.Reroute {
-  width: 60px !important;
-  min-width: 40px !important;
-  border: 0 !important;
-  outline: 0 !important;
+  width: 60px;
+  min-width: 40px;
+  border: 0;
+  outline: 0;
+}
 }

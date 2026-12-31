@@ -3,7 +3,9 @@
  * scenes are reflowed in series order afterward so a hand-edited scene whose
  * length changed does not leave the next scene overlapping or gapped.
  */
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { stableSerialize } from "../src/stableSerialize.js";
 
 import {
   hashSceneSubtree,
@@ -70,6 +72,12 @@ function scenesOf(document: TimelineDocumentLike): SourceMergeScenes {
 }
 
 describe("mergeTimelineSource", () => {
+  it("recognizes previously saved scene hashes in the browser implementation", () => {
+    const clips = scene("opening", 0, 1000, "Café 東京");
+    const saved = createHash("sha256").update(`v1:${stableSerialize(clips)}`).digest("hex");
+    expect(hashSceneSubtree(clips.reverse(), "opening")).toBe(saved);
+  });
+
   it("replaces an untouched scene outright", () => {
     const current = doc([...scene("a", 0, 1000)]);
     const previousScenes = scenesOf(current);

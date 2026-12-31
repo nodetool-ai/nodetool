@@ -1,10 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
-import GroupsIcon from "@mui/icons-material/Groups";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { GroupsIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTab,
@@ -14,28 +11,18 @@ import {
   useScriptStore,
   useScriptCast,
   useScriptTitle
-} from "../../stores/script/ScriptStore";
-import { redoScript, undoScript } from "../../stores/script/timelineSync";
-import { useScriptServerSync } from "../../hooks/script/useScriptServerSync";
-import { useCloudWindowScriptDrafts } from "../../hooks/script/useCloudWindowScriptDrafts";
-import { useScriptAgentBridge } from "../../hooks/script/useScriptAgentBridge";
+} from "../../editor_host/script/ScriptStore";
+import { redoScript, undoScript } from "../../editor_host/scriptTimelineSync";
+import { ScriptEditor, type ScriptViewProps } from "@nodetool-ai/script-editor";
+import { useWebScriptBinding } from "../../editor_host/script/useScriptServerSync";
+import { useCloudWindowScriptDrafts } from "../../editor_host/script/useCloudWindowScriptDrafts";
+import { useScriptAgentBridge } from "../../editor_host/script/useScriptAgentBridge";
 import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
-import {
-  FlexColumn,
-  FlexRow,
-  TabGroup,
-  EditorButton,
-  MobileBottomSheet,
-  ConflictBanner,
-  ToolbarIconButton,
-  SPACING,
-  Z_INDEX,
-  AssistantToggle
-} from "../ui_primitives";
+import { FlexColumn, FlexRow, TabGroup, EditorButton, MobileBottomSheet, ConflictBanner, ToolbarIconButton, SPACING, AssistantToggle } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
-import ScriptDocumentPane from "../script/ScriptDocumentPane";
-import ScriptCastPanel from "../script/ScriptCastPanel";
-import ScriptAgentPanel from "../script/ScriptAgentPanel";
+import ScriptDocumentPane from "../../editor_host/script/ScriptDocumentPane";
+import ScriptCastPanel from "../../editor_host/script/ScriptCastPanel";
+import ScriptAgentPanel from "../../editor_host/script/ScriptAgentPanel";
 import ResizableSideDock from "../chat/assistant/ResizableSideDock";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { SetupFlow } from "../setup/SetupFlow";
@@ -44,6 +31,8 @@ import {
   useScriptSetupStage
 } from "../setup/script/useScriptSetupFlow";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import { ScriptCrossEditorBridge } from "./editor_bridges/ScriptCrossEditorBridge";
+import "./ScriptSurface.css";
 
 interface ScriptSurfaceProps {
   refId: string;
@@ -60,26 +49,23 @@ interface ScriptSurfaceProps {
 type DockTab = "cast" | "assistant";
 
 /**
- * Workspace surface for a script tab. `refId` is the script id. Ensures the
- * script exists in the singleton store, mounts the server-sync/autosave hook,
- * registers the agent bridge (registering this script under its id for the
- * ui_script_* tools), keeps the tab label in sync with the title, and lays out
- * the cast rail, the document pane, and the assistant dock side by side. On
- * mobile the cast and assistant share a bottom sheet.
+ * The script tab keeps the script in the workspace store, registers its
+ * `refId` for the ui_script_* tools and syncs the tab label with the title.
+ * On mobile, the cast rail and assistant share a bottom sheet.
  *
  * The document bar spans the surface. The pane fills it with the save status,
  * history and actions; the surface adds the Cast and Assistant toggles.
  */
-const ScriptSurface = ({
+export const ScriptWorkspaceLayout = ({
+  loadState, retry,
   refId,
   mode,
   active,
   tab,
   hideAssistant = false
-}: ScriptSurfaceProps) => {
+}: ScriptSurfaceProps & Pick<ScriptViewProps, "loadState" | "retry">) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const ensureScript = useScriptStore((state) => state.ensureScript);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
   // Narrow subscriptions on purpose: the whole-script view also carries
@@ -103,7 +89,6 @@ const ScriptSurface = ({
     ensureScript(refId);
   }, [ensureScript, refId]);
 
-  const loadState = useScriptServerSync(refId);
   useCloudWindowScriptDrafts(refId);
   useScriptAgentBridge(refId);
 
@@ -117,7 +102,7 @@ const ScriptSurface = ({
   // revert the brief or un-write the script and reset the stage.
   useDocumentUndoShortcuts({
     active,
-    enabled: !readOnly && setupStage === "done",
+    enabled: !readOnly && loadState === "ready" && setupStage === "done",
     onUndo: useCallback(() => undoScript(refId), [refId]),
     onRedo: useCallback(() => redoScript(refId), [refId]),
     menuHeading: t("i18n-next51.script.menuHeading")
@@ -134,17 +119,7 @@ const ScriptSurface = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{
-        position: "absolute",
-        top: SPACING.md,
-        left: SPACING.md,
-        right: SPACING.md,
-        zIndex: Z_INDEX.sticky,
-        // The banner reads as a document-level notice, not a full-width
-        // bar: one breakpoint step wide, centred over the surface.
-        maxWidth: theme.breakpoints.values.sm,
-        mx: "auto"
-      }}
+      className="nt-web-script-surface-e1af27-sx-1"
     />
   );
 
@@ -199,10 +174,7 @@ const ScriptSurface = ({
       onChange={(value) => setDockTab(value as DockTab)}
       size="small"
       fullWidth
-      sx={{
-        flexShrink: 0,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`
-      }}
+      className="nt-web-script-surface-e1af27-sx-2"
     />
   );
 
@@ -221,6 +193,7 @@ const ScriptSurface = ({
         <DocumentLoadStatus
           state={loadState}
           label={t("i18n-next51.script.label")}
+          onRetry={retry}
         />
       </WithDocumentBar>
     );
@@ -239,7 +212,7 @@ const ScriptSurface = ({
   // buttons; the document runs full-width.
   if (isMobile) {
     return (
-      <FlexColumn fullHeight sx={{ minHeight: 0, position: "relative" }}>
+      <FlexColumn fullHeight className="nt-web-script-surface-e1af27-sx-3">
         {barHost}
         {conflictBanner}
         <ScriptDocumentPane
@@ -252,12 +225,7 @@ const ScriptSurface = ({
           <>
             <FlexRow
               gap={SPACING.sm}
-              sx={{
-                position: "absolute",
-                right: SPACING.md,
-                bottom: SPACING.md,
-                zIndex: Z_INDEX.sticky
-              }}
+              className="nt-web-script-surface-e1af27-sx-4"
             >
               <EditorButton
                 size="small"
@@ -292,7 +260,7 @@ const ScriptSurface = ({
             >
               <FlexColumn
                 fullWidth
-                sx={{ height: "70dvh", minHeight: 0, overflow: "hidden" }}
+                className="nt-web-script-surface-e1af27-sx-5"
               >
                 {dockPanel}
               </FlexColumn>
@@ -306,9 +274,9 @@ const ScriptSurface = ({
   // Desktop reads like a call sheet: the cast down the left, the lines in the
   // middle, the assistant on the right.
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0 }}>
+    <FlexColumn fullHeight className="nt-web-script-surface-e1af27-sx-6">
       {barHost}
-      <FlexRow sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <FlexRow className="nt-web-script-surface-e1af27-sx-7">
         {conflictBanner}
         {castOpen && (
           <ResizableSideDock
@@ -321,12 +289,7 @@ const ScriptSurface = ({
           >
             <FlexColumn
               fullWidth
-              sx={{
-                flex: 1,
-                minHeight: 0,
-                overflow: "hidden",
-                backgroundColor: "background.default"
-              }}
+              className="nt-web-script-surface-e1af27-sx-8"
             >
               <ScriptCastPanel
                 scriptId={refId}
@@ -349,7 +312,7 @@ const ScriptSurface = ({
           >
             <FlexColumn
               fullWidth
-              sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+              className="nt-web-script-surface-e1af27-sx-9"
             >
               <ScriptAgentPanel scriptId={refId} />
             </FlexColumn>
@@ -360,4 +323,17 @@ const ScriptSurface = ({
   );
 };
 
-export default ScriptSurface;
+export default function ScriptSurface(props: ScriptSurfaceProps) {
+  const binding = useWebScriptBinding(props.refId, props.mode === "view");
+  return (
+    <ScriptCrossEditorBridge>
+      <ScriptEditor
+        {...binding}
+        slots={{
+          layout: ({ loadState, retry }) =>
+            <ScriptWorkspaceLayout {...props} loadState={loadState} retry={retry} />
+        }}
+      />
+    </ScriptCrossEditorBridge>
+  );
+}

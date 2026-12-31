@@ -1,3 +1,4 @@
+@layer nt.overrides {
 /* Unified Mobile Styles */
 /* Applied when .mobile class is present on body or root container */
 
@@ -5,178 +6,146 @@
   /* Node Menu (Editor) – hide namespace tree and NodeInfo panel for a cleaner mobile menu */
   .mobile .floating-node-menu .namespace-panel-container,
   .mobile .floating-node-menu .node-info-container {
-    display: none !important;
+    display: none;
   }
 
   /* Hide type filters in mobile node menu */
   .mobile .floating-node-menu .type-filter-container {
-    display: none !important;
+    display: none;
   }
 
   /* Make floating node menu full-width on mobile */
   .mobile .floating-node-menu {
+    /* Override NodeMenu.tsx inline width/height/maxHeight styles */
     width: 100vw !important;
-    min-width: 100vw !important;
-    max-width: 100vw !important;
-    left: 0 !important;
-    right: 0 !important;
+    min-width: 100vw;
+    max-width: 100vw;
+    left: 0;
+    right: 0;
     height: 96dvh !important;
     max-height: 96dvh !important;
-    border-radius: var(--rounded-xl) var(--rounded-xl) 0 0 !important;
+    border-radius: var(--nt-radius-xl) var(--nt-radius-xl) 0 0;
   }
 
   /* Ensure the inner container scroll area fills available height */
   .mobile .floating-node-menu .node-menu-container {
-    max-height: calc(96dvh - 50px) !important; /* header ~40px + padding */
-    overflow: auto !important;
+    max-height: calc(96dvh - 50px); /* header ~40px + padding */
+    overflow: auto;
   }
 
   /* Expand node results to full width when side panels are hidden */
   .mobile .floating-node-menu .node-list {
-    width: 100% !important;
-    max-width: 100% !important;
+    width: 100%;
+    max-width: 100%;
   }
 
   /* Static Node Menu (if visible in any mobile layout) */
   .mobile .static-node-menu .namespace-panel-container,
   .mobile .static-node-menu .node-info-container {
-    display: none !important;
+    display: none;
   }
 
   /* Hide type filters if present in static menu headers */
   .mobile .static-node-menu .type-filter-container {
-    display: none !important;
+    display: none;
   }
 
   .mobile .static-node-menu .node-list {
-    width: 100% !important;
-    max-width: 100% !important;
+    width: 100%;
+    max-width: 100%;
   }
 
   /* Make search input full-width in node menu on mobile */
   .mobile .floating-node-menu .search-input-container,
   .mobile .static-node-menu .search-input-container {
-    width: 100% !important;
-    max-width: 100% !important;
+    width: 100%;
+    max-width: 100%;
   }
 
   /* Make property inputs full-width inside nodes on mobile */
   .mobile .node-property input[type="text"],
-  .mobile .node-property input[type="number"],
-  .mobile .node-property textarea,
-  .mobile .node-property .MuiInputBase-root,
-  .mobile .node-property .MuiSelect-select {
-    width: 100% !important;
-    max-width: 100% !important;
-    box-sizing: border-box !important;
+.mobile .node-property input[type="number"],
+.mobile .node-property textarea {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
   }
   /* Models Manager (Hugging Face) – hide left panel on mobile */
   /* The left panel is the download/search side: .download-models-section */
   .mobile .models-manager-dialog .download-models-section {
-    display: none !important;
+    display: none;
   }
 
   /* Expand existing models section to full width when left is hidden */
   .mobile .models-manager-dialog .existing-models-section {
-    width: 100% !important;
+    width: 100%;
   }
 
   /* Model List view – hide the ModelTypeSidebar (left panel) on mobile */
   .mobile .models-manager-dialog .model-list-container .sidebar,
   .mobile .models-manager-dialog .model-list-container .model-type-list {
-    display: none !important;
+    display: none;
   }
 
   /* Ensure the right content expands when sidebar is hidden */
   .mobile .models-manager-dialog .model-list-container .content {
-    width: 100% !important;
-    padding-left: 0 !important;
+    width: 100%;
+    padding-left: 0;
   }
 
   /* Compact model item actions on mobile */
   .mobile .models-manager-dialog .model-list-item .actions-container {
-    gap: 0.25em !important;
-    min-width: auto !important;
+    gap: 0.25em;
+    min-width: auto;
   }
   .mobile .models-manager-dialog .model-list-item .model-actions {
-    gap: 0.1em !important;
+    gap: 0.1em;
   }
   .mobile .models-manager-dialog .model-list-item .model-download-button {
-    padding: 0.25em 0.5em !important;
-    font-size: var(--fontSizeSmall) !important;
+    padding: 0.25em 0.5em;
+    font-size: var(--nt-font-size-label);
   }
   .mobile .models-manager-dialog .model-list-item .model-size {
-    min-width: auto !important;
-    font-size: var(--fontSizeSmaller) !important;
+    min-width: auto;
+    font-size: var(--nt-font-size-caption);
   }
   /* Hide external links in actions for tighter layout */
   .mobile .models-manager-dialog .model-list-item .model-link {
-    display: none !important;
+    display: none;
   }
 
   /* Hide provider chip and file explorer button on mobile */
-  .mobile
-    .models-manager-dialog
-    .model-list-item
-    .model-details
-    .MuiChip-root:not(.pipeline-tag) {
-    display: none !important;
-  }
   .mobile .models-manager-dialog .model-list-item .show-in-explorer-button {
-    display: none !important;
+    display: none;
   }
   /* Settings Dialog Mobile - fullscreen, edge-to-edge, no sidebar */
-  .mobile .settings-dialog .MuiPaper-root {
-    margin: 0 !important;
-    width: 100vw !important;
-    max-width: 100vw !important;
-    height: 100dvh !important;
-    max-height: 100dvh !important;
-    border-radius: 0 !important;
-  }
 
   .mobile .settings-dialog .top {
-    padding: 0.6em 0.75em !important;
-    position: sticky !important;
-    top: 0 !important;
-    z-index: 10 !important;
-    background-color: var(--palette-background-paper) !important;
+    padding: 0.6em 0.75em;
+    position: sticky;
+    top: 0;
+    z-index: var(--nt-z-sticky);
+    background-color: var(--nt-color-surface);
   }
 
   .mobile .settings-dialog .settings-tabs {
-    margin-bottom: 0.5em !important;
-  }
-
-  .mobile .settings-dialog .settings-tabs .MuiTab-root {
-    min-width: auto !important;
-    min-height: 44px !important;
-    padding: var(--spacing-sm) var(--spacing-lg) !important;
-    font-size: var(--fontSizeNormal) !important;
-    flex: 1 !important;
+    margin-bottom: 0.5em;
   }
 
   .mobile .settings-dialog .sticky-header {
-    padding: 0 0.5em !important;
+    padding: 0 0.5em;
   }
 
   .mobile .settings-dialog .settings-content {
-    padding: 0 0.75em 1.5em !important;
+    padding: 0 0.75em 1.5em;
   }
 
   .mobile .settings-dialog .settings-section {
-    padding: 0.5em 0.75em 0.75em !important;
-    margin: 1em 0 !important;
+    padding: 0.5em 0.75em 0.75em;
+    margin: 1em 0;
   }
 
   /* Stack settings item label and control instead of side-by-side */
-  .mobile .settings-dialog .settings-item .MuiInputBase-root {
-    max-width: 100% !important;
-    width: 100% !important;
-  }
-
-  .mobile .settings-dialog .settings-item .MuiFormControl-root .MuiInputBase-root {
-    max-width: 100% !important;
-  }
 
   /* The model menu handles its own narrow-screen layout in
      ModelMenuDialogBase (full-screen paper, horizontal provider strip), so it
@@ -187,168 +156,168 @@
      embedded toolbar (model select + agent mode) renders in the footer
      below the textarea. */
   .mobile .compose-message {
-    gap: var(--spacing-xs) !important;
-    contain: layout style !important;
+    gap: var(--nt-space-xs);
+    contain: layout style;
   }
 
   /* Chat Thread View Mobile Styles */
   .mobile .chat-thread-view-root {
-    contain: layout style !important;
+    contain: layout style;
   }
 
   .mobile .scrollable-message-wrapper {
-    padding: var(--spacing-md) !important;
-    scrollbar-width: thin !important;
+    padding: var(--nt-space-md);
+    scrollbar-width: thin;
   }
 
   .mobile .scrollable-message-wrapper::-webkit-scrollbar {
-    width: 4px !important;
+    width: 4px;
   }
 
   /* Chat Input Section Mobile Styles */
   /* The chat view already keeps the phone gutter; a second inset here made
      the composer narrower than the thread. */
   .mobile .chat-input-section {
-    padding: var(--spacing-md) 0 0 !important;
+    padding: var(--nt-space-md) 0 0;
   }
 
   /* Show chat composer action buttons on mobile (send/stop/new) */
   .mobile .chat-action-buttons {
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: var(--spacing-sm) !important;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
   }
 
   /* Hide only the New Chat button on mobile */
   .mobile .new-chat-button-wrapper {
-    display: none !important;
+    display: none;
   }
 
   .mobile .chat-input-section .chat-composer-wrapper .chat-input {
-    padding: 0px var(--spacing-lg);
+    padding: 0px var(--nt-space-lg);
   }
 
   /* Global Chat Mobile Styles */
   .mobile .global-chat-container {
-    height: 100dvh !important;
-    max-height: 100dvh !important;
-    padding-top: 0 !important;
-    margin-left: 0 !important;
-    max-width: 100vw !important;
-    contain: layout style !important;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding-top: 0;
+    margin-left: 0;
+    max-width: 100vw;
+    contain: layout style;
   }
 
   .mobile .app-header .nav-button-text {
-    display: none !important;
+    display: none;
   }
 
   /* Remove nav-group box-shadow on mobile */
   .mobile .app-header .nav-group {
-    box-shadow: none !important;
+    box-shadow: none;
   }
 
   /* Adjust logo spacing on mobile */
   .mobile .app-header .logo-container {
-    margin-right: var(--spacing-sm) !important;
+    margin-right: var(--nt-space-sm);
   }
 
   /* Tighten toolbar padding on mobile */
   .mobile .app-header .toolbar {
-    padding: 0 var(--spacing-xs) 0 var(--spacing-sm) !important;
+    padding: 0 var(--nt-space-xs) 0 var(--nt-space-sm);
   }
 
   /* Compact mode pills on mobile to free up space */
   .mobile .app-header .mode-pills {
-    height: 1.5em !important;
+    height: 1.5em;
   }
 
   .mobile .app-header .mode-pill {
-    padding: var(--spacing-xs) var(--spacing-md) !important;
-    font-size: var(--fontSizeSmaller) !important;
-    letter-spacing: 0.01em !important;
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    font-size: var(--nt-font-size-caption);
+    letter-spacing: 0.01em;
   }
 
   /* Compact buttons-right gap and margins on mobile */
   .mobile .app-header .buttons-right {
-    gap: var(--spacing-micro) !important;
-    margin-left: var(--spacing-xs) !important;
+    gap: var(--nt-space-micro);
+    margin-left: var(--nt-space-xs);
   }
 
   /* Templates button: icon-only square on mobile */
   .mobile .app-header .templates-button {
-    padding: var(--spacing-xs) var(--spacing-sm) !important;
-    min-width: 32px !important;
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    min-width: 32px;
   }
 
   /* Hide Help button on mobile to save space (still accessible via shortcut) */
   .mobile .app-header .help-button {
-    display: none !important;
+    display: none;
   }
 
   /* Hide notification badge button on mobile to save space */
   .mobile .app-header .notification-button {
-    display: none !important;
+    display: none;
   }
 
   /* Header pinned to top; honour iOS safe-area so it clears the notch. */
   .mobile .app-header {
-    position: fixed !important;
-    top: 0 !important;
-    padding-top: env(safe-area-inset-top, 0px) !important;
-    padding-left: env(safe-area-inset-left, 0px) !important;
-    padding-right: env(safe-area-inset-right, 0px) !important;
-    z-index: 1400 !important; /* Higher than panels */
+    position: fixed;
+    top: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    z-index: calc(var(--nt-z-overlay) + 1); /* Higher than panels */
   }
 
   /* Panel Left Mobile Styles */
   .mobile .panel-container {
-    z-index: 1050 !important;
+    z-index: var(--nt-z-overlay);
   }
 
   .mobile .panel-container .panel-left {
-    top: 0px !important;
-    max-height: 100dvh !important;
-    contain: layout style !important;
+    top: 0px;
+    max-height: 100dvh;
+    contain: layout style;
   }
 
   /* Add padding to panel content to avoid header overlap */
   .mobile .panel-container .panel-left .vertical-toolbar {
-    padding-top: var(--spacing-xxxl) !important; /* was 40px */
+    padding-top: var(--nt-space-xxxl); /* was 40px */
   }
 
   .mobile .panel-container .panel-button {
-    height: 100vh !important;
-    top: 0px !important;
-    cursor: pointer !important;
+    height: 100vh;
+    top: 0px;
+    cursor: pointer;
   }
 
   /* Panel Right Mobile Styles - Hide entire right panel container on mobile */
   .mobile .panel-right,
   .mobile .panel-right .panel-container {
-    display: none !important;
+    display: none;
   }
 
   /* Bottom trace panel is desktop-only; would overlap mobile bottom sheets. */
-  .mobile .panel-bottom-drawer,
-  .mobile .panel-bottom-drawer .MuiDrawer-paper {
-    display: none !important;
+  .mobile .panel-bottom-drawer {
+    display: none;
   }
 
   /* Node Menu Mobile Styles */
   .mobile .floating-node-menu {
-    border: none !important;
-    border-radius: 0px !important;
-    box-shadow: none !important;
+    border: none;
+    border-radius: 0px;
+    box-shadow: none;
+    /* Override NodeMenu.tsx inline width/maxHeight styles */
     width: 100vw !important;
-    max-width: 100vw !important;
-    min-width: 100vw !important;
-    left: 0 !important;
-    background-color: var(--palette-grey-900) !important;
+    max-width: 100vw;
+    min-width: 100vw;
+    left: 0;
+    background-color: var(--palette-grey-900);
     max-height: calc(
       100vh - 100px
     ) !important; /* Account for floating toolbar */
-    top: 0 !important;
-    bottom: 100px !important; /* Leave space for floating toolbar */
+    top: 0;
+    bottom: 100px; /* Leave space for floating toolbar */
   }
 
   /* Add backdrop overlay for mobile node menu */
@@ -366,176 +335,169 @@
 
   /* Hide node menu header completely on mobile */
   .mobile .floating-node-menu .draggable-header {
-    display: none !important;
+    display: none;
   }
 
   /* Node menu search input full width on mobile */
   .mobile .floating-node-menu .search-toolbar {
-    width: 100% !important;
-    padding: var(--spacing-md) var(--spacing-xl) !important;
-    display: flex !important;
-    flex-direction: column !important;
+    width: 100%;
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    display: flex;
+    flex-direction: column;
   }
 
   .mobile .floating-node-menu .search-toolbar .search-input {
-    width: 100% !important;
-    max-width: none !important;
-  }
-
-  .mobile .floating-node-menu .search-toolbar .MuiTextField-root {
-    width: 100% !important;
-    max-width: none !important;
+    width: 100%;
+    max-width: none;
   }
 
   /* Hide welcome content and explanation on mobile */
   .mobile .floating-node-menu .no-selection {
-    display: none !important;
+    display: none;
   }
 
   .mobile .floating-node-menu .explanation {
-    display: none !important;
+    display: none;
   }
 
   .mobile .floating-node-menu .node-packs-info {
-    display: none !important;
+    display: none;
   }
 
   /* Chat Thread View Mobile Styles */
   .mobile .chat-thread-view-root {
-    contain: layout style !important;
-    padding: 1em 0 !important;
+    contain: layout style;
+    padding: 1em 0;
   }
 
   .mobile .scrollable-message-wrapper {
-    padding: 0 !important;
-    scrollbar-width: thin !important;
+    padding: 0;
+    scrollbar-width: thin;
   }
 
   .mobile .scrollable-message-wrapper::-webkit-scrollbar {
-    width: 4px !important;
+    width: 4px;
   }
 
   /* Chat message styles for mobile */
   .mobile .chat-messages-list li.user {
-    width: 85% !important;
-    margin: 2em 0 1em auto !important;
-    font-size: 0.875em !important;
+    width: 85%;
+    margin: 2em 0 1em auto;
+    font-size: 0.875em;
   }
 
   .mobile .chat-messages-list .chat-message.user .markdown {
-    padding: 0.4em 0.8em !important;
+    padding: 0.4em 0.8em;
   }
 
   .mobile .chat-messages-list li.assistant {
-    font-size: 0.875em !important;
+    font-size: 0.875em;
   }
 
   .mobile .chat-messages-list li.error-message {
-    padding: 0.8em !important;
-    font-size: 0.875em !important;
+    padding: 0.8em;
+    font-size: 0.875em;
   }
 
   .mobile .chat-messages-list .node-status {
-    font-size: var(--fontSizeSmall) !important;
+    font-size: var(--nt-font-size-label);
   }
 
   .mobile .chat-messages-list .node-progress {
-    margin: 1em 0 !important;
+    margin: 1em 0;
   }
 
   .mobile .chat-messages-list .progress-bar {
-    width: 90% !important;
+    width: 90%;
   }
 
   .mobile .chat-messages-list .tool-row {
-    font-size: 0.875em !important;
+    font-size: 0.875em;
   }
 
   .mobile .chat-messages-list .tool-row-header {
-    padding: var(--spacing-micro) var(--spacing-sm) !important;
-    gap: var(--spacing-xs) !important;
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    gap: var(--nt-space-xs);
   }
 
   .mobile .chat-messages-list .media-prediction-label {
-    font-size: var(--fontSizeSmall) !important;
+    font-size: var(--nt-font-size-label);
   }
 
   .mobile .chat-messages-list .pretty-json {
-    padding: var(--spacing-sm) var(--spacing-md) !important;
-    font-size: var(--fontSizeSmall) !important;
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    font-size: var(--nt-font-size-label);
   }
 
   .mobile .chat-messages-list .execution-events-group {
-    padding: 0.5rem !important;
-    margin-bottom: 1rem !important;
-    gap: 0.4rem !important;
+    padding: 0.5rem;
+    margin-bottom: 1rem;
+    gap: 0.4rem;
   }
 
   .mobile .chat-messages-list .execution-event-separator {
-    margin: 0.75rem 0 !important;
+    margin: 0.75rem 0;
   }
 
   /* ChatView Mobile Styles */
   .mobile .chat-view .chat-thread-container {
-    padding-bottom: var(--spacing-md) !important;
+    padding-bottom: var(--nt-space-md);
   }
 
   .mobile .chat-view .chat-controls {
-    padding: 0 var(--spacing-md) 0 0 !important;
-    gap: var(--spacing-xs) !important;
+    padding: 0 var(--nt-space-md) 0 0;
+    gap: var(--nt-space-xs);
   }
 
   /* Dashboard Mobile Styles */
   .mobile .dashboard {
-    padding-top: var(--spacing-xxxl) !important; /* was 48px */
-    padding-left: 0px !important;
+    padding-top: var(--nt-space-xxxl); /* was 48px */
+    padding-left: 0px;
   }
 
   /* Chat Composer Mobile Styles
      Allow vertical room for the embedded model + agent toolbar in the footer. */
   .mobile .chat-composer .compose-message {
-    padding: var(--spacing-sm) var(--spacing-md) !important;
-    margin-top: var(--spacing-md) !important;
-    border-radius: var(--rounded-dialog) !important;
-    min-height: 88px !important;
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    margin-top: var(--nt-space-md);
+    border-radius: var(--nt-radius-dialog);
+    min-height: 88px;
   }
 
   .mobile .chat-composer .compose-message textarea {
-    font-size: 0.875em !important;
-    padding: var(--spacing-xs) var(--spacing-md) var(--spacing-xs) var(--spacing-xs) !important;
-    margin: var(--spacing-xs) 0 !important;
+    font-size: 0.875em;
+    padding: var(--nt-space-xs) var(--nt-space-md) var(--nt-space-xs) var(--nt-space-xs);
+    margin: var(--nt-space-xs) 0;
   }
 
   .mobile .chat-composer .button-container {
-    gap: var(--spacing-xs) !important;
-    padding: 0 var(--spacing-xs) !important;
+    gap: var(--nt-space-xs);
+    padding: 0 var(--nt-space-xs);
   }
 
   .mobile .chat-composer .button-container button {
-    padding: var(--spacing-xs) !important;
-    border-radius: var(--rounded-lg) !important;
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-lg);
   }
 
   .mobile .chat-composer .file-preview-container {
-    gap: var(--spacing-xs) !important;
-    padding: var(--spacing-xs) var(--spacing-sm) !important;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
   }
 
   /* General Mobile Layout */
   .mobile {
-    touch-action: manipulation !important;
+    touch-action: manipulation;
   }
 
   .mobile * {
-    -webkit-tap-highlight-color: transparent !important;
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* Ensure mobile-optimized touch targets */
-  .mobile button,
-  .mobile .MuiIconButton-root,
-  .mobile .MuiButton-root {
-    min-height: 44px !important;
-    min-width: 44px !important;
+  .mobile button {
+    min-height: 44px;
+    min-width: 44px;
   }
 
   /* A segmented toggle group is a fixed-height pill that clips its options.
@@ -544,25 +506,21 @@
      the pill itself takes the 44px touch height and the options fill it. A
      document bar keeps its 32px group (below). */
   .mobile .toggle-group-segmented {
-    height: 44px !important;
-  }
-
-  .mobile .toggle-group-segmented .MuiToggleButtonGroup-grouped {
-    min-height: 0 !important;
+    height: 44px;
   }
 
   /* Clip fade handles draw a small dot and extend their touch area separately.
      The blanket button minimum turns each dot into a large white circle. */
   .mobile [data-timeline-clip-id] button {
-    min-height: 0 !important;
-    min-width: 0 !important;
+    min-height: 0;
+    min-width: 0;
   }
 
   /* A mini app step rail holds up to seven step buttons in one row. At 44px
      wide each they overflow a 320px phone and the app scrolls sideways. The
      row keeps the 44px height, and 32px still clears the 24x24 minimum. */
   .mobile .app-stepper-step {
-    min-width: 32px !important;
+    min-width: 32px;
   }
 
   /* A document bar is one 40px row of 28px controls: the View/Edit switch is
@@ -571,19 +529,9 @@
      of their box and grew the buttons past the row until they overlapped.
      32px keeps every control tappable (above the 24x24 minimum) and lets the
      bar wrap onto a second row instead of overlapping. */
-  .mobile .document-bar button,
-  .mobile .document-bar .MuiIconButton-root,
-  .mobile .document-bar .MuiButton-root {
-    min-height: 32px !important;
-    min-width: 32px !important;
-  }
-
-  .mobile .document-bar .MuiToggleButtonGroup-root {
-    height: 32px !important;
-  }
-
-  .mobile .document-bar .MuiToggleButtonGroup-grouped {
-    min-height: 0 !important;
+  .mobile .document-bar button {
+    min-height: 32px;
+    min-width: 32px;
   }
 
   /* Output/preview action buttons (download, add to assets, copy) overlay the
@@ -591,23 +539,19 @@
      44px rule above turned them into full-width icons. Give them a tappable
      32px box with a fixed icon instead. */
   .mobile .actions .action-button,
-  .mobile .actions .copy-button,
-  .mobile .video-preview-actions .MuiIconButton-root,
-  .mobile .dataframe-action-buttons .MuiIconButton-root {
-    width: 32px !important;
-    height: 32px !important;
-    min-width: 32px !important;
-    min-height: 32px !important;
-    padding: 0 !important;
+.mobile .actions .copy-button {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
   }
 
   .mobile .actions .action-button svg,
-  .mobile .actions .copy-button svg,
-  .mobile .video-preview-actions .MuiIconButton-root svg,
-  .mobile .dataframe-action-buttons .MuiIconButton-root svg {
-    width: 18px !important;
-    height: 18px !important;
-    font-size: 18px !important;
+.mobile .actions .copy-button svg {
+    width: var(--nt-icon-size-md);
+    height: var(--nt-icon-size-md);
+    font-size: var(--nt-icon-size-md);
   }
 
   /* A timeline track header is 132px wide and 64px tall and carries up to six
@@ -616,63 +560,63 @@
      clipped box. 30x26 keeps every control reachable inside the header and
      still clears the 24x24 minimum. */
   .mobile .timeline-track-controls > button {
-    width: 30px !important;
-    height: 26px !important;
-    min-width: 30px !important;
-    min-height: 26px !important;
-    padding: 0 !important;
+    width: 30px;
+    height: 26px;
+    min-width: 30px;
+    min-height: 26px;
+    padding: 0;
   }
 
   .mobile .main-container {
-    height: 100dvh !important;
-    max-height: 100dvh !important;
-    overflow: hidden !important;
-    contain: layout style !important;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    contain: layout style;
   }
 
   /* Hide AppToolbar actions (editor) on mobile */
   .mobile .tabs-node-editor .actions-container .actions {
-    display: none !important;
+    display: none;
   }
 
   /* Hide top editor tabs on mobile */
   .mobile .tabs-node-editor .tabs-container {
-    display: none !important;
+    display: none;
   }
 
   /* Move App Header to the very top and adjust left panel offsets */
   .mobile .panel-container .panel-left {
-    top: 40px !important; /* Header only (40px) */
-    max-height: calc(100dvh - 40px) !important;
+    top: 40px; /* Header only (40px) */
+    max-height: calc(100dvh - 40px);
     /* Only expand left panel to full width when visible */
-    width: 100vw !important;
-    max-width: 100vw !important;
-    left: 0 !important;
+    width: 100vw;
+    max-width: 100vw;
+    left: 0;
     /* Prevent pointer events when panel is collapsed */
-    pointer-events: auto !important;
+    pointer-events: auto;
   }
 
   /* When panel is collapsed, ensure it doesn't block touch events */
   .mobile .panel-container:not(.panel-visible) .panel-left {
-    pointer-events: none !important;
+    pointer-events: none;
   }
 
   /* Keep toolbar visible and interactive when panel is collapsed */
   .mobile .panel-container:not(.panel-visible) .vertical-toolbar {
-    pointer-events: auto !important;
+    pointer-events: auto;
   }
 
   /* Hide panel resize handles/drawer handles on mobile */
   .mobile .panel-resize-button,
   .mobile .panel-container .panel-button {
-    display: none !important;
+    display: none;
   }
 
   /* Ensure the panel container itself doesn't constrain width on mobile */
   .mobile .panel-container {
     /* Revert overly broad width that blocked canvas interactions */
-    left: auto !important;
-    width: auto !important;
+    left: auto;
+    width: auto;
   }
 }
 
@@ -680,12 +624,12 @@
 @media (max-width: 599.95px) {
   .mobile .reactflow-wrapper,
   .mobile .react-flow {
-    touch-action: none !important;
+    touch-action: none;
   }
 
   /* Chat View */
   .mobile .chat-view {
-    padding: 0 var(--spacing-md) var(--spacing-md) !important;
+    padding: 0 var(--nt-space-md) var(--nt-space-md);
   }
   .mobile .chat-view .chat-thread-container {
     scrollbar-width: none;
@@ -694,19 +638,19 @@
     display: none;
   }
   .mobile .chat-view .chat-controls {
-    padding: 0 !important;
+    padding: 0;
   }
 
   /* Chat Input Section */
   .mobile .chat-input-section {
-    width: 100% !important;
-    align-items: stretch !important;
-    flex-direction: column !important;
+    width: 100%;
+    align-items: stretch;
+    flex-direction: column;
   }
 
   /* Chat Thread View */
   .mobile .chat-thread-view-root {
-    padding: 0.5em 0 !important;
+    padding: 0.5em 0;
   }
   .mobile .chat-thread-view-root .scrollable-message-wrapper {
     padding: 0;
@@ -716,7 +660,7 @@
     display: none;
   }
   .mobile .chat-messages-list {
-    max-width: 100% !important;
+    max-width: 100%;
   }
 
   /* Chat Composer */
@@ -724,26 +668,25 @@
     min-height: 88px;
   }
   .mobile .chat-composer .compose-message textarea {
-    padding: var(--spacing-md) var(--spacing-lg) var(--spacing-xs) var(--spacing-sm); /* was 10px */
+    padding: var(--nt-space-md) var(--nt-space-lg) var(--nt-space-xs) var(--nt-space-sm); /* was 10px */
     min-height: 36px;
   }
 }
 
 /* Honour iOS safe-area bottom (home indicator) on bottom-anchored elements. */
 @media (max-width: 599.95px) {
-  .mobile .panel-bottom-drawer .MuiDrawer-paper,
   .mobile .panel-bottom {
-    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .mobile .chat-input-section,
   .mobile .global-chat-container .chat-input-section {
-    padding-bottom: calc(var(--spacing-md) + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: calc(var(--nt-space-md) + env(safe-area-inset-bottom, 0px));
   }
 
   .mobile .mobile-bottom-sheet,
   .mobile [data-mobile-bottom-sheet] {
-    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   /* Inputs >=16px so iOS Safari doesn't auto-zoom on focus. */
@@ -756,16 +699,13 @@
   .mobile input[type="password"],
   .mobile textarea,
   .mobile select {
-    font-size: max(16px, 1em) !important;
+    font-size: max(16px, 1em);
   }
 
   .mobile .app-header .toolbar,
   .mobile .tabs-container,
   .mobile [data-mobile-scroll-x] {
-    -webkit-overflow-scrolling: touch !important;
+    -webkit-overflow-scrolling: touch;
   }
-
-  .mobile .MuiDialog-root .MuiDialogActions-root {
-    padding-bottom: calc(var(--spacing-md) + env(safe-area-inset-bottom, 0px)) !important;
-  }
+}
 }

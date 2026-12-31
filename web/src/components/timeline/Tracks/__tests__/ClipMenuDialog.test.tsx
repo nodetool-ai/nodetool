@@ -1,17 +1,16 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { describe, it, expect, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipMenuDialog } from "../ClipMenuDialog";
-import { CLIP_LABEL_COLORS } from "../clipLabelColors";
+import { ClipMenuDialog } from "@nodetool-ai/timeline-editor/tracks";
+import { CLIP_LABEL_COLORS } from "@nodetool-ai/timeline-editor/tracks";
 
 const renderDialog = (
   props: Partial<React.ComponentProps<typeof ClipMenuDialog>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipMenuDialog
         mode="repeat"
         clipName="Verse"
@@ -19,7 +18,7 @@ const renderDialog = (
         onClose={jest.fn()}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ClipMenuDialog", () => {

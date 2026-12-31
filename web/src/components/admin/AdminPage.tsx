@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
+import { AdminPanelSettingsOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useIsAdminStatus } from "../../serverState/useAdminUsers";
 import {
@@ -37,7 +37,7 @@ const AdminPage: React.FC = () => {
 
   return (
     <PageLayout
-      icon={<AdminPanelSettingsOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+      icon={<AdminPanelSettingsOutlinedIcon size="lg" />}
       title={t("admin.page.title")}
       subtitle={t("admin.page.subtitle")}
     >

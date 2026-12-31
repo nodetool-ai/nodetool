@@ -1,0 +1,212 @@
+@layer nt.editors {
+  .nt-web-storyboard-text-view-821ff1-sx-1 {
+    min-height: 0;
+    flex: 1;
+    align-items: stretch;
+  }
+
+  .nt-web-storyboard-text-view-821ff1-sx-2 {
+    min-height: 0;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-storyboard-text-view-821ff1-sx-3 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-storyboard-text-view-821ff1-sx-4 {
+    flex-shrink: 0;
+    min-height: 0;
+    width: 236px;
+  }
+
+  .nt-storyboard-text-editor {
+    position: relative;
+    max-width: 80ch;
+    margin-inline: auto;
+  }
+
+  .nt-storyboard-text-editor .sb-text {
+    outline: none;
+    caret-color: var(--nt-color-primary);
+    padding-bottom: var(--nt-space-xxxl);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.5;
+    color: var(--nt-color-text);
+  }
+
+  .nt-storyboard-text-editor .sb-line {
+    position: relative;
+    padding-left: calc(var(--nt-space-xxxl) * 2);
+    min-height: 1.5em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-left: 2px solid transparent;
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="blank"] {
+    min-height: 0.75em;
+  }
+
+  .nt-storyboard-text-editor .sb-line[style*="--sb-mk"] {
+    text-indent: calc(var(--sb-mk) * -1ch - 0.28em);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="title"] {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-title);
+    font-weight: var(--nt-font-weight-semibold);
+    line-height: 1.3;
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="act"] {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-title);
+    font-weight: var(--nt-font-weight-semibold);
+    line-height: 1.3;
+    margin-top: var(--nt-space-xl);
+    padding-top: var(--nt-space-lg);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="scene"] {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--nt-color-text-secondary);
+    margin-top: var(--nt-space-lg);
+    padding-top: var(--nt-space-md);
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="shot"] {
+    font-weight: var(--nt-font-weight-semibold);
+    padding-top: var(--nt-space-md);
+    padding-bottom: var(--nt-space-micro);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="shot"]::before {
+    content: attr(data-n);
+    position: absolute;
+    left: var(--nt-space-sm);
+    text-indent: 0;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    user-select: none;
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="field"] {
+    padding-left: calc(var(--nt-space-xxxl) * 2 + var(--nt-space-lg));
+    text-indent: calc(-1 * var(--nt-space-lg));
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="cont"] {
+    padding-left: calc(var(--nt-space-xxxl) * 2 + var(--nt-space-lg));
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-key="brief"],
+  .nt-storyboard-text-editor .sb-line[data-key="objective"] {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="still"],
+  .nt-storyboard-text-editor .sb-line[data-role="clip"],
+  .nt-storyboard-text-editor .sb-line[data-role="stray"] {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-warn] {
+    border-left-color: var(--nt-color-error);
+  }
+
+  .nt-storyboard-text-editor .sb-tk-syntax {
+    color: transparent;
+  }
+
+  .nt-storyboard-text-editor ::highlight(storyboard-assist) {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="still"] {
+    padding-bottom: calc(var(--nt-space-xl) * 7.5);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="still"]:not(.sb-active) .sb-tk-syntax {
+    font-size: 0;
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-role="still"]::before,
+  .nt-storyboard-text-editor .sb-line[data-role="clip"]::before {
+    content: attr(data-role);
+    position: absolute;
+    left: var(--nt-space-sm);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--nt-color-text-disabled);
+    user-select: none;
+  }
+
+  .nt-storyboard-text-editor .sb-tk-hidden,
+  .nt-storyboard-text-editor .sb-tk-id {
+    font-size: 0;
+  }
+
+  .nt-storyboard-text-editor .sb-line.sb-active .sb-tk-syntax,
+  .nt-storyboard-text-editor .sb-line.sb-active .sb-tk-hidden {
+    color: var(--nt-color-text-disabled);
+    font-size: inherit;
+  }
+
+  .nt-storyboard-text-editor .sb-line.sb-active .sb-tk-id {
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-storyboard-text-editor .sb-tk-label {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-storyboard-text-editor .sb-line[data-key="unknown"] .sb-tk-label {
+    color: var(--nt-color-error);
+  }
+
+  .nt-storyboard-text-editor .sb-tk-bold {
+    font-weight: var(--nt-font-weight-semibold);
+  }
+
+  .nt-storyboard-text-editor .sb-tk-italic {
+    font-style: italic;
+  }
+
+  .nt-storyboard-text-editor .sb-tk-entity,
+  .nt-storyboard-text-editor .sb-tk-shotref {
+    white-space: nowrap;
+    text-indent: 0;
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-primary);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-storyboard-text-editor .sb-tk-missing {
+    color: var(--nt-color-error);
+  }
+}

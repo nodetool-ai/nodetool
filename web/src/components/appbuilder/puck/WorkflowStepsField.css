@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-web-workflow-steps-field-c6d2d3-sx-1 {
+    padding: var(--nt-space-md);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-workflow-steps-field-c6d2d3-sx-2 {
+    flex: 1;
+  }
+}

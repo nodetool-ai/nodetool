@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { ClipVersion, Shot } from "@nodetool-ai/protocol";
 
+import {
+  createFallbackCreativeCanvasHost,
+  registerCreativeCanvasHost
+} from "../creativeCanvasHost";
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
 import { intersects } from "../layout";
 import { addRenderingTake, describeTake, shownTake, showTakes } from "../takes";
 import type { TakeItem } from "../types";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import {
+  useStoryboardStore,
+  workspaceStoryboardStore
+} from "../../../editor_host/storyboard/StoryboardStore";
 
 jest.mock("../../../trpc/client", () => ({ trpc: {}, trpcClient: {} }));
 
@@ -57,6 +64,9 @@ const takeItems = (store: ReturnType<typeof newCanvas>): TakeItem[] =>
   store.getState().items.filter((item): item is TakeItem => item.type === "take");
 
 beforeEach(() => {
+  registerCreativeCanvasHost(
+    createFallbackCreativeCanvasHost({ storyboardStore: workspaceStoryboardStore })
+  );
   useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
 });
 

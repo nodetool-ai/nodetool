@@ -8,7 +8,7 @@ import isEqual from "../../utils/isEqual";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { workflowListQueryKey } from "../../serverState/workflowQueryKeys";
 import { NodeSelect, NodeMenuItem } from "../editor_ui";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import { AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import DocumentConstantProperty, {
   isDocumentConstantNode
 } from "./DocumentConstantProperty";

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Standalone entry for the app-builder preview page (marketing screenshots).
  * Renders one shipped example app with seeded demo values — no backend, no
@@ -9,8 +8,9 @@
 import ReactDOM from "react-dom/client";
 
 import { initializeDefaultAppI18n } from "../i18n/i18n";
+import "../styles/bootstrap.css";
 import "../styles/base.css";
-import "@puckeditor/core/puck.css";
+import "../styles/vendor/puck.css";
 
 import AppPreviewApp from "./AppPreviewApp";
 

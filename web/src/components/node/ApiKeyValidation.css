@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-api-key-validation-bb0d82-sx-1 {
+    width: 100%;
+    text-align: center;
+    text-transform: uppercase;
+    padding: var(--nt-space-md);
+    margin-bottom: 0;
+  }
+
+  .nt-web-api-key-validation-bb0d82-sx-2 {
+    margin: 0 var(--nt-space-xl);
+    padding: var(--nt-space-xs) 0 0;
+    height: 1.8em;
+    line-height: 1.2em;
+    background-color: var(--nt-color-warning);
+    color: var(--nt-color-bg);
+    font-size: var(--nt-font-size-caption);
+    border-radius: var(--nt-radius-xs);
+  }
+}

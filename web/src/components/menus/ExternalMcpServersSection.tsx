@@ -1,14 +1,14 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useMemo, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
-import LoginIcon from "@mui/icons-material/Login";
-import RefreshIcon from "@mui/icons-material/Refresh";
+import {
+  AddOutlinedIcon as AddIcon,
+  DeleteOutlineIcon as DeleteIcon,
+  ExtensionOutlinedIcon,
+  LinkOffIcon,
+  LoginIcon,
+  RefreshIcon
+} from "@nodetool-ai/ui/icons";
 import {
   MCP_OAUTH_PRESETS,
   MCP_SERVER_ID_PATTERN,
@@ -18,7 +18,6 @@ import {
   type McpServerConfig
 } from "@nodetool-ai/protocol";
 import {
-  BORDER_RADIUS,
   Caption,
   Card,
   Chip,
@@ -28,10 +27,7 @@ import {
   EmptyState,
   FlexColumn,
   FlexRow,
-  ICON_SIZE,
   LabeledSwitch,
-  MOTION,
-  reducedMotion,
   SPACING,
   SelectField,
   Text,
@@ -47,6 +43,7 @@ import { isCloudProfile } from "../../lib/runtimeConfig";
 import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { trpcClient, type RouterOutputs } from "../../trpc/client";
+import "./ExternalMcpServersSection.css";
 
 type ProbeResult = RouterOutputs["externalMcp"]["probe"];
 
@@ -255,7 +252,6 @@ const PresetConnectionRow = memo(function PresetConnectionRow({
   onBackgroundToggle
 }: PresetConnectionRowProps) {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const isConnected = connection?.state === "connected";
   const needsReconnect = connection?.state === "reconnect_required";
   const hasConnection = isConnected || needsReconnect;
@@ -282,18 +278,13 @@ const PresetConnectionRow = memo(function PresetConnectionRow({
       aria-label={preset.displayName}
       variant="outlined"
       padding="normal"
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        gap: SPACING.md,
-        borderRadius: BORDER_RADIUS.lg,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        transition: MOTION.border,
-        ...reducedMotion({ transition: MOTION.none })
-      }}
+      className="nt-external-mcp-preset-card"
     >
       <FlexRow align="center" justify="space-between" gap={SPACING.lg} wrap>
-        <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn
+          gap={SPACING.micro}
+          className="nt-web-external-mcp-servers-section-e418fc-sx-2"
+        >
           <FlexRow align="center" gap={SPACING.sm} wrap>
             <Text size="small" weight={600}>
               {plainLanguage
@@ -316,14 +307,17 @@ const PresetConnectionRow = memo(function PresetConnectionRow({
             </Caption>
           )}
           {!plainLanguage && (
-            <Caption color="muted" sx={{ wordBreak: "break-all" }}>
+            <Caption
+              color="muted"
+              className="nt-web-external-mcp-servers-section-e418fc-sx-4"
+            >
               {preset.mcpUrl}
             </Caption>
           )}
           {testResult && (
             <Caption
               color={testResult.ok ? "success" : "error"}
-              sx={{ lineHeight: 1.5 }}
+              className="nt-web-external-mcp-servers-section-e418fc-sx-5"
             >
               {testResult.ok
                 ? testResult.tools.length === 0
@@ -341,7 +335,12 @@ const PresetConnectionRow = memo(function PresetConnectionRow({
           )}
         </FlexColumn>
 
-        <FlexRow align="center" gap={SPACING.xs} wrap sx={{ flexShrink: 0 }}>
+        <FlexRow
+          align="center"
+          gap={SPACING.xs}
+          wrap
+          className="nt-web-external-mcp-servers-section-e418fc-sx-6"
+        >
           {hasConnection && (
             <EditorButton
               density="compact"
@@ -391,10 +390,7 @@ const PresetConnectionRow = memo(function PresetConnectionRow({
       {hasConnection && preset.supportsGenerationProfile && (
         <FlexColumn
           gap={SPACING.xs}
-          sx={{
-            pt: SPACING.sm,
-            borderTop: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-external-mcp-preset-consent"
         >
           <FlexRow align="center" gap={SPACING.xl} wrap>
             <LabeledSwitch
@@ -650,7 +646,7 @@ export const McpOAuthPresetCards = memo(function McpOAuthPresetCards({
             })}
           </Caption>
           {oauth.scopePrompt && (
-            <Caption color="muted" sx={{ wordBreak: "break-word" }}>
+            <Caption color="muted" className="nt-external-mcp-scopes-list">
               {oauth.scopePrompt.scopesSupported.join(", ")}
             </Caption>
           )}
@@ -697,7 +693,6 @@ const ServerRow = memo(function ServerRow({
   probe: ProbeResult | null;
 }) {
   const { t: translate, i18n } = useTranslation();
-  const theme = useTheme();
   const handleEdit = useCallback(() => onEdit(server), [onEdit, server]);
   const handleDelete = useCallback(() => onDelete(server), [onDelete, server]);
   const handleProbe = useCallback(() => onProbe(server), [onProbe, server]);
@@ -723,33 +718,17 @@ const ServerRow = memo(function ServerRow({
     <Card
       variant="outlined"
       padding="normal"
-      sx={{
-        display: "flex",
-        flexDirection: { xs: "column", sm: "row" },
-        alignItems: { xs: "stretch", sm: "center" },
-        gap: SPACING.lg,
-        borderRadius: BORDER_RADIUS.lg,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        transition: MOTION.border,
-        ...reducedMotion({ transition: MOTION.none })
-      }}
+      className="nt-web-external-mcp-servers-section-e418fc-sx-1"
     >
-      <FlexRow align="center" gap={SPACING.lg} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexRow align="center" gap={SPACING.lg} className="nt-web-external-mcp-servers-section-e418fc-sx-2">
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            width: 44,
-            height: 44,
-            minWidth: 44,
-            borderRadius: BORDER_RADIUS.lg,
-            backgroundColor: theme.vars.palette.background.default,
-            color: theme.vars.palette.text.secondary
-          }}
+          className="nt-web-external-mcp-servers-section-e418fc-sx-3"
         >
-          <ExtensionOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />
+          <ExtensionOutlinedIcon size="lg" />
         </FlexRow>
-        <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn gap={SPACING.micro} className="nt-web-external-mcp-servers-section-e418fc-sx-2">
           <FlexRow align="center" gap={SPACING.xs} wrap>
             <Text size="small" weight={600} color={server.enabled ? "primary" : "secondary"}>
               {server.name}
@@ -775,7 +754,7 @@ const ServerRow = memo(function ServerRow({
               })}
             </Caption>
           )}
-          <Caption color="secondary" sx={{ wordBreak: "break-all" }}>
+          <Caption color="secondary" className="nt-web-external-mcp-servers-section-e418fc-sx-4">
             {summary}
           </Caption>
           <Caption color="muted">
@@ -786,7 +765,7 @@ const ServerRow = memo(function ServerRow({
           {probe && (
             <Caption
               color={probe.ok ? "success" : "error"}
-              sx={{ lineHeight: 1.5 }}
+              className="nt-web-external-mcp-servers-section-e418fc-sx-5"
             >
               {probe.ok
                 ? probe.tools.length === 0
@@ -804,7 +783,7 @@ const ServerRow = memo(function ServerRow({
         </FlexColumn>
       </FlexRow>
 
-      <FlexRow align="center" gap={SPACING.xs} wrap sx={{ flexShrink: 0 }}>
+      <FlexRow align="center" gap={SPACING.xs} wrap className="nt-web-external-mcp-servers-section-e418fc-sx-6">
         {isOAuthHttp && (
           <>
             <EditorButton
@@ -1106,7 +1085,7 @@ export const ExternalMcpServersSection = memo(
           gap={SPACING.lg}
           wrap
         >
-          <Caption color="secondary" sx={{ flex: 1, minWidth: 0 }}>
+          <Caption color="secondary" className="nt-web-external-mcp-servers-section-e418fc-sx-2">
             {t("screens4_3.externalMcp.description")}
           </Caption>
           <EditorButton
@@ -1114,7 +1093,7 @@ export const ExternalMcpServersSection = memo(
             color="inherit"
             startIcon={<AddIcon />}
             onClick={handleAdd}
-            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+            className="nt-web-external-mcp-servers-section-e418fc-sx-7"
           >
             {t("screens4_3.externalMcp.addServer")}
           </EditorButton>

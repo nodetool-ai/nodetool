@@ -6,11 +6,10 @@
  * mounted, and it renders the release it was handed without fetching anything
  * else.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../publicAppClient", () => ({
   PublicAppUnavailableError: class extends Error {},
@@ -83,7 +82,7 @@ const renderPage = () => {
   return {
     queryClient,
     ...render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider client={queryClient}>
           <MemoryRouter initialEntries={["/a/tok3n"]}>
             <Routes>
@@ -91,7 +90,7 @@ const renderPage = () => {
             </Routes>
           </MemoryRouter>
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     )
   };
 };

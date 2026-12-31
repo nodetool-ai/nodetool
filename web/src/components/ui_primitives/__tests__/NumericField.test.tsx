@@ -1,16 +1,14 @@
+import { ThemeRoot, NumericField } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import { NumericField } from "../NumericField";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("NumericField", () => {
   it("commits typed values before applying limits on blur", () => {
     const onCommit = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <NumericField label="Segments" value={3} min={3} max={20} integer onCommit={onCommit} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const field = screen.getByRole("spinbutton", { name: "Segments" });
@@ -24,14 +22,14 @@ describe("NumericField", () => {
   it("updates its buffer when an external value changes", () => {
     const onCommit = jest.fn();
     const view = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <NumericField label="Position X" value={0} onCommit={onCommit} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <NumericField label="Position X" value={2.5} onCommit={onCommit} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("spinbutton", { name: "Position X" })).toHaveValue(2.5);
   });
@@ -39,9 +37,9 @@ describe("NumericField", () => {
   it("commits nothing when the field loses focus without an edit", () => {
     const onCommit = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <NumericField label="Scale X" value={0.00004} min={0.001} onCommit={onCommit} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const field = screen.getByRole("spinbutton", { name: "Scale X" });

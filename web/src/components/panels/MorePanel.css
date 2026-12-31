@@ -1,0 +1,43 @@
+@layer nt.editors {
+  .nt-web-more-panel-266664-sx-1 {
+    margin-left: auto;
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-more-panel-266664-sx-2 {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+
+  .nt-web-more-panel-266664-sx-3 {
+    padding-top: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+    padding-inline: 0;
+  }
+
+  .nt-web-more-panel-266664-sx-3-mobile {
+    padding-inline: var(--nt-space-xl);
+  }
+}
+
+@layer nt.editors {
+  .nt-more-row-btn {
+    min-height: var(--nt-control-height-lg);
+    border-radius: var(--nt-radius-sm);
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    color: var(--nt-color-text);
+  }
+
+  .nt-more-row-btn .nt-list-item-icon {
+    min-width: var(--nt-icon-size-lg);
+    color: var(--nt-color-text-secondary);
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-more-row-text {
+    color: var(--nt-color-text);
+  }
+}

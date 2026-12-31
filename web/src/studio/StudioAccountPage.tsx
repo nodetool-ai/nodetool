@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio Account (`/studio/account`): balance, plan selection, full workspace
  * switch, and desktop app download in a two-column card grid.
@@ -7,24 +6,12 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Box,
-  Card,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  SPACING,
-  Text
-} from "../components/ui_primitives";
+import { DownloadRoundedIcon, OpenInNewRoundedIcon } from "@nodetool-ai/ui/icons";
+import { AlertBanner, Box, Card, EditorButton, FlexColumn, FlexRow, LoadingSpinner, SPACING, Text } from "../components/ui_primitives";
 import { trpc } from "../trpc/client";
 import { useStudioCredits } from "./useStudioCredits";
 import StudioShell from "./StudioShell";
+import "./StudioAccountPage.css";
 
 const TOPUP_CREDITS = 1_000;
 
@@ -32,11 +19,7 @@ const Eyebrow = ({ children }: { children: React.ReactNode }) => (
   <Text
     size="smaller"
     color="secondary"
-    sx={{
-      fontFamily: "var(--font-mono)",
-      letterSpacing: "0.08em",
-      textTransform: "uppercase"
-    }}
+    className="nt-web-studio-account-page-3294b1-sx-1"
   >
     {children}
   </Text>
@@ -48,28 +31,20 @@ const KvRow = ({
 }: {
   left: React.ReactNode;
   right: React.ReactNode;
-}) => {
-  const theme = useTheme();
-  return (
-    <FlexRow
-      align="center"
-      justify="space-between"
-      gap={SPACING.md}
-      sx={{
-        pt: SPACING.sm,
-        borderTop: `1px solid ${theme.vars.palette.divider}`,
-        minHeight: 40
-      }}
-    >
-      <Box sx={{ minWidth: 0, flex: 1 }}>{left}</Box>
-      <Box sx={{ flexShrink: 0 }}>{right}</Box>
-    </FlexRow>
-  );
-};
+}) => (
+  <FlexRow
+    align="center"
+    justify="space-between"
+    gap={SPACING.md}
+    className="nt-web-studio-account-page-3294b1-sx-2"
+  >
+    <Box className="nt-web-studio-account-page-3294b1-sx-3">{left}</Box>
+    <Box className="nt-web-studio-account-page-3294b1-sx-4">{right}</Box>
+  </FlexRow>
+);
 
 const StudioAccountPage = () => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const navigate = useNavigate();
   const { status, loading, unavailable, refetch } = useStudioCredits();
   const utils = trpc.useUtils();
@@ -90,17 +65,11 @@ const StudioAccountPage = () => {
   return (
     <StudioShell showBack={false}>
       <FlexColumn
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          px: SPACING.lg,
-          py: SPACING.xl
-        }}
+        className="nt-web-studio-account-page-3294b1-sx-5"
       >
         <FlexColumn
           gap={SPACING.lg}
-          sx={{ width: "100%", maxWidth: 960, mx: "auto" }}
+          className="nt-web-studio-account-page-3294b1-sx-6"
         >
           <Text size="big" weight={600}>
             Account
@@ -121,30 +90,19 @@ const StudioAccountPage = () => {
             </AlertBanner>
           )}
 
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-              gap: SPACING.md
-            }}
-          >
+          <Box className="nt-web-studio-account-page-3294b1-sx-7">
             {/* Balance card */}
             {status && (
               <Card
                 variant="outlined"
                 padding="comfortable"
-                sx={{
-                  borderRadius: BORDER_RADIUS.lg,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: SPACING.md
-                }}
+                className="nt-web-studio-account-page-3294b1-sx-8"
               >
                 <Eyebrow>Balance</Eyebrow>
                 <Text
                   size="big"
                   weight={600}
-                  sx={{ fontVariantNumeric: "tabular-nums" }}
+                  className="nt-web-studio-account-page-3294b1-sx-9"
                 >
                   {`${numberFormatter.format(status.balanceCredits)} credits`}
                 </Text>
@@ -158,7 +116,7 @@ const StudioAccountPage = () => {
                   right={
                     <Text
                       size="small"
-                      sx={{ fontVariantNumeric: "tabular-nums" }}
+                      className="nt-web-studio-account-page-3294b1-sx-9"
                     >
                       {numberFormatter.format(status.grantedCredits)}
                     </Text>
@@ -170,7 +128,7 @@ const StudioAccountPage = () => {
                   right={
                     <Text
                       size="small"
-                      sx={{ fontVariantNumeric: "tabular-nums" }}
+                      className="nt-web-studio-account-page-3294b1-sx-9"
                     >
                       {numberFormatter.format(status.spentCredits)}
                     </Text>
@@ -209,12 +167,7 @@ const StudioAccountPage = () => {
               <Card
                 variant="outlined"
                 padding="comfortable"
-                sx={{
-                  borderRadius: BORDER_RADIUS.lg,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: SPACING.md
-                }}
+                className="nt-web-studio-account-page-3294b1-sx-8"
               >
                 <Eyebrow>Plan</Eyebrow>
                 <Text size="big" weight={600}>
@@ -247,7 +200,7 @@ const StudioAccountPage = () => {
                         current ? (
                           <Text
                             size="small"
-                            sx={{ color: theme.vars.palette.success.main }}
+                            className="nt-studio-account-current-plan"
                           >
                             {t("screen_remaining.studio.current")}
                           </Text>
@@ -264,13 +217,10 @@ const StudioAccountPage = () => {
                               setPlan.variables?.planId === plan.id
                             }
                             onClick={() => setPlan.mutate({ planId: plan.id })}
-                            sx={
+                            className={
                               plan.priceUsdPerMonth === 0
                                 ? undefined
-                                : {
-                                    borderColor: theme.vars.palette.divider,
-                                    color: theme.vars.palette.text.primary
-                                  }
+                                : "nt-studio-account-outlined-btn"
                             }
                           >
                             {plan.priceUsdPerMonth === 0 ? "Switch" : "Choose"}
@@ -287,17 +237,11 @@ const StudioAccountPage = () => {
             <Card
               variant="outlined"
               padding="comfortable"
-              sx={{
-                borderRadius: BORDER_RADIUS.lg,
-                display: "flex",
-                flexDirection: "column",
-                gap: SPACING.md,
-                gridColumn: "1 / -1"
-              }}
+              className="nt-web-studio-account-page-3294b1-sx-10"
             >
               <Eyebrow>Full workspace</Eyebrow>
               <FlexRow align="center" gap={SPACING.md} wrap>
-                <Text size="small" sx={{ flex: "1 1 240px" }}>
+                <Text size="small" className="nt-web-studio-account-page-3294b1-sx-11">
                   Workflows, apps, games, model choice, logs and every editor in
                   tabs.
                 </Text>
@@ -307,10 +251,7 @@ const StudioAccountPage = () => {
                   color="inherit"
                   startIcon={<OpenInNewRoundedIcon />}
                   onClick={() => navigate("/workspace")}
-                  sx={{
-                    borderColor: theme.vars.palette.divider,
-                    color: theme.vars.palette.text.primary
-                  }}
+                  className="nt-studio-account-outlined-btn"
                 >
                   Open the full workspace
                 </EditorButton>
@@ -321,17 +262,11 @@ const StudioAccountPage = () => {
             <Card
               variant="outlined"
               padding="comfortable"
-              sx={{
-                borderRadius: BORDER_RADIUS.lg,
-                display: "flex",
-                flexDirection: "column",
-                gap: SPACING.md,
-                gridColumn: "1 / -1"
-              }}
+              className="nt-web-studio-account-page-3294b1-sx-10"
             >
               <Eyebrow>Desktop app</Eyebrow>
               <FlexRow align="center" gap={SPACING.md} wrap>
-                <Text size="small" sx={{ flex: "1 1 240px" }}>
+                <Text size="small" className="nt-web-studio-account-page-3294b1-sx-11">
                   NodeTool for desktop is free and open source. Run local models
                   with your files on your machine.
                 </Text>
@@ -347,10 +282,7 @@ const StudioAccountPage = () => {
                       "noopener,noreferrer"
                     )
                   }
-                  sx={{
-                    borderColor: theme.vars.palette.divider,
-                    color: theme.vars.palette.text.primary
-                  }}
+                  className="nt-studio-account-outlined-btn"
                 >
                   Get NodeTool for desktop
                 </EditorButton>

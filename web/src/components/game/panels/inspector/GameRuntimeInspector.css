@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-game-runtime-inspector-e17eab-sx-1 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-game-runtime-inspector-value {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.45;
+    color: var(--nt-color-text);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

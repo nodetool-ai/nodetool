@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Shows live agent work and replays the owned run's stored activity after reload.
  *
@@ -9,8 +8,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import {
   isOperationRunning,
   operationTranscript,
@@ -18,30 +16,10 @@ import {
   type ActivityEntry
 } from "@nodetool-ai/app-runtime";
 
-import {
-  Box,
-  AlertBanner,
-  Caption,
-  Collapse,
-  FlexColumn,
-  FlexRow,
-  Label,
-  ScrollArea,
-  ShimmerText,
-  StatusPill,
-  EditorButton,
-  LoadingSpinner,
-  Text,
-  TruncatedText,
-  BORDER_RADIUS,
-  TYPOGRAPHY,
-  MOTION,
-  SPACING,
-  reducedMotion
-} from "../../ui_primitives";
+import { Box, AlertBanner, Caption, Collapse, FlexColumn, FlexRow, Label, ScrollArea, ShimmerText, StatusPill, EditorButton, LoadingSpinner, Text, TruncatedText, SPACING } from "../../ui_primitives";
 import { getToolIcon } from "../../chat/message/toolCallIcon";
 import { MessageView } from "../../chat/message/MessageView";
-import { createStyles as createChatStyles } from "../../chat/thread/ChatThreadView.styles";
+import "../../chat/thread/ChatThreadView.css";
 import { transcriptToMessages } from "./agentTranscriptMessages";
 import {
   useAppRuntimeContext,
@@ -54,6 +32,7 @@ import { replayAppRunActivity } from "../../../serverState/appRunActivity";
 import { useRunInspection } from "../../../hooks/useRunInspection";
 import { AskRunAgentButton } from "../../runs/AskRunAgentButton";
 import ReportBugButton from "../../support/ReportBugButton";
+import "./AgentActivityWidget.css";
 
 interface AgentActivityWidgetProps {
   id: string;
@@ -79,9 +58,6 @@ const sampleActivity = (t: TFunction): ReadonlyArray<ActivityEntry> => [
     result: t("i18n-next69.appBuilder.agentActivity.sample.appliedEdits")
   }
 ];
-
-const RAIL_WIDTH = 20;
-const ROW_HEIGHT = 22;
 
 /** The op names a batch call carries, from its arguments or its result text. */
 const opNames = (entry: ToolEntry): string[] => {
@@ -146,37 +122,21 @@ const ToolRow: React.FC<{ entry: ToolEntry; connected: boolean; runId?: string; 
   }, []);
 
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: `${RAIL_WIDTH}px 1fr`,
-        columnGap: SPACING.md,
-        minWidth: 0
-      }}
-    >
-      <FlexColumn align="center" sx={{ minHeight: ROW_HEIGHT }} aria-hidden>
+    <Box className="nt-web-agent-activity-widget-bd83ba-sx-1">
+      <FlexColumn align="center" className="nt-agent-activity-rail" aria-hidden>
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            width: RAIL_WIDTH,
-            height: ROW_HEIGHT,
-            flexShrink: 0,
-            color: failed
-              ? "error.main"
-              : running
-                ? "primary.main"
-                : "text.disabled",
-            "& svg": { fontSize: "1em" }
-          }}
+          data-status={failed ? "failed" : running ? "running" : "done"}
+          className="nt-web-agent-activity-widget-bd83ba-sx-2"
         >
           <Icon />
         </FlexRow>
         {connected ? (
-          <Box sx={{ flex: 1, width: "1px", bgcolor: "divider" }} />
+          <Box className="nt-web-agent-activity-widget-bd83ba-sx-3" />
         ) : null}
       </FlexColumn>
-      <Box sx={{ minWidth: 0, pb: SPACING.xs }}>
+      <Box className="nt-web-agent-activity-widget-bd83ba-sx-4">
         <FlexRow
           align="center"
           fullWidth
@@ -186,23 +146,15 @@ const ToolRow: React.FC<{ entry: ToolEntry; connected: boolean; runId?: string; 
           aria-expanded={result ? open : undefined}
           onClick={result ? toggle : undefined}
           onKeyDown={result ? onKeyDown : undefined}
-          sx={{
-            minHeight: ROW_HEIGHT,
-            borderRadius: BORDER_RADIUS.sm,
-            px: SPACING.sm,
-            ml: -SPACING.sm,
-            cursor: result ? "pointer" : "default",
-            userSelect: "none",
-            "&:hover": result ? { bgcolor: "action.hover" } : undefined,
-            "&:hover .chevron, &:focus-visible .chevron": { opacity: 1 },
-            "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }
-          }}
+          data-clickable={result ? "true" : undefined}
+          className="nt-web-agent-activity-widget-bd83ba-sx-5"
         >
           <Text
             component="span"
             size="small"
             truncate
-            sx={{ color: running ? "text.primary" : "text.secondary", minWidth: 0 }}
+            data-running={running ? "true" : undefined}
+            className="nt-web-agent-activity-widget-bd83ba-sx-6"
           >
             {running ? <ShimmerText>{entry.label}</ShimmerText> : entry.label}
           </Text>
@@ -210,34 +162,22 @@ const ToolRow: React.FC<{ entry: ToolEntry; connected: boolean; runId?: string; 
             <TruncatedText
               component="span"
               color="secondary"
-              sx={{
-                ...TYPOGRAPHY.mono.caption,
-                color: "text.secondary",
-                minWidth: 0
-              }}
+              className="nt-web-agent-activity-widget-bd83ba-sx-7"
             >
               {detail}
             </TruncatedText>
           ) : null}
-          <Box sx={{ flex: 1 }} />
+          <Box className="nt-web-agent-activity-widget-bd83ba-sx-8" />
           {failed ? (
-            <Caption component="span" sx={{ color: "error.main" }}>
+            <Caption component="span" className="nt-web-agent-activity-widget-bd83ba-sx-9">
               {t("i18n-next69.appBuilder.agentActivity.failed")}
             </Caption>
           ) : null}
           {result ? (
             <ExpandMoreIcon
-              className="chevron"
+              className="chevron nt-web-agent-activity-widget-bd83ba-sx-10"
               aria-hidden
-              sx={{
-                fontSize: "inherit",
-                color: "text.disabled",
-                flexShrink: 0,
-                opacity: open ? 1 : 0,
-                transform: open ? "rotate(180deg)" : "none",
-                transition: `${MOTION.opacity}, ${MOTION.transform}`,
-                ...reducedMotion({ transition: MOTION.none })
-              }}
+              data-open={open ? "true" : undefined}
             />
           ) : null}
         </FlexRow>
@@ -246,18 +186,7 @@ const ToolRow: React.FC<{ entry: ToolEntry; connected: boolean; runId?: string; 
             <ScrollArea
               component="pre"
               maxHeight={240}
-              sx={{
-                m: 0,
-                mt: SPACING.xs,
-                mb: SPACING.sm,
-                p: SPACING.sm,
-                borderRadius: BORDER_RADIUS.md,
-                bgcolor: "action.hover",
-                color: "text.secondary",
-                ...TYPOGRAPHY.mono.caption,
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-              }}
+              className="nt-web-agent-activity-widget-bd83ba-sx-11"
             >
               {result}
             </ScrollArea>
@@ -296,9 +225,6 @@ export const AgentActivityWidget: React.FC<AgentActivityWidgetProps> = (
   props
 ) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  // MessageView has no styles of its own: the chat list scopes them to its descendants.
-  const chatStyles = useMemo(() => createChatStyles(theme).chatMessagesList, [theme]);
   const { designMode, instanceId } = useAppRuntimeContext();
   const ref = parseBinding(props.binding);
   const operationId = ref?.kind === "execution" ? ref.operationId : null;
@@ -357,7 +283,7 @@ export const AgentActivityWidget: React.FC<AgentActivityWidgetProps> = (
       <ScrollArea ref={scroller} thin maxHeight={props.height ?? 360}>
         <FlexColumn gap={SPACING.xs} fullWidth>
           {useLive || designMode
-            ? <div css={[chatStyles, { maxWidth: "100%" }]} className="chat-messages-list">
+            ? <div className="chat-messages-list nt-agent-activity-chat-list">
                 {messages.map((message) => (
                   <MessageView
                     key={message.id}
@@ -379,7 +305,7 @@ export const AgentActivityWidget: React.FC<AgentActivityWidgetProps> = (
                 connected={shown[index + 1]?.kind === "tool"}
               />
             ) : (
-              <Box key={`text-${index}`} sx={{ width: "100%" }}>
+              <Box key={`text-${index}`} className="nt-web-agent-activity-widget-bd83ba-sx-12">
                 <MarkdownBlock text={entry.text} />
               </Box>
             )

@@ -3,27 +3,16 @@ import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { useTranslation } from "react-i18next";
 import { Puck, createUsePuck } from "@puckeditor/core";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
-import TuneIcon from "@mui/icons-material/Tune";
+import { UndoIcon, RedoIcon, TuneIcon } from "@nodetool-ai/ui/icons";
 
 import { useAppBuilderDockLayoutStore } from "../../../stores/appbuilder/useAppBuilderDockLayoutStore";
 import { DockCanvas } from "../../dock/DockCanvas";
 import { DockLayoutMenu } from "../../dock/DockLayoutMenu";
 import DockPanelHeader from "../../dock/DockPanelHeader";
 import { useDockPresentation, type DockPanelView } from "../../dock/useDockPresentation";
-import {
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  ScrollArea,
-  SPACING,
-  Toolbar,
-  ToolbarGroup,
-  ToolbarIconButton,
-  UndoRedoButtons
-} from "../../ui_primitives";
+import { EditorButton, FlexColumn, FlexRow, ScrollArea, Toolbar, ToolbarGroup, ToolbarIconButton, UndoRedoButtons } from "../../ui_primitives";
 import { appBuilderPanelRegistrations } from "./appBuilderPanels";
+import "./AppBuilderDock.css";
 
 const usePuck = createUsePuck();
 
@@ -115,7 +104,7 @@ const PropertiesPanel: React.FC = () => {
   return (
     <>
       <DockPanelHeader title={t("i18n-next8.appBuilder.dock.properties")} label={selected} />
-      <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0 }}>
+      <ScrollArea fullHeight className="nt-web-app-builder-dock-5440ab-sx-1">
         <Puck.Fields />
       </ScrollArea>
     </>
@@ -151,17 +140,17 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
     {
       id: "canvas",
       node: (
-        <FlexColumn gap={0} sx={{ flex: 1, minHeight: 0 }}>
+        <FlexColumn gap={0} className="nt-web-app-builder-dock-5440ab-sx-1">
           {canvasActions && (
             <FlexRow
               justify="flex-end"
               align="center"
-              sx={{ px: SPACING.sm, py: SPACING.xs, flexShrink: 0 }}
+              className="nt-web-app-builder-dock-5440ab-sx-2"
             >
               {canvasActions}
             </FlexRow>
           )}
-          <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0, bgcolor: "background.default" }}>
+          <ScrollArea fullHeight className="nt-web-app-builder-dock-5440ab-sx-3">
             <Puck.Preview />
           </ScrollArea>
         </FlexColumn>
@@ -170,7 +159,7 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
     {
       id: "components",
       node: (
-        <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0 }}>
+        <ScrollArea fullHeight className="nt-web-app-builder-dock-5440ab-sx-1">
           <Puck.Components />
         </ScrollArea>
       )
@@ -178,7 +167,7 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
     {
       id: "outline",
       node: (
-        <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0 }}>
+        <ScrollArea fullHeight className="nt-web-app-builder-dock-5440ab-sx-1">
           <Puck.Outline />
         </ScrollArea>
       )
@@ -205,7 +194,7 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
 
   if (barSlots) {
     return (
-      <FlexColumn ref={root} gap={0} sx={{ width: "100%", height: "100%", minHeight: 0 }}>
+      <FlexColumn ref={root} gap={0} className="nt-web-app-builder-dock-5440ab-sx-4">
         {barSlots.history && createPortal(<BarHistoryControls />, barSlots.history)}
         {barSlots.view &&
           createPortal(
@@ -230,10 +219,10 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
   }
 
   return (
-    <FlexColumn ref={root} gap={0} sx={{ width: "100%", height: "100%", minHeight: 0 }}>
+    <FlexColumn ref={root} gap={0} className="nt-web-app-builder-dock-5440ab-sx-4">
       <Toolbar>
         <HistoryControls />
-        <ToolbarGroup sx={{ marginLeft: "auto", gap: SPACING.sm }}>
+        <ToolbarGroup className="nt-web-app-builder-dock-5440ab-sx-5">
           {layoutMenu}
           {hasData && (
             <EditorButton

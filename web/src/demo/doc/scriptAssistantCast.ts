@@ -18,7 +18,7 @@ import {
   toolRunning,
   userMessage
 } from "../chat/chatCastHelpers";
-import type { ScriptTake } from "../../stores/script/ScriptStore";
+import type { ScriptTake } from "../../editor_host/script/ScriptStore";
 import { patch, scriptLine, scriptSection } from "./docCastHelpers";
 import { DOC_CAST_VERSION, type ScriptDocCast } from "./docCastTypes";
 

@@ -8,9 +8,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Shot } from "@nodetool-ai/protocol";
 
-import { applyCameraPass } from "../cameraPass";
-import { parseFdx } from "../parseFdx";
-import { verifyImportedText, type FdxVerification } from "../verifyImportedText";
+import {
+  applyCameraPass,
+  parseFdx,
+  verifyImportedText,
+  type FdxVerification
+} from "@nodetool-ai/storyboard-editor/parsers";
 
 const parsed = () =>
   parseFdx(

@@ -1,11 +1,11 @@
-import { render, fireEvent, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import type { ClipTransform } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TransformGizmoOverlay,
   cssDeltaToPositionDelta
-} from "../TransformGizmoOverlay";
+} from "@nodetool-ai/timeline-editor/preview";
 
 // jsdom ships no PointerEvent, so testing-library would otherwise drop
 // clientX/clientY. Back it with MouseEvent (which carries the coords) and a
@@ -174,9 +174,9 @@ describe("TransformGizmoOverlay", () => {
   it("opens a context menu whose flip action negates scale", () => {
     const onChange = jest.fn();
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TransformGizmoOverlay {...baseProps} onChange={onChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const polygon = container.querySelector("polygon")!;
     fireEvent.contextMenu(polygon, { clientX: 100, clientY: 50 });

@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { VideoPlayer } from "../VideoPlayer";
 
 it("uses iPhone video fullscreen and follows native dismissal", () => {
@@ -16,9 +15,9 @@ it("uses iPhone video fullscreen and follows native dismissal", () => {
   });
   try {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoPlayer />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     fireEvent.click(screen.getByRole("button", { name: "Enter fullscreen" }));
     expect(enter).toHaveBeenCalledTimes(1);

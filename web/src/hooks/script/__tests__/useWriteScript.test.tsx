@@ -16,9 +16,9 @@ jest.mock("../../../lib/websocket/rpcRequest", () => ({
   randomRequestId: () => "req-test"
 }));
 
-import { useWriteScript } from "../useWriteScript";
-import { readWriterSignature, writerSignature } from "../scriptWriteSignature";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import { useWriteScript } from "../../../editor_host/script/useWriteScript";
+import { readWriterSignature, writerSignature } from "../../../editor_host/script/scriptWriteSignature";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import {
   importedFromSubtitles,

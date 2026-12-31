@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import JobItem from "../JobItem";
 import { Job } from "../../../../stores/ApiTypes";
 import { useWorkflow } from "../../../../serverState/useWorkflow";
@@ -41,7 +40,7 @@ jest.mock("@tanstack/react-query", () => ({
 }));
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 // Test data
 const mockWorkflow = {
@@ -136,9 +135,9 @@ describe("JobItem", () => {
       ).toBeInTheDocument();
 
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <JobItem job={baseJob} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
       expect(screen.queryByRole("progressbar")).toBeNull();
     });

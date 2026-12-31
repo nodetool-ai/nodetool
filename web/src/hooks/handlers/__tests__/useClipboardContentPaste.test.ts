@@ -85,8 +85,12 @@ describe("useClipboardContentPaste", () => {
     });
 
     // Mock useAssetUpload
-    mockedUseAssetUpload.mockReturnValue({
-      uploadAsset: mockUploadAsset
+    mockedUseAssetUpload.mockImplementation((selector) => {
+      const state = { uploadAsset: mockUploadAsset };
+      if (mockIsFunction(selector)) {
+        return selector(state);
+      }
+      return state;
     });
 
     // Mock useAuth

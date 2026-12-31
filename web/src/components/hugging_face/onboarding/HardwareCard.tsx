@@ -1,25 +1,11 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import MemoryIcon from "@mui/icons-material/Memory";
-import DeveloperBoardIcon from "@mui/icons-material/DeveloperBoard";
-import {
-  Box,
-  Card,
-  Caption,
-  Chip,
-  Tooltip,
-  FlexColumn,
-  FlexRow,
-  SelectField,
-  Text,
-  BORDER_RADIUS,
-  SPACING,
-  ICON_SIZE
-} from "../../ui_primitives";
+import { MemoryIcon, DeveloperBoardIcon } from "@nodetool-ai/ui/icons";
+import { Box, Card, Caption, Chip, Tooltip, FlexColumn, FlexRow, SelectField, Text, SPACING } from "../../ui_primitives";
 import { useModelManagerStore } from "../../../stores/ModelManagerStore";
 import { ModelStat } from "../ModelStat";
 import type { HardwareProfile } from "./useHardwareProfile";
+import "./HardwareCard.css";
 
 interface HardwareCardProps {
   profile: HardwareProfile;
@@ -56,7 +42,6 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
   profile,
   dense = false
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const setVramOverrideGb = useModelManagerStore(
     (state) => state.setVramOverrideGb
@@ -84,23 +69,22 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
   const hardwareTier = profile.tier ? t(`i18n-next33.hardware.tiers.${profile.tier}`) : null;
 
   const header = (
-    <FlexRow gap={SPACING.md} align="center" sx={{ minWidth: 0 }}>
+    <FlexRow gap={SPACING.md} align="center" className="nt-web-hardware-card-c4041b-sx-1">
       <FlexRow
         align="center"
         justify="center"
-        sx={{
-          width: dense ? 36 : 44,
-          height: dense ? 36 : 44,
-          minWidth: dense ? 36 : 44,
-          borderRadius: BORDER_RADIUS.md,
-          backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-          color: theme.vars.palette.primary.main
-        }}
+        className={`nt-web-hardware-card-c4041b-sx-2${
+          dense ? " nt-web-hardware-card-c4041b-sx-2--dense" : ""
+        }`}
       >
-        <DeveloperBoardIcon sx={{ fontSize: dense ? 20 : 22 }} />
+        <DeveloperBoardIcon
+          className={`nt-web-hardware-card-icon${
+            dense ? " nt-web-hardware-card-icon--dense" : ""
+          }`}
+        />
       </FlexRow>
-      <FlexColumn sx={{ minWidth: 0 }}>
-        <FlexRow gap={SPACING.xs} align="center" sx={{ flexWrap: "wrap" }}>
+      <FlexColumn className="nt-web-hardware-card-c4041b-sx-1">
+        <FlexRow gap={SPACING.xs} align="center" wrap>
           <Text size="normal" weight={600}>
             {t("i18n-next33.hardware.yourMachine")}
           </Text>
@@ -110,13 +94,13 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
                 label={tierName(hardwareTier)}
                 compact
                 variant="outlined"
-                sx={{ cursor: "help" }}
+                className="nt-web-hardware-card-c4041b-sx-3"
               />
             </Tooltip>
           )}
         </FlexRow>
         {!dense && (
-          <Caption sx={{ opacity: 0.65, lineHeight: 1.45 }}>
+          <Caption className="nt-web-hardware-card-c4041b-sx-4">
             {t(`i18n-next33.hardware.budgetNotes.${budgetNoteKey(profile)}`)}
           </Caption>
         )}
@@ -127,12 +111,12 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
   const stats = (
     <>
       <ModelStat
-        icon={<DeveloperBoardIcon sx={{ fontSize: ICON_SIZE.xs }} />}
+        icon={<DeveloperBoardIcon size="xs" />}
         label={t("i18n-next33.hardware.gpuMemory")}
         value={gb(profile.vramGb, t("i18n-next33.hardware.unavailable"))}
       />
       <ModelStat
-        icon={<MemoryIcon sx={{ fontSize: ICON_SIZE.xs }} />}
+        icon={<MemoryIcon size="xs" />}
         label={t("i18n-next33.hardware.systemRam")}
         value={gb(profile.ramGb, t("i18n-next33.hardware.unavailable"))}
       />
@@ -145,8 +129,8 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
   );
 
   const budgetSelect = (
-    <FlexColumn gap={SPACING.micro} sx={{ minWidth: 128 }}>
-      <Caption sx={{ opacity: 0.6, whiteSpace: "nowrap" }}>
+    <FlexColumn gap={SPACING.micro} className="nt-web-hardware-card-c4041b-sx-5">
+      <Caption className="nt-web-hardware-card-c4041b-sx-6">
         {t("i18n-next33.hardware.setGpuMemory")}
       </Caption>
       <SelectField
@@ -164,24 +148,16 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
     <Card
       variant="outlined"
       padding="comfortable"
-      sx={{
-        borderRadius: BORDER_RADIUS.lg,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper
-      }}
+      className="nt-web-hardware-card-c4041b-sx-7"
     >
       {dense ? (
         <FlexColumn gap={SPACING.md}>
           {header}
-          <Caption sx={{ opacity: 0.65, lineHeight: 1.5 }}>
+          <Caption className="nt-web-hardware-card-c4041b-sx-8">
             {t(`i18n-next33.hardware.budgetNotes.${budgetNoteKey(profile)}`)}
           </Caption>
           <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-              gap: SPACING.md
-            }}
+            className="nt-web-hardware-card-c4041b-sx-9"
           >
             {stats}
           </Box>
@@ -192,10 +168,10 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
           gap={SPACING.md}
           align="center"
           justify="space-between"
-          sx={{ flexWrap: "wrap" }}
+          wrap
         >
           {header}
-          <FlexRow gap={SPACING.lg} align="center" sx={{ flexWrap: "wrap" }}>
+          <FlexRow gap={SPACING.lg} align="center" wrap>
             {stats}
             {budgetSelect}
           </FlexRow>

@@ -35,6 +35,7 @@ import {
   useBindingValue
 } from "../runtime/AppRuntimeContext";
 import { useWidgetRuntime } from "./useWidgetRuntime";
+import "./ImageComparerWidget.css";
 
 export interface ImageComparerWidgetProps {
   id: string;
@@ -84,12 +85,7 @@ const Placeholder: React.FC<{ height: number; text: string }> = ({
     align="center"
     justify="center"
     fullWidth
-    sx={{
-      height,
-      border: "1px dashed",
-      borderColor: "divider",
-      borderRadius: BORDER_RADIUS.md
-    }}
+    style={{ height }} className="nt-web-image-comparer-widget-664025-sx-1"
   >
     <Caption color="secondary">{text}</Caption>
   </FlexColumn>
@@ -135,12 +131,7 @@ export const ImageComparerWidget: React.FC<ImageComparerWidgetProps> = ({
   if (before && after) {
     return withLabel(
       <Box
-        sx={{
-          width: "100%",
-          height: boxHeight,
-          borderRadius: BORDER_RADIUS.md,
-          overflow: "hidden"
-        }}
+        style={{ height: boxHeight }} className="nt-web-image-comparer-widget-664025-sx-2"
       >
         <ImageComparer
           imageA={before}
@@ -159,7 +150,7 @@ export const ImageComparerWidget: React.FC<ImageComparerWidgetProps> = ({
         alt=""
         fit="contain"
         borderRadius={BORDER_RADIUS.md}
-        sx={{ height: boxHeight }}
+        style={{ height: boxHeight }}
       />
     );
   }

@@ -1,13 +1,18 @@
-import type { Ref } from "react";
+import type { CSSProperties, Ref } from "react";
 import { useTranslation } from "react-i18next";
-import StopIcon from "@mui/icons-material/Stop";
-import { ToolbarIconButton, BORDER_RADIUS, MOTION } from "../../ui_primitives";
+import { StopIcon } from "@nodetool-ai/ui/icons";
+import { ToolbarIconButton } from "../../ui_primitives";
 import { SEND_BUTTON_SIZE } from "./MediaChatComposer.styles";
+import "./StopGenerationButton.css";
 
 interface StopGenerationButtonProps {
   onClick: () => void;
   ref?: Ref<HTMLButtonElement>;
 }
+
+const BUTTON_SIZE_STYLE = {
+  "--nt-send-button-size": `${SEND_BUTTON_SIZE}px`
+} as CSSProperties;
 
 export function StopGenerationButton({
   onClick,
@@ -21,25 +26,8 @@ export function StopGenerationButton({
       tooltip={t("i18n-next22.chat.composer.stopGeneration")}
       onClick={onClick}
       nodrag={false}
-      sx={(theme) => ({
-        width: SEND_BUTTON_SIZE,
-        height: SEND_BUTTON_SIZE,
-        padding: 0,
-        borderRadius: BORDER_RADIUS.circle,
-        backgroundColor: theme.vars.palette.grey[600],
-        color: theme.vars.palette.text.primary,
-        transition: `${MOTION.background}, ${MOTION.transform}`,
-        boxShadow: "none",
-        "&:hover": {
-          backgroundColor: theme.vars.palette.grey[600]
-        },
-        "&:active": {
-          transform: "translateY(1px)"
-        },
-        "&:disabled": {
-          opacity: 0.5
-        }
-      })}
+      className="stop-generation-button"
+      style={BUTTON_SIZE_STYLE}
     />
   );
 }

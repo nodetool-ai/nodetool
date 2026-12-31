@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CodeProperty — Monaco editor for a node's inline `code` property.
  *
@@ -7,11 +6,9 @@
  * was edited with syntax highlighting on the canvas and without it in the
  * inspector. This component closes that gap.
  */
-import { css } from "@emotion/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as monaco from "monaco-editor";
-import { useTheme } from "@mui/material/styles";
 
 import PropertyLabel from "../node/PropertyLabel";
 import { PropertyProps } from "../node/PropertyInput";
@@ -19,15 +16,11 @@ import TextEditorModal from "./TextEditorModal";
 import ConnectedBadge from "./ConnectedBadge";
 import isEqual from "../../utils/isEqual";
 import {
-  BORDER_RADIUS,
   CopyButton,
   LoadingSpinner,
-  SPACING,
-  ToolbarIconButton,
-  Z_INDEX,
-  getSpacingPx
+  ToolbarIconButton
 } from "../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import { EditorActivationCover, cn } from "../editor_ui";
 import {
   useMonacoEditor,
@@ -40,6 +33,7 @@ import { useUndoGroup } from "../../hooks/useUndoGroup";
 import { useNodes } from "../../contexts/NodeContext";
 import { getCodeNodeLanguage, isCodeNode } from "../node/codeNodeUi";
 import { isString } from "../../utils/typePredicates";
+import "./CodeProperty.css";
 
 const EDITOR_OPTIONS = {
   minimap: { enabled: false },
@@ -73,7 +67,6 @@ const CodeProperty = ({
   onPropertyContextMenu
 }: PropertyProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const id = `code-${property.name}-${propertyIndex}`;
   const storeValue = isString(value) ? value : "";
   const language = getCodeNodeLanguage(nodeType);
@@ -169,95 +162,31 @@ const CodeProperty = ({
     [onChange, onChangeComplete]
   );
 
-  const inspectorToolbarActionSx = useMemo(
-    () => ({
-      color: theme.vars.palette.text.primary,
-      "& svg": { fontSize: "var(--fontSizeNormal)" }
-    }),
-    [theme]
-  );
-
   const editorActions = useMemo(
     () => (
       <>
         {showExpandEditor && (
           <ToolbarIconButton
-            className="inspector-supplemental-action"
+            className="inspector-supplemental-action nt-code-inspector-action"
             tooltip={t("i18n-next63.properties.openEditor")}
             icon={<OpenInFullIcon />}
             onClick={toggleExpand}
             size="small"
-            sx={inspectorToolbarActionSx}
           />
         )}
         <CopyButton
-          className="inspector-supplemental-action"
+          className="inspector-supplemental-action nt-code-inspector-action"
           value={code}
           buttonSize="small"
-          sx={inspectorToolbarActionSx}
         />
       </>
     ),
-    [code, inspectorToolbarActionSx, showExpandEditor, t, toggleExpand]
+    [code, showExpandEditor, t, toggleExpand]
   );
 
   useInspectorHeaderSupplementalRegistration(
     editorActions,
     isInspector === true
-  );
-
-  const styles = useMemo(
-    () =>
-      css({
-        ".property-row": {
-          position: "relative",
-          display: "flex",
-          flexDirection: "column",
-          gap: getSpacingPx(SPACING.xs)
-        },
-        ".code-action-buttons": {
-          position: "absolute",
-          right: 0,
-          top: "-3px",
-          opacity: 0.8,
-          zIndex: Z_INDEX.dropdown
-        },
-        ".code-action-buttons .MuiIconButton-root": {
-          margin: `0 0 0 ${theme.spacing(SPACING.sm)}`,
-          padding: 0
-        },
-        ".code-action-buttons .MuiIconButton-root svg": {
-          fontSize: "var(--fontSizeSmall)"
-        },
-        ".editor-wrapper": {
-          position: "relative",
-          height: isInspector ? "320px" : "160px",
-          overflow: "hidden",
-          backgroundColor: "var(--palette-grey-600)",
-          border: "1px solid var(--palette-grey-500)",
-          borderRadius: BORDER_RADIUS.sm
-        },
-        ".editor-wrapper:focus-within": {
-          borderColor: "var(--palette-grey-400)"
-        },
-        ".editor-loading, .editor-error, .editor-placeholder": {
-          height: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: "var(--fontSizeSmaller)",
-          color: "var(--palette-text-secondary)"
-        },
-        ".editor-placeholder": {
-          padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-          fontFamily: theme.fontFamily2,
-          whiteSpace: "pre-wrap",
-          overflow: "hidden",
-          alignItems: "flex-start",
-          cursor: "text"
-        }
-      }),
-    [isInspector, theme]
   );
 
   if (isConnected) {
@@ -274,7 +203,10 @@ const CodeProperty = ({
   }
 
   return (
-    <div className="code-property" css={styles}>
+    <div
+      className="code-property"
+      data-inspector={isInspector ? "true" : "false"}
+    >
       <div
         className="property-row"
         onMouseEnter={() => setIsHovered(true)}

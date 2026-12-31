@@ -1,10 +1,8 @@
 import { memo, useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import { AddOutlinedIcon as AddIcon, ArrowDropDownIcon } from "@nodetool-ai/ui/icons";
 
-import { CONTROL, EditorButton, EditorMenu, EditorMenuItem, SPACING, ToolbarIconButton } from "../../ui_primitives";
-
-const ICON_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, color: "text.secondary", "& svg": { fontSize: "1.1em" } } as const;
+import { EditorButton, EditorMenu, EditorMenuItem, ToolbarIconButton } from "../../ui_primitives";
+import "./InspectorAddMenu.css";
 
 export interface InspectorAddOption {
   readonly value: string;
@@ -35,9 +33,9 @@ function InspectorAddMenu({ label, options, onSelect, disabled, variant = "butto
   const inactive = disabled || options.length === 0;
   return <>
     {variant === "icon" ? <ToolbarIconButton icon={<AddIcon />} tooltip={inactive ? "" : label} ariaLabel={label} disabled={inactive} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
-      sx={ICON_SX} onKeyDown={stopKeyToggle} onClick={(event) => { event.stopPropagation(); setAnchor(event.currentTarget); }} /> : <EditorButton variant="text" disabled={inactive} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+      className="nt-inspector-add-menu-icon" onKeyDown={stopKeyToggle} onClick={(event) => { event.stopPropagation(); setAnchor(event.currentTarget); }} /> : <EditorButton variant="text" disabled={inactive} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
       startIcon={<AddIcon />} endIcon={<ArrowDropDownIcon />}
-      sx={{ alignSelf: "flex-start", color: "text.secondary", "&:hover": { color: "text.primary" } }}
+      className="nt-web-inspector-add-menu-9a159f-sx-1"
       onClick={(event) => setAnchor(event.currentTarget)}>{label}</EditorButton>}
     <EditorMenu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} onClick={stopToggle} onKeyDown={stopKeyToggle}
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }} transformOrigin={{ vertical: "top", horizontal: "left" }}>

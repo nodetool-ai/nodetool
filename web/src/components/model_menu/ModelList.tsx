@@ -1,7 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-
 import React, { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,15 +10,10 @@ import {
   Chip,
   CONTROL,
   SectionHeader,
-  TYPOGRAPHY,
-  selectableRowStyles,
-  selectedRowStyles,
   SPACING,
-  ListItemButton,
   VirtualList
 } from "../ui_primitives";
-import DownloadIcon from "@mui/icons-material/Download";
-import CheckIcon from "@mui/icons-material/Check";
+import { DownloadIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import FavoriteStar from "./FavoriteStar";
 import DefaultModelPin from "./DefaultModelPin";
 import RecommendedDownloadRow from "./shared/RecommendedDownloadRow";
@@ -42,7 +33,7 @@ import {
 } from "../../utils/modelNormalization";
 import { getProviderDisplayName } from "../../utils/providerDisplay";
 
-import type { Theme } from "@mui/material/styles";
+import "./ModelList.css";
 
 // Rows are spaced 2px apart so neighbouring hover and selection fills do not
 // touch.
@@ -50,6 +41,7 @@ const ROW_GAP = 2;
 const ROW_HEIGHT = CONTROL.height.md + ROW_GAP;
 const DOWNLOAD_ROW_HEIGHT = 48;
 const SECTION_HEADER_HEIGHT = 36;
+const VIRTUAL_OVERSCAN_LARGE = 50;
 const FULL_HEIGHT_STYLE: React.CSSProperties = { height: "100%" };
 
 /** A short note on one model row, with the reason in its tooltip. */
@@ -69,61 +61,6 @@ type ListRow<TModel> =
   | { kind: "downloadHeader" }
   | { kind: "download"; model: DownloadableModel };
 
-const ROW_SX = {
-  width: "100%",
-  height: CONTROL.height.md,
-  gap: SPACING.md,
-  px: SPACING.md,
-  py: 0
-} as const;
-const NAME_SX = {
-  ...TYPOGRAPHY.sans.label,
-  color: "text.primary",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  minWidth: 0,
-  flex: "0 1 auto"
-} as const;
-const DETAIL_SX = {
-  color: "text.secondary",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  minWidth: 0,
-  flex: "1 1 0"
-} as const;
-
-const listStyles = (theme: Theme) =>
-  css({
-    "& .model-menu__model-item": selectableRowStyles(theme),
-    "& .model-menu__model-item.is-unavailable": {
-      cursor: "not-allowed"
-    },
-    "& .model-menu__model-item.is-unavailable .model-name, & .model-menu__model-item.is-unavailable .model-detail":
-      {
-        color: theme.vars.palette.text.disabled
-      },
-    // Mouse only: the star and pin are revealed on hover or keyboard focus.
-    // iOS Safari reads a tap on a row whose content changes on hover as the
-    // hover and drops the click, so on touch they stay visible and the row
-    // selects on one tap.
-    "@media (hover: hover)": {
-      "& .model-menu__model-item:hover .favorite-star, & .model-menu__model-item.is-active .favorite-star":
-        {
-          opacity: 1
-        },
-      "& .model-menu__model-item:hover .default-pin, & .model-menu__model-item.is-active .default-pin":
-        {
-          opacity: 1
-        }
-    },
-    "& .model-menu__model-item.is-current .model-name": {
-      fontWeight: 600
-    },
-    "& .model-menu__model-item.is-active": selectedRowStyles(theme)
-  });
-
 /**
  * HighlightedModelName - Memoized component for highlighting search term in model name.
  * Uses useMemo to avoid creating RegExp on every render.
@@ -131,8 +68,7 @@ const listStyles = (theme: Theme) =>
 const HighlightedModelName = memo<{
   name: string;
   searchTerm: string;
-  primaryColor: string;
-}>(({ name, searchTerm, primaryColor }) => {
+}>(({ name, searchTerm }) => {
   const highlightedName = useMemo(() => {
     if (!searchTerm || !name) {
       return { parts: [{ text: name, isMatch: false }] };
@@ -155,7 +91,7 @@ const HighlightedModelName = memo<{
         part.isMatch ? (
           <span
             key={`${name}-${i}-${part.text}`}
-            style={{ color: primaryColor, fontWeight: 600 }}
+            className="nt-model-name-match"
           >
             {part.text}
           </span>
@@ -250,7 +186,6 @@ function ModelList<TModel extends ModelSelectorModel>({
   const { t } = useTranslation();
   const isFavorite = useModelPreferencesStore((s) => s.isFavorite);
   const getAvailability = useModelAvailability();
-  const theme = useTheme();
 
   const handleOpenSettings = useCallback(() => {
     openSettingsTab("providers");
@@ -316,6 +251,24 @@ function ModelList<TModel extends ModelSelectorModel>({
     [models, onSelect]
   );
 
+  const handleModelKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      if (
+        event.target === event.currentTarget &&
+        (event.key === "Enter" || event.key === " ")
+      ) {
+        event.preventDefault();
+        const target = event.currentTarget;
+        const index = Number(target.dataset.index);
+        const available = target.dataset.available === "true";
+        if (available && models[index]) {
+          onSelect(models[index]);
+        }
+      }
+    },
+    [models, onSelect]
+  );
+
   const renderRow = useCallback(
     ({ m, index }: { m: TModel; index: number }) => {
       const fav = isFavorite(m.provider || "", m.id || "");
@@ -352,8 +305,9 @@ function ModelList<TModel extends ModelSelectorModel>({
       const badge = rowBadge?.(m) ?? null;
       return (
         <Tooltip disableInteractive title={tooltipTitle}>
-          <ListItemButton
-            disableRipple
+          <Box
+            role="button"
+            tabIndex={available ? 0 : -1}
             className={`model-menu__model-item ${
               available ? "" : "is-unavailable"
             } ${fav ? "is-favorite" : ""} ${isActive ? "is-active" : ""} ${
@@ -365,52 +319,46 @@ function ModelList<TModel extends ModelSelectorModel>({
             data-index={index}
             data-available={available}
             onClick={handleModelClick}
-            sx={ROW_SX}
+            onKeyDown={handleModelKeyDown}
           >
             <FlexRow
               gap={SPACING.md}
               align="baseline"
-              sx={{ flex: 1, minWidth: 0, overflow: "hidden" }}
+              className="nt-web-model-list-d21894-sx-1"
             >
               {isCurrent && (
                 <CheckIcon
-                  className="model-current-check"
+                  className="model-current-check nt-web-model-list-d21894-sx-2"
                   titleAccess={t("screen_modelMenu.currentModel")}
                   fontSize="small"
-                  sx={{
-                    color: "primary.main",
-                    flexShrink: 0,
-                    alignSelf: "center"
-                  }}
                 />
               )}
-              <Box component="span" className="model-name" sx={NAME_SX}>
+              <Box component="span" className="model-name">
                 <HighlightedModelName
                   name={m.path || m.name}
                   searchTerm={searchTerm}
-                  primaryColor={theme.vars.palette.primary.main}
                 />
               </Box>
               {detail && (
-                <Caption className="model-detail" sx={DETAIL_SX}>
+                <Caption className="model-detail">
                   {detail}
                 </Caption>
               )}
               {badge && (
                 <Tooltip title={badge.tooltip} placement="top">
                   <Chip
-                    className="model-row-badge"
+                    className="model-row-badge nt-web-model-list-d21894-sx-3"
                     label={badge.label}
                     compact
                     color={badge.color}
                     tabIndex={0}
                     aria-label={`${badge.label}: ${badge.tooltip}`}
-                    sx={{ flexShrink: 0, alignSelf: "center" }}
+                   
                   />
                 </Tooltip>
               )}
             </FlexRow>
-            <FlexRow gap={0} align="center" sx={{ flexShrink: 0 }}>
+            <FlexRow gap={0} align="center" className="nt-web-model-list-d21894-sx-4">
               <FavoriteStar provider={m.provider} id={m.id} size="small" />
               <DefaultModelPin
                 modelType={modelType}
@@ -440,17 +388,17 @@ function ModelList<TModel extends ModelSelectorModel>({
                 placement="top"
               >
                 <Chip
-                  className={`badge-execution badge-${execution.kind}`}
+                  className={`badge-execution badge-${execution.kind} nt-web-model-list-d21894-sx-4`}
                   label={execution.label}
                   compact
                   color={executionColor(execution)}
                   tabIndex={0}
                   aria-label={t("screen_modelMenu.executionStatusLabel", { label: execution.label, reason: execution.reason ?? execution.label })}
-                  sx={{ flexShrink: 0 }}
+                 
                 />
               </Tooltip>
             )}
-          </ListItemButton>
+          </Box>
         </Tooltip>
       );
     },
@@ -459,8 +407,8 @@ function ModelList<TModel extends ModelSelectorModel>({
       getAvailability,
       activeIndex,
       handleModelClick,
+      handleModelKeyDown,
       searchTerm,
-      theme.vars.palette.primary.main,
       modelType,
       onModelDownload,
       downloadTargetLabel,
@@ -485,13 +433,13 @@ function ModelList<TModel extends ModelSelectorModel>({
                 <Tooltip
                   title={t("screen_modelMenu.downloadsLandOn", { target: downloadTargetLabel })}
                 >
-                  <Caption sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
+                  <Caption className="nt-web-model-list-d21894-sx-6">
                     {t("screen_modelMenu.toTarget", { target: downloadTargetLabel })}
                   </Caption>
                 </Tooltip>
               )
             }
-            sx={{ px: SPACING.md, height: "100%", alignItems: "flex-end" }}
+            className="nt-web-model-list-d21894-sx-5"
           />
         );
       }
@@ -511,7 +459,7 @@ function ModelList<TModel extends ModelSelectorModel>({
   );
 
   return (
-    <Box sx={{ height: "100%", minHeight: 320, overflow: "hidden" }}>
+    <Box className="nt-web-model-list-d21894-sx-7">
       {flatRows.length === 0 ? (
         searchTerm.trim().length > 0 ? (
           <EmptyState
@@ -542,19 +490,11 @@ function ModelList<TModel extends ModelSelectorModel>({
         )
       ) : (
         <VirtualList
-          css={listStyles(theme)}
-          className="model-menu__models-list"
+          className="model-menu__models-list nt-web-model-list-d21894-sx-8"
           direction="both"
-          sx={{
-            height: "100%",
-            width: "100%",
-            minHeight: 320,
-            px: SPACING.sm,
-            py: SPACING.xs
-          }}
           items={flatRows}
           estimateSize={estimateSize}
-          overscan={theme.virtualScroll.overscan.large}
+          overscan={VIRTUAL_OVERSCAN_LARGE}
           getItemKey={getItemKey}
           getItemProps={getItemProps}
           scrollToIndex={scrollToIndex}

@@ -1,17 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DRAG_DATA_MIME } from "../../../lib/dragdrop";
 
 // Mocks
-jest.mock("../../themes/ThemeNodetool", () => ({
-  __esModule: true,
-  default: {
-    palette: {},
-    fontSizeNormal: "",
-    fontFamily1: "",
-    fontSizeSmall: "",
-    fontSizeSmaller: ""
-  }
-}));
 jest.mock("../../../config/data_types", () => ({}));
 jest.mock("../../../contexts/NodeContext", () => ({
   useOptionalNodes: jest.fn((selector) => {
@@ -47,58 +38,14 @@ jest.mock("../../asset_viewer/Model3DViewer", () => ({
   )
 }));
 
-// Mock the MUI theme hook
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => ({
-    vars: {
-      palette: {
-        grey: {
-          100: "#f5f5f5",
-          400: "#bdbdbd",
-          500: "#9e9e9e",
-          600: "#757575",
-          800: "#424242",
-          900: "#212121"
-        },
-        primary: {
-          main: "#1976d2"
-        },
-        action: {
-          hover: "rgba(0, 0, 0, 0.04)"
-        },
-        text: {
-          primary: "#fff",
-          secondary: "#bdbdbd"
-        },
-        common: {
-          white: "#fff",
-          black: "#000"
-        },
-        background: {
-          paper: "#424242",
-          default: "#303030"
-        }
-      }
-    },
-    fontFamily1: "Arial",
-    fontSizeSmaller: "var(--fontSizeSmaller)",
-    fontSizeNormal: "14px",
-    fontSizeSmall: "12px",
-    spacing: (value: number) => `${value * 8}px`
-  })
-}));
-
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import Model3DProperty from "../Model3DProperty";
 
 // DropZone reads the theme through `sx`, which takes it from the provider.
 const renderProperty = (props: Partial<typeof defaultProps> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Model3DProperty {...defaultProps} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const defaultProps = {

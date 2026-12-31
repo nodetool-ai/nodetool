@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { createTopDownRoomGame } from "@nodetool-ai/game-runtime";
 import type { GameDocument } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import GameAssetBrowser from "../panels/assets/GameAssetBrowser";
 
 const mockBase = createTopDownRoomGame("asset-browser");
@@ -52,10 +51,10 @@ function setup() {
   const onOps = jest.fn();
   const onSelectEntity = jest.fn();
   const onAskAssistant = jest.fn();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <GameAssetBrowser gameId="game-1" document={mockDocument} runServerEdit={runServerEdit} onOps={onOps}
       onSelectEntity={onSelectEntity} onAskAssistant={onAskAssistant} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   return { runServerEdit, onOps, onSelectEntity, onAskAssistant, user: userEvent.setup() };
 }
 

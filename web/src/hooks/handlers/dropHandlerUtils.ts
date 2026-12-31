@@ -38,7 +38,7 @@ export const isNodetoolWorkflowJson = (
 };
 
 export const useFileHandlers = () => {
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
   const createWorkflow = useWorkflowManager((state) => state.create);
   const { createNode, addNode, workflow } = useNodes((state) => ({
     createNode: state.createNode,

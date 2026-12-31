@@ -1,7 +1,8 @@
 import { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { SettingsDestination } from "../../stores/SettingsPageStore";
-import { Box, SPACING } from "../ui_primitives";
+import { Box } from "../ui_primitives";
+import "./SettingsSidebar.css";
 
 const CATEGORY_KEYS: Record<string, string> = {
   Workspace: "screens4_6.settings.sidebar.categories.workspace",
@@ -270,12 +271,7 @@ const SettingsSidebar = ({
               key={group.label}
               role="group"
               aria-label={group.label}
-              sx={{
-                mt: SPACING.md,
-                pt: SPACING.xs,
-                borderTop: 1,
-                borderColor: "divider"
-              }}
+              className="nt-web-settings-sidebar-0872d8-sx-1"
             >
               <p className="settings-sidebar-category">
                 <span className="settings-sidebar-category-label">

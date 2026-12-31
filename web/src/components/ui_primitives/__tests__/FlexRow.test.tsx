@@ -1,16 +1,14 @@
+import { ThemeRoot, FlexRow } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { FlexRow } from "../FlexRow";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
 
 describe("FlexRow", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -34,7 +32,7 @@ describe("FlexRow", () => {
     );
     
     const flexRow = firstElement(container);
-    expect(flexRow).toHaveStyle({ display: "flex", flexDirection: "row" });
+    expect(flexRow).toHaveClass("nt-flex-row", "nt-gap-sm");
   });
 
   it("applies full width when specified", () => {
@@ -45,7 +43,7 @@ describe("FlexRow", () => {
     );
     
     const flexRow = firstElement(container);
-    expect(flexRow).toHaveStyle({ width: "100%" });
+    expect(flexRow).toHaveClass("nt-flex-row", "nt-full-width");
   });
 
   it("applies custom alignment and justification", () => {
@@ -56,10 +54,7 @@ describe("FlexRow", () => {
     );
     
     const flexRow = firstElement(container);
-    expect(flexRow).toHaveStyle({ 
-      alignItems: "center",
-      justifyContent: "space-between"
-    });
+    expect(flexRow).toHaveClass("nt-align-center", "nt-justify-between");
   });
 
   it("enables wrapping when specified", () => {
@@ -70,6 +65,6 @@ describe("FlexRow", () => {
     );
     
     const flexRow = firstElement(container);
-    expect(flexRow).toHaveStyle({ flexWrap: "wrap" });
+    expect(flexRow).toHaveClass("nt-flex-wrap");
   });
 });

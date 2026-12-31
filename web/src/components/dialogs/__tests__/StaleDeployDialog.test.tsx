@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useStaleDeployStore } from "../../../stores/StaleDeployStore";
 import { reloadIntoNewDeploy } from "../../../lib/staleDeployPrompt";
 import StaleDeployDialog from "../StaleDeployDialog";
@@ -13,9 +12,9 @@ jest.mock("../../../lib/staleDeployPrompt", () => ({
 
 function renderDialog(): void {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StaleDeployDialog />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

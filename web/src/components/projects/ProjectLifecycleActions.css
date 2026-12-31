@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-project-lifecycle-actions-3e5bde-sx-1 {
+    display: contents;
+  }
+
+  .nt-web-project-lifecycle-actions-3e5bde-sx-2 {
+    margin: 0;
+    padding-left: var(--nt-space-lg);
+  }
+
+  .nt-web-project-lifecycle-actions-3e5bde-sx-3 {
+    overflow-wrap: anywhere;
+  }
+}

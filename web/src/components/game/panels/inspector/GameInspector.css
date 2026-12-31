@@ -1,0 +1,34 @@
+@layer nt.editors {
+  .nt-web-game-inspector-a3c7f0-sx-1 {
+    min-height: 0;
+    height: 100%;
+  }
+
+  .nt-web-game-inspector-a3c7f0-sx-2 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-game-inspector-a3c7f0-sx-3 {
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-game-inspector-a3c7f0-sx-4 {
+    min-height: 0;
+    overflow-y: auto;
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-game-inspector-a3c7f0-sx-5 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-game-inspector-a3c7f0-sx-6 {
+    padding-top: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-sm);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+}

@@ -2,28 +2,15 @@ import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useReactFlow } from "@xyflow/react";
 import { shallow } from "zustand/shallow";
-import { useTheme } from "@mui/material/styles";
 
 import {
   ToolbarDivider,
   ToolbarIconButton,
   EditorMenu,
   MenuItemPrimitive,
-  CONTROL,
   FloatingToolbar
 } from "../ui_primitives";
-import CopyAllIcon from "@mui/icons-material/CopyAll";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PowerSettingsNewIcon from "@mui/icons-material/PowerSettingsNew";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import GroupRemoveIcon from "@mui/icons-material/GroupRemove";
-import SearchIcon from "@mui/icons-material/Search";
-import FilterListIcon from "@mui/icons-material/FilterList";
-import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
-import DataArrayIcon from "@mui/icons-material/DataArray";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { CopyAllIcon, DeleteOutlineIcon as DeleteIcon, PlayArrowIcon, PowerSettingsNewIcon, MoreVertIcon, GroupRemoveIcon, SearchIcon, FilterListIcon, SwapHorizIcon, DataArrayIcon, EditOutlinedIcon as EditIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useDuplicateNodes } from "../../hooks/useDuplicate";
 import { useNodes } from "../../contexts/NodeContext";
@@ -34,21 +21,14 @@ import { useRemoveFromGroup } from "../../hooks/nodes/useRemoveFromGroup";
 import { useRunFromHere } from "../../hooks/nodes/useRunFromHere";
 import { useChatAboutNodes } from "../../hooks/nodes/useChatAboutNodes";
 import { openPageTab } from "../workspace/openPageTab";
+import "./NodeToolButtons.css";
 
 interface NodeToolbarProps {
   nodeId: string | null;
 }
 
-const BUTTON_BOX = {
-  width: CONTROL.height.sm,
-  height: CONTROL.height.sm,
-  borderRadius: CONTROL.radius
-} as const;
-const ICON_SX = { fontSize: 18 } as const;
-
 const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { getNode } = useReactFlow();
   const { deleteNode, updateNodeData, selectNodesByType, toggleBypass } = useNodes(
     (state) => ({
@@ -140,29 +120,16 @@ const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
 
   return (
     <>
-      <FloatingToolbar className="node-toolbar" sx={{ marginBottom: 2 }}>
+      <FloatingToolbar className="node-toolbar nt-web-node-tool-buttons-6122b4-sx-1">
         <ToolbarIconButton
           title={isWorkflowRunning ? t("screen_editor.nodeTools.running") : t("screen_editor.nodeTools.runNode")}
-          className="nodrag"
+          className="nodrag nt-web-node-tool-buttons-btn nt-web-node-tool-buttons-run"
           onClick={runFromHere}
           tabIndex={-1}
           disabled={isWorkflowRunning}
           size="small"
-          sx={{
-            ...BUTTON_BOX,
-            backgroundColor: theme.vars.palette.primary.main,
-            color: theme.vars.palette.primary.contrastText,
-            "&:hover": {
-              backgroundColor: theme.vars.palette.primary.light,
-              color: theme.vars.palette.primary.contrastText
-            },
-            "&.Mui-disabled": {
-              backgroundColor: theme.vars.palette.background.paper,
-              color: theme.vars.palette.grey[500]
-            }
-          }}
         >
-          <PlayArrowIcon sx={ICON_SX} />
+          <PlayArrowIcon size="md" />
         </ToolbarIconButton>
 
         <ToolbarDivider />
@@ -175,17 +142,14 @@ const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
             </>
           }
           ariaLabel={isBypassed ? t("screen_editor.nodeTools.enableNode") : t("screen_editor.nodeTools.disableNode")}
-          className="nodrag"
+          className="nodrag nt-web-node-tool-buttons-btn nt-web-node-tool-buttons-bypass"
+          data-bypassed={isBypassed ? "true" : undefined}
           onClick={handleToggleBypass}
           tabIndex={-1}
           active={isBypassed}
           size="small"
-          sx={{
-            ...BUTTON_BOX,
-            ...(isBypassed && { color: theme.vars.palette.warning.main })
-          }}
         >
-          <PowerSettingsNewIcon sx={ICON_SX} />
+          <PowerSettingsNewIcon size="md" />
         </ToolbarIconButton>
 
         <ToolbarIconButton
@@ -195,37 +159,34 @@ const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
             </>
           }
           ariaLabel={t("screen_editor.nodeTools.duplicate")}
-          className="nodrag"
+          className="nodrag nt-web-node-tool-buttons-btn"
           onClick={handleDuplicateNodes}
           tabIndex={-1}
           size="small"
-          sx={BUTTON_BOX}
         >
-          <CopyAllIcon sx={ICON_SX} />
+          <CopyAllIcon size="md" />
         </ToolbarIconButton>
 
         <ToolbarIconButton
           title={t("screen_editor.nodeChat.chatAboutNode")}
           ariaLabel={t("screen_editor.nodeChat.chatAboutNode")}
-          className="nodrag"
+          className="nodrag nt-web-node-tool-buttons-btn"
           onClick={handleChatAboutNode}
           tabIndex={-1}
           size="small"
-          sx={BUTTON_BOX}
         >
-          <ForumOutlinedIcon sx={ICON_SX} />
+          <ForumOutlinedIcon size="md" />
         </ToolbarIconButton>
 
         <ToolbarIconButton
           title={t("screen_editor.nodeTools.moreActions")}
-          className="nodrag"
+          className="nodrag nt-web-node-tool-buttons-btn"
           onClick={handleOpenDropdown}
           tabIndex={-1}
           active={dropdownOpen}
           size="small"
-          sx={BUTTON_BOX}
         >
-          <MoreVertIcon sx={ICON_SX} />
+          <MoreVertIcon size="md" />
         </ToolbarIconButton>
       </FloatingToolbar>
 
@@ -241,7 +202,7 @@ const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
           vertical: "top",
           horizontal: "right",
         }}
-        paperSx={{ minWidth: 200 }}
+        slotProps={{ paper: { style: { minWidth: 200 } } }}
       >
         {isInGroup && (
           <MenuItemPrimitive

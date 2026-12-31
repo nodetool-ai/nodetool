@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../TimelineStore";
-import {
-  buildPastedClips,
-  clearClipClipboard,
-  copyClipsToClipboard
-} from "../clipboardOps";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { createClipClipboard } from "@nodetool-ai/timeline-editor/stores";
+
+const clipboard = createClipClipboard();
 
 function linkedPair() {
   const videoTrack = makeTrack({ type: "video", name: "Video" });
@@ -28,13 +26,13 @@ function linkedPair() {
 }
 
 describe("clipboard links", () => {
-  beforeEach(clearClipClipboard);
+  beforeEach(clipboard.clear);
 
   it("gives a pasted pair a shared link distinct from its originals", () => {
     const { tracks, clips } = linkedPair();
-    copyClipsToClipboard(clips);
+    clipboard.copy(clips);
 
-    const pasted = buildPastedClips(tracks, 2000);
+    const pasted = clipboard.paste(tracks, 2000);
 
     expect(pasted).toHaveLength(2);
     expect(pasted[0].linkId).toBeDefined();
@@ -48,9 +46,9 @@ describe("clipboard links", () => {
 
   it("pastes one half of a linked pair without a link", () => {
     const { tracks, clips } = linkedPair();
-    copyClipsToClipboard([clips[0]]);
+    clipboard.copy([clips[0]]);
 
-    const pasted = buildPastedClips(tracks, 2000);
+    const pasted = clipboard.paste(tracks, 2000);
 
     expect(pasted).toHaveLength(1);
     expect(pasted[0].linkId).toBeUndefined();
@@ -58,10 +56,10 @@ describe("clipboard links", () => {
 
   it("drops the link when its partner has no compatible destination track", () => {
     const { clips } = linkedPair();
-    copyClipsToClipboard(clips);
+    clipboard.copy(clips);
     const destination = makeTrack({ type: "video", name: "Destination" });
 
-    const pasted = buildPastedClips([destination], 2000);
+    const pasted = clipboard.paste([destination], 2000);
 
     expect(pasted).toHaveLength(1);
     expect(pasted[0].mediaType).toBe("video");
@@ -71,10 +69,10 @@ describe("clipboard links", () => {
 
   it("creates independent linked pairs on repeated pastes", () => {
     const { tracks, clips } = linkedPair();
-    copyClipsToClipboard(clips);
+    clipboard.copy(clips);
 
-    const first = buildPastedClips(tracks, 2000);
-    const second = buildPastedClips(tracks, 4000);
+    const first = clipboard.paste(tracks, 2000);
+    const second = clipboard.paste(tracks, 4000);
 
     expect(first).toHaveLength(2);
     expect(second).toHaveLength(2);
@@ -89,8 +87,8 @@ describe("clipboard links", () => {
     const { tracks, clips } = linkedPair();
     const store = createTimelineStore();
     store.setState({ tracks, clips });
-    copyClipsToClipboard(clips);
-    const pasted = buildPastedClips(tracks, 2000);
+    clipboard.copy(clips);
+    const pasted = clipboard.paste(tracks, 2000);
     store.getState().addClips(pasted);
 
     store.getState().moveSelectedClips(pasted[0].id, new Set([pasted[0].id]), 500);

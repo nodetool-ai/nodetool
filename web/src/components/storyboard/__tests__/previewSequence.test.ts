@@ -2,12 +2,12 @@
  * @jest-environment node
  */
 import type { Shot } from "@nodetool-ai/protocol";
-import type { StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
+import type { StoryboardBoard } from "../../../editor_host/storyboard/StoryboardStore";
 import {
   buildPreviewSequence,
   previewDimensions,
   previewSignature
-} from "../previewSequence";
+} from "@nodetool-ai/storyboard-editor/previewSequence";
 
 const shot = (overrides: Partial<Shot>): Shot => ({
   type: "shot",

@@ -173,7 +173,7 @@ export default function AppInstanceManager({
   const outerError = (action === null ? error : null) ?? list.error?.message;
   return (
     <FlexColumn gap={SPACING.sm} padding={SPACING.lg}>
-      <FlexRow gap={SPACING.sm} align="center" sx={{ flexWrap: "wrap" }}>
+      <FlexRow gap={SPACING.sm} align="center" wrap>
         <SelectField
           label={t("i18n-cont-appbuilder-10.instances.appInstance")}
           value={instance.id}

@@ -1,4 +1,4 @@
-import { adjustmentFilter, outpaintPadding } from "../shotImageEdits";
+import { adjustmentFilter, outpaintPadding } from "../../../editor_host/storyboard/shotImageEdits";
 
 describe("outpaintPadding", () => {
   it("grows the sides, split around the still, for a wider ratio", () => {

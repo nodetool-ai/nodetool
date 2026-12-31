@@ -2,10 +2,9 @@
  * Upload completion for the four media list properties. They share one
  * pattern: files upload asynchronously and are appended when they finish.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import type { Asset, Property } from "../../../stores/ApiTypes";
 import { useNotificationStore } from "../../../stores/NotificationStore";
@@ -25,12 +24,20 @@ const pendingUploads: PendingUpload[] = [];
 
 jest.mock("../../../config/data_types", () => ({}));
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
-    uploadAsset: (upload: PendingUpload) => {
-      pendingUploads.push(upload);
-    },
-    isUploading: false
-  })
+  useAssetUpload: (
+    selector?: (state: {
+      uploadAsset: (upload: PendingUpload) => void;
+      isUploading: boolean;
+    }) => unknown
+  ) => {
+    const state = {
+      uploadAsset: (upload: PendingUpload) => {
+        pendingUploads.push(upload);
+      },
+      isUploading: false
+    };
+    return selector ? selector(state) : state;
+  }
 }));
 jest.mock("../../../serverState/useAsset", () => ({
   useAsset: () => ({ uri: undefined })
@@ -71,7 +78,7 @@ describe.each(cases)("$name uploads", ({ Component, kind, mime }) => {
   } as unknown as Property;
 
   const ui = (value: ListItem[], onChange: jest.Mock) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Component
         property={property}
         propertyIndex="0"
@@ -80,7 +87,7 @@ describe.each(cases)("$name uploads", ({ Component, kind, mime }) => {
         nodeId="node1"
         nodeType="test.node"
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   const pickFiles = (container: HTMLElement, names: string[]) => {

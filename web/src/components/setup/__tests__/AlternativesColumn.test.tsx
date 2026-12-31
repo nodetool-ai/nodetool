@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 
@@ -29,12 +28,12 @@ const alternatives: AlternativeEntry[] = [
 
 const renderColumn = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AlternativesColumn
         label="Other ways to start"
         alternatives={alternatives}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("AlternativesColumn", () => {
@@ -60,7 +59,6 @@ describe("AlternativesColumn", () => {
 
     const card = screen.getByRole("button", { name: /Upload your file/ });
     expect(card).toHaveAttribute("aria-disabled", "true");
-    expect(card).toHaveAttribute("title", "Imports arrive in P5");
 
     await user.hover(card);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(

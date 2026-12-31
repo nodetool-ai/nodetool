@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .account-spend-notice-compact {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .account-spend-notice-stat {
+    font-variant-numeric: tabular-nums;
+  }
+}

@@ -1,23 +1,18 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import ScriptLineRow from "../ScriptLineRow";
+import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
 import {
   useScriptStore,
   type ScriptLine,
   type ScriptSpeaker,
   type ScriptTake
-} from "../../../stores/script/ScriptStore";
-
-jest.mock("../../timeline/Tracks/useAssetUrl", () => ({
-  useAssetUrl: () => undefined
-}));
+} from "../../../editor_host/script/ScriptStore";
 
 const mockVoiceLine = jest.fn((_scriptId: string, _lineId: string) =>
   Promise.resolve()
 );
-jest.mock("../../../stores/script/scriptVoicing", () => ({
-  ...jest.requireActual("../../../stores/script/scriptVoicing"),
+jest.mock("../../../editor_host/script/scriptVoicing", () => ({
+  ...jest.requireActual("../../../editor_host/script/scriptVoicing"),
   voiceLine: (scriptId: string, lineId: string) =>
     mockVoiceLine(scriptId, lineId)
 }));
@@ -50,7 +45,7 @@ const renderRow = (line: ScriptLine) => {
     storyboardId: null
   });
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptLineRow
         scriptId={SCRIPT_ID}
         line={line}
@@ -58,7 +53,7 @@ const renderRow = (line: ScriptLine) => {
         highlighted={false}
         readOnly={false}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

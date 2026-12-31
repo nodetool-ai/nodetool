@@ -1,25 +1,15 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DataObjectIcon from "@mui/icons-material/DataObject";
+import { AddOutlinedIcon as AddIcon, DataObjectIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip,
   InlineEditableText,
-  focusRing,
   activateOnKey,
-  MOTION,
-  BORDER_RADIUS,
-  getSpacingPx,
-  SPACING,
-  EditorButton,
-  EYEBROW
+  EditorButton
 } from "../ui_primitives";
 import type { TemplateVariable, VariableSyntax } from "./templateVariables";
+import "./EditorVariablesPanel.css";
 
 interface EditorVariablesPanelProps {
   variables: TemplateVariable[];
@@ -36,148 +26,6 @@ interface EditorVariablesPanelProps {
   readOnly?: boolean;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    flexShrink: 0,
-    maxHeight: "30%",
-    overflowY: "auto",
-    padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.lg)}`,
-    backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.45)`,
-    borderTop: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.05)`,
-    ".variables-head": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: getSpacingPx(SPACING.md),
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    ".variables-title": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-      svg: { fontSize: "var(--fontSizeNormal)", opacity: 0.7 },
-      ".count": {
-        color: theme.vars.palette.text.primary,
-        fontWeight: 600
-      },
-      ".unbound": {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.sm),
-        color: theme.vars.palette.warning.main,
-        fontWeight: 500,
-        "&::before": {
-          content: "''",
-          width: "5px",
-          height: "5px",
-          borderRadius: BORDER_RADIUS.circle,
-          backgroundColor: theme.vars.palette.warning.main
-        }
-      }
-    },
-    ".variables-hint": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.disabled,
-      fontFamily: theme.fontFamily2,
-      whiteSpace: "nowrap"
-    },
-    ".variables-chips": {
-      display: "flex",
-      flexWrap: "wrap",
-      gap: getSpacingPx(SPACING.md),
-      alignItems: "center"
-    },
-    ".variable-chip": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
-      borderRadius: BORDER_RADIUS.lg,
-      cursor: "pointer",
-      backgroundColor: `rgba(${theme.vars.palette.background.paperChannel} / 0.55)`,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: `all ${MOTION.fast}`,
-      "&:focus-visible": focusRing(theme, 2),
-      "&:hover": {
-        borderColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.5)`,
-        backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.08)`
-      },
-      ".chip-dot": {
-        width: "7px",
-        height: "7px",
-        borderRadius: BORDER_RADIUS.circle,
-        flexShrink: 0,
-        backgroundColor: theme.vars.palette.success.main,
-        boxShadow: `0 0 6px rgba(${theme.vars.palette.success.mainChannel} / 0.5)`
-      },
-      "&.unset .chip-dot": {
-        backgroundColor: "transparent",
-        boxShadow: "none",
-        border: `1.5px solid ${theme.vars.palette.text.disabled}`
-      },
-      ".chip-name": {
-        fontFamily: theme.fontFamily2,
-        fontSize: "var(--fontSizeSmall)",
-        fontWeight: 600,
-        color: theme.vars.palette.text.primary
-      },
-      ".chip-value": {
-        fontFamily: theme.fontFamily2,
-        fontSize: "var(--fontSizeSmall)",
-        color: theme.vars.palette.text.secondary,
-        maxWidth: "140px",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap"
-      },
-      "&.unset .chip-value": {
-        color: theme.vars.palette.text.disabled,
-        fontStyle: "italic"
-      },
-      ".chip-input": {
-        fontFamily: theme.fontFamily2,
-        fontSize: "var(--fontSizeSmall)",
-        color: theme.vars.palette.text.primary,
-        background: "transparent",
-        border: "none",
-        borderBottom: `1px solid ${theme.vars.palette.primary.main}`,
-        outline: "none",
-        width: "120px",
-        padding: 0
-      }
-    },
-    ".variable-add": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
-      borderRadius: BORDER_RADIUS.lg,
-      cursor: "pointer",
-      color: theme.vars.palette.text.secondary,
-      background: "transparent",
-      border: `1px dashed rgba(${theme.vars.palette.common.whiteChannel} / 0.18)`,
-      fontSize: "var(--fontSizeSmall)",
-      transition: `all ${MOTION.fast}`,
-      "&:hover": {
-        color: theme.vars.palette.primary.main,
-        borderColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.6)`
-      },
-      svg: { fontSize: "var(--fontSizeNormal)" },
-      ".add-input": {
-        fontFamily: theme.fontFamily2,
-        fontSize: "var(--fontSizeSmall)",
-        color: theme.vars.palette.text.primary,
-        background: "transparent",
-        border: "none",
-        outline: "none",
-        width: "110px",
-        padding: 0
-      }
-    }
-  });
-
 const EditorVariablesPanel = ({
   variables,
   values,
@@ -187,8 +35,6 @@ const EditorVariablesPanel = ({
   readOnly = false
 }: EditorVariablesPanelProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const panelStyles = useMemo(() => styles(theme), [theme]);
   const [editingName, setEditingName] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
@@ -250,7 +96,7 @@ const EditorVariablesPanel = ({
   );
 
   return (
-    <div className="editor-variables-panel" css={panelStyles}>
+    <div className="editor-variables-panel">
       <div className="variables-head">
         <div className="variables-title">
           <DataObjectIcon />

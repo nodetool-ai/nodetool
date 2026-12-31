@@ -8,14 +8,13 @@
  * before the flow existed) mounts the editor, and view mode stays the
  * read-only player either way.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 /** Sequence ids of editor instances that unmounted. */
 const mockUnmountedEditors: string[] = [];
-jest.mock("../../timeline/TimelineEditor", () => {
+jest.mock("../../../editor_host/timeline/components/TimelineEditor", () => {
   const { useEffect, useRef } =
     jest.requireActual<typeof import("react")>("react");
   const MockEditor = ({ sequenceId }: { sequenceId: string }) => {
@@ -32,7 +31,7 @@ jest.mock("../../timeline/TimelineEditor", () => {
   };
   return { __esModule: true, default: MockEditor };
 });
-jest.mock("../../timeline/TimelinePlayer", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelinePlayer", () => ({
   __esModule: true,
   default: () => <div data-testid="timeline-player" />
 }));
@@ -85,9 +84,9 @@ import TimelineSurface from "../TimelineSurface";
 
 const renderSurface = (mode: "view" | "edit" = "edit") =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineSurface refId="seq-1" mode={mode} active />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("TimelineSurface setup resume", () => {
@@ -145,9 +144,9 @@ describe("TimelineSurface setup resume", () => {
       stage: "idea"
     };
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineSurface refId="seq-1" mode="edit" active={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("video-setup")).toHaveAttribute(
@@ -164,14 +163,14 @@ describe("TimelineSurface setup resume", () => {
     };
     mockUnmountedEditors.length = 0;
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineSurface refId="seq-1" mode="edit" active />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineSurface refId="seq-2" mode="edit" active />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(mockUnmountedEditors).toEqual(["seq-1"]);
@@ -199,17 +198,17 @@ describe("TimelineSurface setup resume", () => {
       stage: "idea"
     };
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineSurface refId="seq-1" mode="view" active tab={tab} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("timeline-player")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineSurface refId="seq-1" mode="edit" active tab={{ ...tab, mode: "edit" }} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("video-setup")).toBeInTheDocument();
     expect(

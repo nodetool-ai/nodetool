@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CompositorBody — bespoke body for `nodetool.image.Compositor`.
  *
@@ -20,12 +19,8 @@
 
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import type { Edge } from "@xyflow/react";
-import ImageIcon from "@mui/icons-material/Image";
-import EditIcon from "@mui/icons-material/EditOutlined";
+import { ImageIcon, EditOutlinedIcon as EditIcon } from "@nodetool-ai/ui/icons";
 import {
   type BlendMode,
   BLEND_MODES,
@@ -33,11 +28,13 @@ import {
 } from "@nodetool-ai/gpu";
 import type { LayerTransform2D } from "@nodetool-ai/gpu/webgpu";
 
-import { SPACING,
+import {
   CheckerDropzone,
   DynamicInputButton,
   FlexColumn,
-  FlexRow, BORDER_RADIUS, EmptyState } from "../../ui_primitives";
+  FlexRow,
+  EmptyState
+} from "../../ui_primitives";
 import { EditorButton } from "../../editor_ui";
 import CompositorEditorModal from "../../compositor/CompositorEditorModal";
 import CompositorPreview from "../../compositor/CompositorPreview";
@@ -66,6 +63,7 @@ import { useNodeOutput, useUpstreamValues } from "../../../hooks/nodes/useNodeIO
 import { useDynamicProperty } from "../../../hooks/nodes/useDynamicProperty";
 import { COMPOSITOR_NODE_TYPE } from "../../../constants/nodeTypes";
 import { isNumber, isObjectLike, isString } from "../../../utils/typePredicates";
+import "./CompositorBody.css";
 
 /** Canonical blend modes are owned by `@nodetool-ai/gpu`. */
 export type CompositorBlendMode = BlendMode;
@@ -103,56 +101,6 @@ export { BLEND_MODES };
 
 const PREVIEW_MAX_HEIGHT = 280;
 
-const styles = (theme: Theme) =>
-  css({
-    "&.compositor-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "0 0 auto",
-      minHeight: 96,
-      maxHeight: PREVIEW_MAX_HEIGHT,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        maxWidth: "100%",
-        maxHeight: PREVIEW_MAX_HEIGHT,
-        objectFit: "contain",
-        display: "block"
-      }
-    },
-    ".layers": {
-      flex: "1 1 auto",
-      minHeight: 0,
-      overflowY: "auto",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      paddingRight: theme.spacing(SPACING.micro)
-    },
-    ".add-row": {
-      flex: "0 0 auto",
-      display: "flex",
-      justifyContent: "flex-start",
-      paddingTop: theme.spacing(SPACING.micro)
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
-
 interface CompositorBodyProps {
   id: string;
   nodeType: string;
@@ -173,8 +121,6 @@ const CompositorBodyInner: React.FC<CompositorBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const nodeStoreRef = useNodeStoreRef();
 
   // Dynamic properties and per-layer state. We rely on positional
@@ -424,7 +370,7 @@ const CompositorBodyInner: React.FC<CompositorBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="compositor-body" data-bespoke-body="Compositor">
+    <div className="compositor-body" data-bespoke-body="Compositor">
       <HandleColumn id={id} properties={handleProperties} />
       <div className="preview-area">
         {hasLayerImage ? (

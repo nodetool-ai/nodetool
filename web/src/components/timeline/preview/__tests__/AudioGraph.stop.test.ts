@@ -3,7 +3,7 @@
  * seek and live edits all go through it, and a pause suspends the context
  * only once the ramp has finished. The export's signal reaches the fetch.
  */
-import { AudioGraph } from "../AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 
 function mockParam() {
   return {
@@ -139,22 +139,13 @@ describe("AudioGraph stopping", () => {
 
 describe("AudioGraph fetch cancellation", () => {
   it("hands its signal to the asset fetch", async () => {
-    const originalFetch = globalThis.fetch;
-    const fetchMock = jest.fn(async () => ({
-      ok: true,
-      arrayBuffer: async () => new ArrayBuffer(8)
-    }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const readBytes = jest.fn(async () => new ArrayBuffer(8));
     const controller = new AbortController();
-    try {
-      const graph = new AudioGraph(
-        new FakeAudioContext() as unknown as BaseAudioContext,
-        { signal: controller.signal }
-      );
-      await graph.loadBuffer("asset-1", "/a.wav");
-      expect(fetchMock).toHaveBeenCalledWith("/a.wav", { signal: controller.signal });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const graph = new AudioGraph(
+      new FakeAudioContext() as unknown as BaseAudioContext,
+      { signal: controller.signal, media: { readBytes } }
+    );
+    await graph.loadBuffer("asset-1", "/a.wav");
+    expect(readBytes).toHaveBeenCalledWith({ asset_id: "asset-1", uri: "/a.wav" }, controller.signal);
   });
 });

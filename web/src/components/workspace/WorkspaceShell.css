@@ -1,0 +1,76 @@
+@layer nt.editors {
+  .workspace-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background-color: var(--c_editor_bg_color);
+  }
+
+  .workspace-shell:has(.tab-layer:not([inert]) [data-setup-flow]) .workspace-content {
+    /* Override WorkspaceShell inline margin-left when setup flow is active */
+    margin-left: var(--workspace-drawer-gutter) !important;
+  }
+
+  .workspace-shell:has(.tab-layer:not([inert]) [data-setup-flow]) .workspace-main {
+    /* Override WorkspaceShell inline --workspace-content-left when setup flow is active */
+    --workspace-content-left: var(--workspace-drawer-gutter) !important;
+  }
+
+  .workspace-shell .workspace-main {
+    flex: 1;
+    display: flex;
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .workspace-shell .workspace-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .workspace-shell .workspace-content {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    min-width: 0;
+    margin-left: var(--workspace-toolbar-width);
+    margin-bottom: var(--workspace-bottom-gutter, 0px);
+    transition:
+      margin-left var(--nt-motion-slow) ease,
+      margin-bottom var(--nt-motion-normal) ease;
+  }
+
+  .workspace-shell[data-dragging="true"] .workspace-content,
+  .workspace-shell[data-bottom-dragging] .workspace-content {
+    transition: none;
+  }
+
+  @media (max-width: 599.95px) {
+    .workspace-shell .workspace-content {
+      margin-bottom: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .workspace-shell .workspace-content {
+      transition: none;
+    }
+  }
+
+  .workspace-shell .tab-layer,
+  .workspace-shell .workspace-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+}

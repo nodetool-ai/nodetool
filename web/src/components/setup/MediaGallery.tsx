@@ -34,8 +34,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import type { SxProps, Theme } from "@mui/material/styles";
+import { FullscreenIcon } from "@nodetool-ai/ui/icons";
 
 import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
 import { useAssetsForLocators } from "../../hooks/assets/useAssetsForLocators";
@@ -45,14 +44,10 @@ import type { Asset } from "../../stores/ApiTypes";
 import { assetIdOf } from "../../utils/mediaRef";
 import { isString } from "../../utils/typePredicates";
 import {
-  BORDER_RADIUS,
   Box,
-  MOTION,
-  SPACING,
-  ToolbarIconButton,
-  Z_INDEX,
-  reducedMotion
+  ToolbarIconButton
 } from "../ui_primitives";
+import "./MediaGallery.css";
 
 export type GalleryMediaKind = "image" | "video";
 
@@ -314,29 +309,6 @@ const MediaGalleryInner: React.FC<MediaGalleryProps> = ({
 
 const MediaGallery = memo(MediaGalleryInner);
 
-const expandButtonSx: SxProps<Theme> = (theme) => ({
-  position: "absolute",
-  top: theme.spacing(SPACING.xs),
-  right: theme.spacing(SPACING.xs),
-  zIndex: Z_INDEX.raised,
-  borderRadius: BORDER_RADIUS.circle,
-  color: theme.vars.palette.common.white,
-  backgroundColor: theme.vars.palette.c_scrim,
-  opacity: 0,
-  transition: MOTION.opacity,
-  ...reducedMotion({ transition: "none" }),
-  "&:hover": {
-    backgroundColor: theme.vars.palette.c_scrim_strong
-  },
-  [`.${MEDIA_GALLERY_HOST_CLASS}:hover &, .${MEDIA_GALLERY_HOST_CLASS}:focus-within &, &:focus-visible`]:
-    { opacity: 1 },
-  // A touch screen has no hover to reveal it.
-  "@media (hover: none)": { opacity: 1 },
-  // A host that stretches its children (a preset's preview area) must not
-  // stretch the control.
-  "&&": { width: "auto" }
-});
-
 export interface GalleryExpandButtonProps extends GalleryMediaItem {
   /** Names the media for the button, e.g. "Noir sample". */
   label?: string;
@@ -383,28 +355,26 @@ export const GalleryExpandButton: React.FC<GalleryExpandButtonProps> = ({
       }
       onClick={handleClick}
       data-testid="media-gallery-expand"
-      sx={expandButtonSx}
+      className="nt-web-media-gallery-expand-btn"
     />
   );
 };
 
 export interface GalleryFrameProps extends GalleryExpandButtonProps {
   children: React.ReactNode;
-  sx?: SxProps<Theme>;
+  className?: string;
 }
 
 /** Media with an expand control in its corner, for media that has no host. */
 export const GalleryFrame: React.FC<GalleryFrameProps> = ({
   children,
-  sx,
+  className,
   ...item
 }) => (
   <Box
-    className={MEDIA_GALLERY_HOST_CLASS}
-    sx={[
-      { position: "relative", width: "fit-content", maxWidth: "100%" },
-      ...(Array.isArray(sx) ? sx : [sx])
-    ]}
+    className={[MEDIA_GALLERY_HOST_CLASS, "nt-web-media-gallery-frame", className]
+      .filter(Boolean)
+      .join(" ")}
   >
     {children}
     <GalleryExpandButton {...item} />

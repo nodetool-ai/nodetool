@@ -6,8 +6,7 @@
  */
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
+import { AddOutlinedIcon, CloseOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,
@@ -26,9 +25,7 @@ import {
   type CreateReference
 } from "../../stores/CreateViewStore";
 import { CREATE_INPUT_NEEDS } from "./createRequest";
-
-/** Side of one reference tile, in theme spacing units. */
-const TILE_SIZE = 9;
+import "./CreateReferences.css";
 
 type ReferenceRole = "source" | "startFrame" | "sourceClip" | "reference" | "unused";
 
@@ -99,7 +96,7 @@ const CreateReferences = ({
 
   return (
     <FlexColumn gap={SPACING.xs} aria-label={t("create_view.references.label")} role="group">
-      <FlexRow gap={SPACING.sm} align="flex-end" wrap sx={{ rowGap: SPACING.sm }}>
+      <FlexRow gap={SPACING.sm} align="flex-end" wrap className="nt-web-create-references-644638-sx-1">
         {references.map((reference) => {
           const role = referenceRole(mode, reference, references, {
             supportsImageReferences
@@ -109,7 +106,11 @@ const CreateReferences = ({
               key={reference.assetId}
               gap={SPACING.micro}
               data-testid="create-reference"
-              sx={{ width: (theme) => theme.spacing(TILE_SIZE), opacity: role === "unused" ? 0.5 : 1 }}
+              className={
+                role === "unused"
+                  ? "nt-web-create-references-tile nt-web-create-references-tile--unused"
+                  : "nt-web-create-references-tile"
+              }
             >
               <MediaThumbnail
                 locator={{ asset_id: reference.assetId }}
@@ -133,7 +134,7 @@ const CreateReferences = ({
           );
         })}
         {need && (
-          <Box sx={{ pb: references.length > 0 ? SPACING.lg : 0 }}>
+          <Box className={references.length > 0 ? "nt-web-create-references-add--offset" : undefined}>
             <EditorButton
               variant="outlined"
               color="inherit"

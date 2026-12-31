@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-document-cover-5577be-sx-1 {
+    height: 100%;
+  }
+
+  .nt-web-document-cover-5577be-sx-2 svg {
+    --nt-icon-size: var(--nt-space-xxxl);
+  }
+
+  .nt-web-document-cover-5577be-sx-3 {
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-clip: padding-box;
+  }
+}

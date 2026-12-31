@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-alternatives-column-a8f784-sx-1 {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .nt-web-alternatives-column-a8f784-sx-1 li {
+    list-style: none;
+  }
+}

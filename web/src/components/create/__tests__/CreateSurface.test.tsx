@@ -1,7 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import CreateSurface from "../CreateSurface";
 import { useAssetStore } from "../../../stores/AssetStore";
@@ -213,9 +215,9 @@ const renderSurface = (
 ) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreateSurface {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -920,7 +922,13 @@ describe("CreateSurface", () => {
       const floating = container.querySelector(".create-floating-prompt") as HTMLElement;
       expect(floating).not.toBeNull();
       expect(container.querySelector(".create-floating-fade")).not.toBeNull();
-      expect(window.getComputedStyle(floating).bottom).toBe(mockTheme.spacing(4));
+      const createSurfaceCss = fs.readFileSync(
+        path.resolve(__dirname, "../CreateSurface.css"),
+        "utf8"
+      );
+      expect(createSurfaceCss).toMatch(
+        /\.create-floating-prompt\s*\{[^}]*bottom:\s*var\(--nt-space-xl\);/
+      );
       expect(container.querySelector(".create-variable-tray")).toBeNull();
       // Idle Home bar starts compact without mounting the secondary mode/settings rows.
       expect(container.querySelector(".create-prompt-bar")).toHaveAttribute("data-compact", "true");
@@ -954,12 +962,18 @@ describe("CreateSurface", () => {
       ).toBeTruthy();
 
       // Mode row and settings row stay single-line on desktop.
-      expect(window.getComputedStyle(modeRow!).flexWrap).toBe("nowrap");
-      expect(window.getComputedStyle(settingsRow!).flexWrap).toBe("nowrap");
+      const promptModeCss = fs.readFileSync(
+        path.resolve(__dirname, "../../chat/composer/PromptModeSwitch.css"),
+        "utf8"
+      );
+      expect(promptModeCss).toMatch(/\.create-mode-row\s*\{[^}]*flex-wrap:\s*nowrap;/);
+      expect(modeRow).not.toHaveAttribute("data-compact", "true");
+      expect(settingsRow).not.toHaveClass("nt-flex-wrap");
 
-      // Primary Generate CTA stays prominent (semibold >= 600, large control height).
+      // Primary Generate CTA stays prominent (contained primary button).
       const generateBtn = screen.getByRole("button", { name: "Generate" });
-      expect(Number(window.getComputedStyle(generateBtn).fontWeight)).toBeGreaterThanOrEqual(600);
+      expect(generateBtn).toHaveClass("nt-editor-button--contained");
+      expect(generateBtn).toHaveClass("nt-editor-button--color-primary");
     });
 
     it("keeps mode controls at the top in a non-floating Create tab", async () => {
@@ -1021,14 +1035,33 @@ describe("CreateSurface", () => {
       expect(audio!.hasAttribute("controls")).toBe(false);
       expect(screen.getByRole("button", { name: "Play podcast.wav" })).toBeInTheDocument();
 
+      const createGridItemCss = fs.readFileSync(
+        path.resolve(__dirname, "../CreateGridItem.css"),
+        "utf8"
+      );
+      const mediaThumbCss = fs.readFileSync(
+        path.resolve(__dirname, "../../ui_primitives/MediaThumbnail.css"),
+        "utf8"
+      );
+      expect(mediaThumbCss).toMatch(
+        /\.nt-media-thumbnail\s+\.media-thumbnail-label\s*\{[^}]*bottom:\s*0;/
+      );
+      expect(createGridItemCss).toMatch(
+        /\.nt-web-create-grid-item--compact\s+\.media-thumbnail-label\s*\{[^}]*opacity:\s*1;/
+      );
+      expect(createGridItemCss).toMatch(
+        /\.nt-web-create-grid-item--reveal-label\s+\.media-thumbnail-label\s*\{[^}]*opacity:\s*0;/
+      );
+
       const audioLabel = audioItem.querySelector(".media-thumbnail-label");
       expect(audioLabel).not.toBeNull();
-      expect(window.getComputedStyle(audioLabel!).bottom).toBe("0px");
-      expect(window.getComputedStyle(audioLabel!).opacity).toBe("1");
+      expect(audioItem).toHaveClass("nt-web-create-grid-item--compact");
+      expect(audioItem).not.toHaveClass("nt-web-create-grid-item--reveal-label");
 
       const imageLabel = imageItem.querySelector(".media-thumbnail-label");
       expect(imageLabel).not.toBeNull();
-      expect(window.getComputedStyle(imageLabel!).opacity).toBe("0");
+      expect(imageItem).toHaveClass("nt-web-create-grid-item--compact");
+      expect(imageItem).toHaveClass("nt-web-create-grid-item--reveal-label");
     });
 
     it("renders the deterministic waveform fallback and visible filename pill on Home audio tiles without a stored thumbnail", () => {
@@ -1059,7 +1092,9 @@ describe("CreateSurface", () => {
       expect(within(audioItem).getByTestId("audio-waveform-badge")).toBeInTheDocument();
       expect(within(audioItem).getByText("podcast_episode_12.mp3")).toBeInTheDocument();
       const label = audioItem.querySelector(".media-thumbnail-label") as HTMLElement;
-      expect(window.getComputedStyle(label).opacity).toBe("1");
+      expect(label).not.toBeNull();
+      expect(audioItem).toHaveClass("nt-web-create-grid-item--compact");
+      expect(audioItem).not.toHaveClass("nt-web-create-grid-item--reveal-label");
     });
 
     it("enables lazy hover video preview on Home video tiles", () => {

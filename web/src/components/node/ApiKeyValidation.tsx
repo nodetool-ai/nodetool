@@ -1,12 +1,6 @@
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Text,
-  EditorButton,
-  getSpacingPx,
-  BORDER_RADIUS,
-  SPACING
-} from "../ui_primitives";
+import { Text, EditorButton } from "../ui_primitives";
 import { useApiKeyValidation } from "../../hooks/useApiKeyValidation";
 import {
   getRequiredSecretKeyForNamespace,
@@ -14,6 +8,7 @@ import {
 } from "../../utils/nodeProvider";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
 import { isString } from "../../utils/typePredicates";
+import "./ApiKeyValidation.css";
 
 interface ApiKeyValidationProps {
   nodeNamespace: string;
@@ -40,36 +35,20 @@ const ApiKeyValidation: React.FC<ApiKeyValidationProps> = React.memo(
       return (
         <>
           <Text
-            className="node-status"
+            className="node-status nt-web-api-key-validation-bb0d82-sx-1"
             size="smaller"
-            sx={{
-              width: "100%",
-              textAlign: "center",
-              textTransform: "uppercase",
-              padding: `${getSpacingPx(SPACING.md)} !important`,
-              marginBottom: "0"
-            }}
+           
           >
             {t("i18n-next61.apiKeyValidation.missing", {
               key: String(missingAPIKey)
             })}
           </Text>
           <EditorButton
-            className="api-key-button"
+            className="api-key-button nt-web-api-key-validation-bb0d82-sx-2"
             variant="contained"
             color="primary"
             size="small"
             onClick={handleConnectProvider}
-            sx={{
-              margin: `0 ${getSpacingPx(SPACING.xl)}`,
-              padding: `${getSpacingPx(SPACING.xs)} 0 0`,
-              height: "1.8em",
-              lineHeight: "1.2em",
-              color: "var(--palette-grey-1000)",
-              backgroundColor: "var(--palette-warning-main)",
-              fontSize: "var(--fontSizeSmaller)",
-              borderRadius: BORDER_RADIUS.xs
-            }}
           >
             {t("i18n-next61.apiKeyValidation.connectProvider")}
           </EditorButton>

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import WorkerProfilesDialog from "../WorkerProfilesDialog";
 import type { WorkerProfile, WorkerTarget } from "../../../hooks/useWorkers";
 
@@ -32,7 +31,7 @@ const setup = (overrides: SetupOverrides = {}) => {
   const deleteProfile = overrides.deleteProfile ?? jest.fn(async () => undefined);
   const onClose = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkerProfilesDialog
         open
         onClose={onClose}
@@ -42,7 +41,7 @@ const setup = (overrides: SetupOverrides = {}) => {
         apiKeyStatus={overrides.apiKeyStatus}
         onStart={overrides.onStart}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { createProfile, deleteProfile, onClose };
 };

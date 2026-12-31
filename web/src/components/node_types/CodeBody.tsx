@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CodeBody — bespoke node body for nodes with an inline `code` property.
  *
@@ -19,22 +18,15 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
 import { shallow } from "zustand/shallow";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import type * as monaco from "monaco-editor";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { OpenInFullIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import {
-  BORDER_RADIUS,
   CopyButton,
   FlexColumn,
   LoadingSpinner,
-  SPACING,
-  ToolbarIconButton,
-  ICON_SIZE
+  ToolbarIconButton
 } from "../ui_primitives";
 import { EditorActivationCover, editorClassNames, cn } from "../editor_ui";
 import HandleColumn from "../node/HandleColumn";
@@ -70,6 +62,7 @@ import { nodeInputsToCodeGenPorts } from "../../utils/codeGenSubmission";
 import CodeAssistantDialog from "./code_assistant/CodeAssistantDialog";
 import CodeNodeScriptLink from "./CodeNodeScriptLink";
 import { isObjectLike, isString } from "../../utils/typePredicates";
+import "./CodeBody.css";
 
 interface CodeBodyProps {
   id: string;
@@ -107,78 +100,6 @@ const EDITOR_OPTIONS = {
   }
 } satisfies MonacoEditorOptions;
 
-const styles = (theme: Theme) =>
-  css({
-    "&.code-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    // Inputs sit inside this body's own padding as well as the node's, so the
-    // handle steps back past both to center on the node edge.
-    "&.code-body .node-inputs .react-flow__handle-left": {
-      left: `calc(-6px - var(--node-body-padding, 0px) - ${theme.spacing(SPACING.micro)})`
-    },
-    ".code-toolbar": {
-      flex: "0 0 auto",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: theme.spacing(SPACING.micro),
-      padding: `0 ${theme.spacing(SPACING.micro)}`
-    },
-    ".code-language": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      textTransform: "uppercase",
-      letterSpacing: "0.04em",
-      lineHeight: 1
-    },
-    ".code-actions": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".editor-area": {
-      flex: "1 1 auto",
-      minHeight: 180,
-      position: "relative",
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.action.hover,
-      border: "1px solid transparent",
-      borderRadius: BORDER_RADIUS.sm
-    },
-    ".editor-area:focus-within": {
-      borderColor: theme.vars.palette.primary.main
-    },
-    ".editor-loading, .editor-error, .editor-placeholder": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary
-    },
-    ".editor-placeholder": {
-      padding: theme.spacing(SPACING.xs),
-      fontFamily: "var(--fontFamily2)",
-      whiteSpace: "pre-wrap",
-      overflow: "hidden",
-      alignItems: "flex-start",
-      cursor: "text"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
-
 const CodeBodyInner: React.FC<CodeBodyProps> = ({
   id,
   nodeType,
@@ -188,9 +109,7 @@ const CodeBodyInner: React.FC<CodeBodyProps> = ({
   status,
   isOutputNode
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const language = getCodeNodeLanguage(nodeType);
   const languageLabel = codeLanguageLabel(language);
@@ -428,9 +347,9 @@ const CodeBodyInner: React.FC<CodeBodyProps> = ({
     <FlexColumn
       fullWidth
       fullHeight
-      sx={{ position: "relative", minHeight: 0 }}
+      className="nt-web-code-body-3d226b-sx-1"
     >
-      <div css={cssStyles} className="code-body" data-bespoke-body="Code">
+      <div className="code-body" data-bespoke-body="Code">
         <HandleColumn id={id} properties={inputProperties} />
 
         {supportsCodeGen && (
@@ -446,7 +365,7 @@ const CodeBodyInner: React.FC<CodeBodyProps> = ({
                 aria-label={t("i18n-next64.code.askAi")}
                 icon={
                   <AutoAwesomeIcon
-                    sx={{ fontSize: ICON_SIZE.sm }}
+                    size="sm"
                   />
                 }
                 onClick={openCodeGen}
@@ -457,7 +376,7 @@ const CodeBodyInner: React.FC<CodeBodyProps> = ({
               <ToolbarIconButton
                 tooltip={t("i18n-next64.code.openEditor")}
                 aria-label={t("i18n-next64.code.openEditor")}
-                icon={<OpenInFullIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                icon={<OpenInFullIcon size="sm" />}
                 onClick={toggleExpand}
                 size="small"
               />

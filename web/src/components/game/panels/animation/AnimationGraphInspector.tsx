@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { GameAnimationCondition3D, GameAnimationGraph3D, GameAnimationGraphNode3D, GameAnimationMotion3D, GameAnimationTransition3D } from "@nodetool-ai/protocol";
 
 import { AddButton, FieldGroup, RowAction } from "../../inspector/InspectorParts";
@@ -11,6 +11,7 @@ import {
   addAnimationParameter, ANY_ANIMATION_STATE, conditionOpsFor, convertAnimationMotion, defaultCondition, removeAnimationParameter,
   renameAnimationParameter, setAnimationParameterDefault, setAnimationParameterKind, uniqueAnimationName, type AnimationParameterKind
 } from "./animationGraphEdits";
+import "./AnimationGraphInspector.css";
 
 /** Applies a graph edit and returns whether it was applied. The edit may throw an `AnimationGraphEditError` to refuse itself. */
 export type AnimationGraphCommit = (edit: (graph: GameAnimationGraph3D) => GameAnimationGraph3D, label: string) => boolean;
@@ -63,7 +64,7 @@ export function AnimationParameterList({ graph, live, commit, onRenamed }: Param
     const name = uniqueAnimationName(Object.keys(graph.parameters), kind === "float" ? "speed" : kind === "bool" ? "flag" : "trigger");
     commit((current) => addAnimationParameter(current, name, kind), t("i18n-cont-game-06.animation.edits.addParameter"));
   };
-  return <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+  return <FlexColumn gap={SPACING.xs} className="nt-web-animation-graph-inspector-7f2961-sx-1">
     {Object.keys(graph.parameters).length === 0 && <Caption color="secondary">{t("i18n-cont-game-06.animation.emptyParameters")}</Caption>}
     {Object.entries(graph.parameters).map(([name, parameter]) => {
       const value = live?.[name];
@@ -203,7 +204,7 @@ export function AnimationStateInspector({ graph, stateId, node, initial, clips, 
     <NumberRow label={t("i18n-cont-game-06.common.speed")} value={node.speed} onCommit={(speed) => onChange({ ...node, speed: speed ?? 1 }, t("i18n-cont-game-06.animation.edits.changeState"))} />
     <InspectorToggleRow label={t("i18n-cont-game-06.common.loop")} checked={node.loop} onChange={(loop) => onChange({ ...node, loop }, t("i18n-cont-game-06.animation.edits.changeState"))} />
     <AnimationTransitionAdder label={t("i18n-cont-game-06.animation.transitionTo")} onAdd={onAddTransition} targets={transitionTargets} />
-    <FlexRow gap={SPACING.xs} wrap sx={{ pt: SPACING.xs }}>
+    <FlexRow gap={SPACING.xs} wrap className="nt-web-animation-graph-inspector-7f2961-sx-2">
       <EditorButton variant="outlined" disabled={initial} onClick={onMakeInitial}>{initial ? t("i18n-cont-game-06.animation.initialState") : t("i18n-cont-game-06.animation.makeInitial")}</EditorButton>
       <EditorButton variant="outlined" color="error" onClick={onRemove}>{t("i18n-cont-game-06.animation.removeState")}</EditorButton>
     </FlexRow>
@@ -269,13 +270,13 @@ export function AnimationTransitionInspector({ graph, stateIds, transition, onCh
       const { exitTicks: _previous, ...rest } = transition;
       onChange(value === undefined ? rest : { ...rest, exitTicks: Math.round(value) }, t("i18n-cont-game-06.animation.edits.changeTransition"));
     }} />
-    <Label sx={{ mb: 0, pt: SPACING.xs }}>{t("i18n-cont-game-06.animation.conditions")}</Label>
+    <Label className="nt-web-animation-graph-inspector-7f2961-sx-3">{t("i18n-cont-game-06.animation.conditions")}</Label>
     {conditionRows}
     <AddButton disabled={!firstParameter || conditions.length >= 8} onClick={() => {
       const kind = graph.parameters[firstParameter]?.kind;
       if (kind) { setConditions([...conditions, defaultCondition(firstParameter, kind)]); }
     }}>{t("i18n-cont-game-06.animation.addCondition")}</AddButton>
-    <FlexRow sx={{ pt: SPACING.xs }}>
+    <FlexRow className="nt-web-animation-graph-inspector-7f2961-sx-2">
       <EditorButton variant="outlined" color="error" onClick={onRemove}>{t("i18n-cont-game-06.animation.removeTransition")}</EditorButton>
     </FlexRow>
   </FlexColumn>;

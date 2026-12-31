@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-selection-assist-paper {
+    width: 420px;
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-web-selection-assist-plugin-601279-sx-1 {
+    padding: var(--nt-space-md);
+    position: relative;
+  }
+
+  .nt-web-selection-assist-plugin-601279-sx-2 {
+    background-color: var(--nt-color-action-hover);
+    border-radius: var(--nt-radius-md);
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-selection-assist-plugin-601279-sx-3 {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

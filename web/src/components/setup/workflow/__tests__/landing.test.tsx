@@ -7,12 +7,11 @@
  * nothing is auto-applied. The checklist has no apply path, so what is asserted
  * is that pressing its one button hands the message over and changes nothing.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { createAppI18n } from "../../../../i18n/i18n";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { BuildFromPlanResult } from "../../../../hooks/workflow/useBuildFromPlan";
 import {
   WorkflowLandingChecklist,
@@ -41,14 +40,14 @@ const renderChecklist = (
   const onNextStep = jest.fn();
   const onAskAgent = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkflowLandingChecklist
         result={result}
         runMode={runMode}
         onNextStep={onNextStep}
         onAskAgent={onAskAgent}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onNextStep, onAskAgent };
 };

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import ThemeNodetool from "../../../components/themes/ThemeNodetool";
 import AssetExplorer from "../../../components/assets/AssetExplorer";
 import type { Asset } from "../../../stores/ApiTypes";
 
@@ -55,9 +54,9 @@ describe("AssetExplorer", () => {
   it("renders fullscreen AssetGrid without overriding sortedAssets and passes assets to StorageAnalytics", () => {
     render(
       <MemoryRouter>
-        <ThemeProvider theme={ThemeNodetool}>
+        <ThemeRoot>
           <AssetExplorer />
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     );
     const grid = screen.getByTestId("asset-grid");

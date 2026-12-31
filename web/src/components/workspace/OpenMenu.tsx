@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import ExpandLessOutlinedIcon from "@mui/icons-material/ExpandLessOutlined";
-import ExpandMoreOutlinedIcon from "@mui/icons-material/ExpandMoreOutlined";
-import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
+import { AccountTreeOutlinedIcon, ArrowBackRoundedIcon, DescriptionOutlinedIcon, ExpandLessOutlinedIcon, ExpandMoreOutlinedIcon, ExploreOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,
@@ -23,6 +18,7 @@ import {
 import { openPageTab } from "./openPageTab";
 import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import useOnboardingStore from "../../stores/OnboardingStore";
+import "./OpenMenu.css";
 
 interface RootStarterCopy {
   labelKey: string;
@@ -200,7 +196,7 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
   useEffect(() => {
     if (!open) return;
     const first = listRef.current?.querySelector<HTMLElement>(
-      '[role="menuitem"]:not(.Mui-disabled)'
+      '[role="menuitem"]:not([aria-disabled="true"]):not([data-disabled])'
     );
     first?.focus();
   }, [open, view]);
@@ -369,28 +365,7 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
       transformOrigin={{ vertical: "top", horizontal: "left" }}
       maxHeight={menuMaxHeight(anchorEl)}
-      paperSx={{
-        width: SUBMENU_WIDTH,
-        maxWidth: SUBMENU_MAX_WIDTH,
-        borderRadius: BORDER_RADIUS.xl,
-        "& .MuiList-root": {
-          p: SPACING.sm
-        },
-        "& .menu-item-primitive": {
-          py: SPACING.sm,
-          px: SPACING.md,
-          mx: SPACING.none,
-          borderRadius: BORDER_RADIUS.md,
-          gap: SPACING.md
-        },
-        "& .open-menu-example-row": {
-          minHeight: CONTROL.height.xl
-        },
-        "& .MuiDivider-root": {
-          my: SPACING.sm,
-          mx: SPACING.xs
-        }
-      }}
+      paperClassName="nt-open-menu-paper"
       slotProps={{
         list: {
           ref: listRef

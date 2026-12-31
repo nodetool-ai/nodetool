@@ -1,0 +1,218 @@
+/**
+ * SketchGenerationStore
+ *
+ * Tracks per-layer generation jobs for the AI Image Editor and exposes the
+ * job state consumed by layer rows and the inspector. Mirrors
+ * TimelineGenerationStore.
+ *
+ * Responsibilities:
+ *  - Map layerId → active job state (queued / running / failed / completed).
+ *  - Resolve completed-job output asset ids from ResultsStore.
+ *
+ * Restored layer-row / inspector state that cares about persistence
+ * (version history, lastGeneratedHash, raster data) is updated by the
+ * consumer after `updateJobStatus("completed", { assetId })` resolves.
+ */
+
+import { create } from "zustand";
+import useResultsStore from "../../../stores/ResultsStore";
+import { extractAssetId } from "../../../stores/outputAssetId";
+import { isObjectLike } from "../../../utils/typePredicates";
+
+export type LayerGenerationStatus =
+  | "queued"
+  | "running"
+  | "failed"
+  | "completed";
+
+export interface LayerJobState {
+  layerId: string;
+  jobId: string;
+  /** workflowId associated with the layer at job submission time. */
+  workflowId: string;
+  status: LayerGenerationStatus;
+  /** Best-effort 0..100 progress for the dominant generating node. */
+  progress?: number;
+  /** Asset id resolved from job output on completion. */
+  assetId?: string;
+  /** Human-readable error message on failure. */
+  errorMessage?: string;
+}
+
+interface SketchGenerationStoreState {
+  layerJobs: Record<string, LayerJobState>;
+  jobToLayer: Record<string, string>;
+
+  registerJob: (layerId: string, jobId: string, workflowId: string) => void;
+  updateJobStatus: (
+    jobId: string,
+    status: LayerGenerationStatus,
+    extra?: { assetId?: string; errorMessage?: string }
+  ) => void;
+  updateJobProgress: (jobId: string, progress: number) => void;
+  clearJob: (layerId: string) => void;
+  resolveOutputAssetId: (
+    workflowId: string,
+    jobId: string,
+    selectedOutputNodeId: string
+  ) => string | undefined;
+}
+
+const STORAGE_KEY = "sketch-generation-jobs:v1";
+
+const canUseSessionStorage = (): boolean =>
+  typeof window !== "undefined" && typeof window.sessionStorage !== "undefined";
+
+function isLayerJobEntry(value: unknown): value is LayerJobState {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "status" in value &&
+    "layerId" in value &&
+    "jobId" in value
+  );
+}
+
+const loadPersistedLayerJobs = () => {
+  if (!canUseSessionStorage()) {
+    return {};
+  }
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObjectLike(parsed)) return {};
+    const result: Record<string, LayerJobState> = {};
+    for (const [key, value] of Object.entries(
+      parsed as Record<string, unknown>
+    )) {
+      if (
+        isLayerJobEntry(value) &&
+        (value.status === "queued" || value.status === "running")
+      ) {
+        result[key] = value;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+};
+
+const persistLayerJobs = (layerJobs: Record<string, LayerJobState>): void => {
+  if (!canUseSessionStorage()) {
+    return;
+  }
+  try {
+    const active = Object.fromEntries(
+      Object.entries(layerJobs).filter(
+        ([, value]) => value.status === "queued" || value.status === "running"
+      )
+    );
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(active));
+  } catch {
+    // Ignore quota/private-mode errors.
+  }
+};
+
+export const useSketchGenerationStore = create<SketchGenerationStoreState>(
+  (set, get) => {
+    const persistedLayerJobs = loadPersistedLayerJobs();
+    const persistedJobToLayer = Object.fromEntries(
+      Object.values(persistedLayerJobs).map((job) => [job.jobId, job.layerId])
+    );
+
+    return {
+      layerJobs: persistedLayerJobs,
+      jobToLayer: persistedJobToLayer,
+
+      registerJob: (layerId, jobId, workflowId) => {
+        const jobState: LayerJobState = {
+          layerId,
+          jobId,
+          workflowId,
+          status: "queued",
+          progress: 0
+        };
+
+        set((state) => {
+          const nextLayerJobs = { ...state.layerJobs, [layerId]: jobState };
+          persistLayerJobs(nextLayerJobs);
+          return {
+            layerJobs: nextLayerJobs,
+            jobToLayer: { ...state.jobToLayer, [jobId]: layerId }
+          };
+        });
+      },
+
+      updateJobStatus: (jobId, status, extra) => {
+        const { jobToLayer, layerJobs } = get();
+        const layerId = jobToLayer[jobId];
+        if (!layerId) {
+          return;
+        }
+
+        const existing = layerJobs[layerId];
+        if (!existing) {
+          return;
+        }
+
+        const updated: LayerJobState = { ...existing, status, ...extra };
+
+        set((state) => {
+          const nextLayerJobs = { ...state.layerJobs, [layerId]: updated };
+          persistLayerJobs(nextLayerJobs);
+          return { layerJobs: nextLayerJobs };
+        });
+      },
+
+      updateJobProgress: (jobId, progress) => {
+        const { jobToLayer, layerJobs } = get();
+        const layerId = jobToLayer[jobId];
+        if (!layerId) {
+          return;
+        }
+
+        const existing = layerJobs[layerId];
+        if (!existing) {
+          return;
+        }
+
+        const safeProgress = Math.max(0, Math.min(100, progress));
+        set((state) => ({
+          layerJobs: {
+            ...state.layerJobs,
+            [layerId]: { ...existing, progress: safeProgress }
+          }
+        }));
+      },
+
+      clearJob: (layerId) => {
+        const { layerJobs, jobToLayer } = get();
+        const jobState = layerJobs[layerId];
+        if (!jobState) {
+          return;
+        }
+
+        const newJobToLayer = { ...jobToLayer };
+        delete newJobToLayer[jobState.jobId];
+
+        const newLayerJobs = { ...layerJobs };
+        delete newLayerJobs[layerId];
+
+        persistLayerJobs(newLayerJobs);
+        set({ layerJobs: newLayerJobs, jobToLayer: newJobToLayer });
+      },
+
+      resolveOutputAssetId: (workflowId, jobId, selectedOutputNodeId) =>
+        extractAssetId(
+          useResultsStore
+            .getState()
+            .getOutputResult(workflowId, jobId, selectedOutputNodeId)
+        )
+    };
+  }
+);
+

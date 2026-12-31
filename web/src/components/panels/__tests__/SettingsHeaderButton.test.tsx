@@ -5,12 +5,11 @@
  * section, like the Cmd/Ctrl+, shortcut.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import SettingsHeaderButton from "../SettingsHeaderButton";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useWorkspaceTabsStore, tabId } from "../../../stores/WorkspaceTabsStore";
 import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
 
@@ -22,9 +21,9 @@ jest.mock("../../../lib/appNavigation", () => ({
 
 const renderButton = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SettingsHeaderButton />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

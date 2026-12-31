@@ -10,16 +10,7 @@
 import { memo, useMemo, type ReactElement, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import {
-  Box,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  Label,
-  ResponsiveImage,
-  SPACING,
-  SPACING_PX
-} from "../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, Label, ResponsiveImage, SPACING } from "../ui_primitives";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import { useHasBeenInView } from "../../hooks/useHasBeenInView";
 import ProjectDocumentPreview from "../projects/ProjectDocumentPreview";
@@ -28,6 +19,7 @@ import { TYPE_COLOR } from "../workspace/tabTypeIdentity";
 import { readTextStart } from "../../utils/readTextStart";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { drawCanvasPicture } from "../creative_canvas/canvasPicture";
+import "./DocumentCover.css";
 
 const TEXT_LINES = 12;
 const PROSE_FILE = /\.(md|markdown|txt)$/i;
@@ -57,7 +49,7 @@ const DrawnCover = ({
       src={asResolvedMediaUrl(picture) ?? ""}
       alt=""
       fit="cover"
-      sx={{ height: "100%" }}
+      className="nt-web-document-cover-5577be-sx-1"
     />
   ) : (
     placeholder
@@ -102,7 +94,7 @@ const TextCover = ({
     );
   }
   return (
-    <FlexColumn gap={SPACING.sm} sx={{ p: SPACING.lg }}>
+    <FlexColumn gap={SPACING.sm} padding={SPACING.lg}>
       {lines.map((line, index) => {
         const heading = /^#{1,6}\s+(.*)$/.exec(line);
         const text = (heading?.[1] ?? line).replace(/\*\*|__|`/g, "");
@@ -162,7 +154,8 @@ const DocumentCover = ({ source, icon }: DocumentCoverProps) => {
         align="center"
         justify="center"
         fullHeight
-        sx={{ color, "& svg": { fontSize: SPACING_PX.xxxl } }}
+        style={{ color }}
+        className="nt-web-document-cover-5577be-sx-2"
       >
         {icon}
       </FlexRow>
@@ -173,15 +166,10 @@ const DocumentCover = ({ source, icon }: DocumentCoverProps) => {
     <Box
       ref={ref}
       aria-hidden
-      sx={{
-        aspectRatio: "16 / 9",
-        overflow: "hidden",
-        // A quiet wash of the type's colour behind anything transparent.
-        background: `linear-gradient(135deg, color-mix(in srgb, ${color} 18%, var(--palette-background-default)), var(--palette-background-default))`,
-        backgroundClip: "padding-box",
-        borderBottom: "1px solid",
-        borderColor: "divider"
+      style={{
+        background: `linear-gradient(135deg, color-mix(in srgb, ${color} 18%, var(--nt-color-bg)), var(--nt-color-bg))`
       }}
+      className="nt-web-document-cover-5577be-sx-3"
     >
       {hasBeenInView ? coverOf(source, placeholder) : null}
     </Box>

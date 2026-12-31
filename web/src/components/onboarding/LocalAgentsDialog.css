@@ -1,0 +1,30 @@
+@layer nt.editors {
+  .nt-web-local-agents-dialog-1cbea2-sx-1 {
+    margin: 0;
+    padding: 0;
+  }
+
+  .nt-web-local-agents-dialog-1cbea2-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-local-agents-dialog-1cbea2-sx-3 {
+    margin: 0;
+    padding: var(--nt-space-lg);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-local-agents-dialog-1cbea2-sx-4 {
+    padding: var(--nt-space-lg);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-local-agents-dialog-1cbea2-sx-5 {
+    margin-right: auto;
+  }
+}

@@ -3,12 +3,11 @@
  * stage the document carries, and a last step that writes `done` before it
  * asks for a single take (PRD § 9.1–9.3, criteria 1 and 2).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createAppI18n } from "../../../../i18n/i18n";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
@@ -32,7 +31,7 @@ const clearError = jest.fn(() => {
   writeError = null;
   writeErrorRef.current = null;
 });
-jest.mock("../../../../hooks/script/useWriteScript", () => ({
+jest.mock("../../../../editor_host/script/useWriteScript", () => ({
   useWriteScript: () => ({
     write,
     get writing() {
@@ -49,8 +48,8 @@ jest.mock("../../../../hooks/script/useWriteScript", () => ({
 
 // A run the agent or another tab is voicing, which a test can switch on.
 let voicingLive = false;
-jest.mock("../../../../stores/script/scriptVoicing", () => {
-  const actual = jest.requireActual("../../../../stores/script/scriptVoicing");
+jest.mock("../../../../editor_host/script/scriptVoicing", () => {
+  const actual = jest.requireActual("../../../../editor_host/script/scriptVoicing");
   return {
     ...actual,
     isVoicingLive: () => voicingLive,
@@ -74,8 +73,8 @@ jest.mock("../VoicesStep", () => ({ VoicesStep: () => null }));
 import {
   setScriptAgentHandler,
   type ScriptAgentHandler
-} from "../../../../components/script/scriptAgentBridge";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+} from "../../../../editor_host/script/scriptAgentBridge";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { SetupFlow } from "../../SetupFlow";
 
 // The review step's writer-model picker reads the model catalog. This suite is
@@ -96,8 +95,8 @@ import { readScriptSetupContext } from "../scriptSetupContext";
 import {
   writerSignature,
   writerSignaturePatch
-} from "../../../../hooks/script/scriptWriteSignature";
-import { readVoicingRun } from "../../../../stores/script/scriptVoicing";
+} from "../../../../editor_host/script/scriptWriteSignature";
+import { readVoicingRun } from "../../../../editor_host/script/scriptVoicing";
 import {
   formatCost,
   newScriptSetupDocument,
@@ -122,9 +121,9 @@ const renderFlow = (onFinish?: () => void) =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Harness onFinish={onFinish} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -189,7 +188,11 @@ beforeEach(() => {
   } as unknown as ScriptAgentHandler);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await Promise.resolve();
+  });
   setScriptAgentHandler(SCRIPT_ID, null);
 });
 
@@ -251,11 +254,9 @@ describe("useScriptSetupFlow", () => {
       screen.getByRole("group", { name: "Generation settings" })
     ).toHaveTextContent("gpt-5-mini");
     // Lines on the script and no import: the button rewrites them (F13).
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining(
-        "Rewrite your 1 line for about 60 seconds of speech, keeping your edits as context"
-      )
+    await userEvent.hover(summary);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Rewrite your 1 line for about 60 seconds of speech, keeping your edits as context"
     );
     expect(summary).toHaveTextContent("30–60s");
     expect(write).not.toHaveBeenCalled();
@@ -273,9 +274,9 @@ describe("useScriptSetupFlow", () => {
     const summary = await screen.findByRole("group", {
       name: "Before you generate"
     });
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining("Write a text script for about 60 seconds")
+    await userEvent.hover(summary);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Write a text script for about 60 seconds"
     );
   });
 

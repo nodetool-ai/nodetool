@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Divider, ContextMenu, ListSubheader } from "../ui_primitives";
+import { Divider, ContextMenu } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 //store
 import useContextMenuStore from "../../stores/ContextMenuStore";
@@ -18,20 +18,7 @@ import { useSelectConnected } from "../../hooks/useSelectConnected";
 import { useSelectionActions } from "../../hooks/useSelectionActions";
 import { useChatAboutNodesOnMenuClose } from "../../hooks/nodes/useChatAboutNodes";
 //icons
-import QueueIcon from "@mui/icons-material/Queue";
-import CopyAllIcon from "@mui/icons-material/CopyAll";
-import ContentCutIcon from "@mui/icons-material/ContentCut";
-import FormatAlignLeftIcon from "@mui/icons-material/FormatAlignLeft";
-import RemoveCircleIcon from "@mui/icons-material/RemoveCircle";
-import GroupWorkIcon from "@mui/icons-material/GroupWork";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import BlockIcon from "@mui/icons-material/Block";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import CallSplitIcon from "@mui/icons-material/CallSplit";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { QueueIcon, CopyAllIcon, ContentCutIcon, FormatAlignLeftIcon, RemoveCircleIcon, GroupWorkIcon, AccountTreeIcon, BlockIcon, PlayArrowIcon, UnfoldLessIcon, ArrowForwardIcon, ArrowBackIcon, CallSplitIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
 import isEqual from "../../utils/isEqual";
 
@@ -197,7 +184,7 @@ const SelectionContextMenu: React.FC<SelectionContextMenuProps> = () => {
       onClick={(e) => e.stopPropagation()}
       position={menuPosition}
     >
-      <ListSubheader>{t("screen_editor.selection")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("screen_editor.selection")}</li>
 
       <ContextMenuItem
         onClick={handleChatAboutSelection}
@@ -357,7 +344,7 @@ const SelectionContextMenu: React.FC<SelectionContextMenuProps> = () => {
 
       <Divider />
 
-      <ListSubheader>{t("screen_editor.connected")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("screen_editor.connected")}</li>
 
       <ContextMenuItem
         onClick={handleSelectConnectedAll}

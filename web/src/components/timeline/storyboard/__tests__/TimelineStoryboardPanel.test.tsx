@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { Shot } from "@nodetool-ai/protocol";
 
 const shots: Shot[] = [
@@ -36,16 +35,21 @@ jest.mock("../../../../trpc/client", () => ({
   },
   trpcClient: {}
 }));
-jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useStoryboards: () => ({
     data: [{ id: "board-1", name: "Coast" }],
     isLoading: false
   })
 }));
 
-import { TimelineStoryboardPanel } from "../TimelineStoryboardPanel";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
+import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
+import { TimelineStoryboardPanel } from "../../../../editor_host/timeline/components/storyboard/TimelineStoryboardPanel";
+import {
+  createTimelineInstance,
+  TimelineProvider
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 
 beforeEach(() => {
   // A clip already linked to the board, so the panel opens on it.
@@ -71,9 +75,11 @@ beforeEach(() => {
     ]
   });
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineStoryboardPanel />
-    </ThemeProvider>
+    <ThemeRoot>
+      <WebTimelineCrossEditorProvider>
+        <TimelineStoryboardPanel />
+      </WebTimelineCrossEditorProvider>
+    </ThemeRoot>
   );
 });
 
@@ -111,11 +117,19 @@ describe("TimelineStoryboardPanel", () => {
     expect(tile).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("places a shot at the playhead on Enter", () => {
+  it("places a shot at this panel's playhead while another view is active", () => {
     useTimelinePlaybackStore.getState().seek(2000);
+    const active = createTimelineInstance();
+    active.playback.getState().seek(8000);
+    const activeView = render(
+      <TimelineProvider instance={active}>
+        <div />
+      </TimelineProvider>
+    );
     fireEvent.keyDown(screen.getByTestId("storyboard-panel-shot-shot-1"), {
       key: "Enter"
     });
+    activeView.unmount();
     const placed = useTimelineStore
       .getState()
       .clips.find((c) => c.storyboardShotId === "shot-1" && c.mediaType === "video");

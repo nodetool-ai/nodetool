@@ -1,0 +1,75 @@
+@layer nt.editors {
+  .nt-web-document-proposal-panel-61c030-sx-1 {
+    flex-shrink: 0;
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-document-proposal-panel-info-icon {
+    color: var(--nt-color-info);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-2 {
+    padding-block: var(--nt-space-micro);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-3 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-4 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.5;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--nt-space-md);
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-micro);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-left: 2px solid transparent;
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    text-decoration: none;
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-4[data-diff-kind="added"] {
+    border-left-color: var(--nt-color-success);
+    background-color: color-mix(in srgb, var(--nt-color-success) 12%, transparent);
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-4[data-diff-kind="removed"] {
+    border-left-color: var(--nt-color-error);
+    background-color: color-mix(in srgb, var(--nt-color-error) 12%, transparent);
+    color: var(--nt-color-text-secondary);
+    text-decoration: line-through;
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-5 {
+    flex-shrink: 0;
+    user-select: none;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-5[data-diff-kind="added"] {
+    color: var(--nt-color-success);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-5[data-diff-kind="removed"] {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-6 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-7 {
+    justify-content: space-between;
+  }
+}

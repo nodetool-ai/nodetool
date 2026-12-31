@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Settings → Packages tab.
  *
@@ -22,8 +21,6 @@ import {
   SectionHeader,
   Text,
   TextInput,
-  BORDER_RADIUS,
-  MOTION,
   SPACING
 } from "../ui_primitives";
 import { isElectron } from "../../lib/env";
@@ -33,6 +30,7 @@ import usePacksStore, {
   type SkipReason
 } from "../../stores/PacksStore";
 import { useShallow } from "zustand/react/shallow";
+import "./PackagesMenu.css";
 
 function statusColor(
   pack: PackInfo
@@ -81,19 +79,11 @@ const PackRow = memo(function PackRow({
   return (
     <FlexColumn
       gap={0.5}
-      sx={(theme) => ({
-        px: SPACING.md,
-        py: SPACING.md,
-        borderRadius: BORDER_RADIUS.xl,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper,
-        transition: `border-color ${MOTION.fast}`,
-        "&:hover": { borderColor: theme.vars.palette.action.focus }
-      })}
+      className="nt-packages-pack-row"
     >
-      <FlexRow gap={3} align="center" sx={{ flexWrap: "wrap" }}>
-        <FlexColumn gap={0.5} sx={{ minWidth: 0, flex: 1 }}>
-          <FlexRow gap={1} align="center" sx={{ flexWrap: "wrap" }}>
+      <FlexRow gap={3} align="center" wrap>
+        <FlexColumn gap={0.5} className="nt-web-packages-menu-358f9c-sx-1">
+          <FlexRow gap={1} align="center" wrap>
             <Text size="normal" weight={600} truncate>
               {pack.name}
             </Text>
@@ -110,7 +100,7 @@ const PackRow = memo(function PackRow({
             </Text>
           )}
         </FlexColumn>
-        <FlexRow gap={1.5} align="center" sx={{ flexShrink: 0 }}>
+        <FlexRow gap={1.5} align="center" className="nt-web-packages-menu-358f9c-sx-2">
           <LabeledSwitch
             label={t("screens4_5.packages.trusted")}
             checked={trusted}
@@ -130,7 +120,7 @@ const PackRow = memo(function PackRow({
       </FlexRow>
 
       {expanded && (
-        <FlexColumn gap={1} sx={{ mt: 1 }}>
+        <FlexColumn gap={1} className="nt-web-packages-menu-358f9c-sx-3">
           {pack.error && (
             <AlertBanner severity="error" compact>
               {pack.error}
@@ -284,17 +274,11 @@ const InstalledPacksPanel = memo(function InstalledPacksPanel({
             <FlexColumn
               key={pack.name}
               gap={SPACING.xs}
-              sx={(theme) => ({
-                px: SPACING.md,
-                py: SPACING.md,
-                borderRadius: BORDER_RADIUS.xl,
-                border: `1px solid ${theme.vars.palette.divider}`,
-                backgroundColor: theme.vars.palette.background.paper
-              })}
+              className="nt-web-packages-menu-358f9c-sx-4"
             >
-              <FlexRow gap={3} align="center" sx={{ flexWrap: "wrap" }}>
-                <FlexColumn gap={0.5} sx={{ minWidth: 0, flex: 1 }}>
-                  <FlexRow gap={1} align="center" sx={{ flexWrap: "wrap" }}>
+              <FlexRow gap={3} align="center" wrap>
+                <FlexColumn gap={0.5} className="nt-web-packages-menu-358f9c-sx-1">
+                  <FlexRow gap={1} align="center" wrap>
                     <Text size="normal" weight={600} truncate>
                       {pack.name}
                     </Text>
@@ -333,7 +317,7 @@ const InstalledPacksPanel = memo(function InstalledPacksPanel({
                     onClick={() => void handleTrust(pack.name)}
                     disabled={busy !== null}
                     loading={busy === pack.name}
-                    sx={{ flexShrink: 0 }}
+                    className="nt-web-packages-menu-358f9c-sx-2"
                   >
                     {busy === pack.name ? t("screens4_5.packages.verifying") : t("screens4_5.packages.trustAndRebuild")}
                   </EditorButton>
@@ -509,7 +493,7 @@ function PackagesMenu() {
     trust.allowlist.includes("*") || trustedSet.has(name);
 
   return (
-    <FlexColumn gap={SPACING.xl} sx={{ maxWidth: 880 }}>
+    <FlexColumn gap={SPACING.xl} className="nt-web-packages-menu-358f9c-sx-5">
       <FlexColumn gap={SPACING.md}>
         <SectionHeader size="small" title={t("screens4_5.packages.trustDefaults")} />
         <LabeledSwitch
@@ -563,13 +547,7 @@ function PackagesMenu() {
 
         {!isLoading && packs.length === 0 ? (
           <FlexRow
-            sx={(theme) => ({
-              px: SPACING.lg,
-              py: SPACING.lg,
-              borderRadius: BORDER_RADIUS.xl,
-              border: `1px dashed ${theme.vars.palette.divider}`,
-              backgroundColor: theme.vars.palette.background.default
-            })}
+            className="nt-web-packages-menu-358f9c-sx-6"
           >
             <Text size="small" color="secondary">
               {t("screens4_5.packages.noPacksBefore")} <Code>npm install &lt;pack&gt;</Code>{" "}

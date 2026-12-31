@@ -1,0 +1,50 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "jsx": "react-jsx",
+    "types": [
+      "react",
+      "react-dom",
+      "@webgpu/types"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "dist"
+  ],
+  "references": [
+    {
+      "path": "../ui"
+    },
+    {
+      "path": "../editor-kit"
+    },
+    {
+      "path": "../protocol"
+    },
+    {
+      "path": "../document-client"
+    },
+    {
+      "path": "../document-cores-wasm"
+    },
+    {
+      "path": "../timeline"
+    },
+    {
+      "path": "../model3d"
+    },
+    {
+      "path": "../editor-host-memory"
+    }
+  ]
+}

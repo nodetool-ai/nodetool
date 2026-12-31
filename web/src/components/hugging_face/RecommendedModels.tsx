@@ -1,11 +1,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { EditorButton, FlexRow, Text, SearchInput, ListGroup, getSpacingPx, SPACING, LoadingSpinner } from "../ui_primitives";
+import { EditorButton, FlexRow, Text, SearchInput, ListGroup, LoadingSpinner } from "../ui_primitives";
 import { UnifiedModel } from "../../stores/ApiTypes";
 import ModelListItem from "./model_list/ModelListItem";
-import { useTheme } from "@mui/material/styles";
-import AnnouncementIcon from "@mui/icons-material/Announcement";
-import FolderOutlined from "@mui/icons-material/FolderOutlined";
+import { AnnouncementIcon, FolderOutlinedIcon as FolderOutlined } from "@nodetool-ai/ui/icons";
 import {
   isFileExplorerAvailable,
   openHuggingfacePath,
@@ -19,6 +17,7 @@ import {
   canCheckHfCache,
   getHfCacheKey
 } from "../../utils/hfCache";
+import "./RecommendedModels.css";
 
 interface RecommendedModelsProps {
   recommendedModels: UnifiedModel[];
@@ -30,7 +29,6 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
   startDownload
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [searchQuery, setSearchQuery] = useState("");
   const { cacheStatuses, cachePending, cacheVersion, ensureStatuses } =
     useHfCacheStatusStore(
@@ -101,10 +99,10 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
   return (
     <>
       <FlexRow
-        className="search-models-container"
+        className="search-models-container nt-web-recommended-models-d9c1f4-sx-1"
         gap={2}
         align="center"
-        sx={{ marginBottom: 2 }}
+       
       >
         <SearchInput
           className="search-models-input"
@@ -117,9 +115,7 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
       </FlexRow>
 
       {displayModels.length === 0 ? (
-        <Text
-          sx={{ color: "var(--palette-grey-200)", ml: 2, mt: 8, mb: 8 }}
-        >
+        <Text className="nt-web-recommended-models-d9c1f4-sx-2">
           {searchQuery
             ? t("i18n-next55.recommendedModels.noModelsFoundFor", {
                 query: searchQuery
@@ -147,27 +143,17 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
         </ListGroup>
       )}
       <Text
-        sx={{ marginTop: getSpacingPx(SPACING.xl), color: theme.vars.palette.grey[100] }}
+        className="nt-web-recommended-models-d9c1f4-sx-3"
         component="div"
       >
         <AnnouncementIcon
           fontSize="small"
-          sx={{
-            verticalAlign: "middle",
-            marginRight: getSpacingPx(SPACING.md),
-            color: theme.vars.palette.warning.main
-          }}
+          className="nt-web-recommended-models-d9c1f4-sx-4"
         />
         {t("i18n-next55.recommendedModels.cacheLocationInfo")}
       </Text>
       <Text
-        sx={{
-          marginTop: getSpacingPx(SPACING.lg),
-          color: theme.vars.palette.grey[200],
-          maxWidth: "52rem",
-          userSelect: "text",
-          cursor: "text"
-        }}
+        className="nt-web-recommended-models-d9c1f4-sx-5"
         component="div"
         size="small"
       >
@@ -175,13 +161,13 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
       </Text>
 
       {isLocalhost && isFileExplorerAvailable() && (
-        <FlexRow gap={2} mt={2}>
+        <FlexRow gap={2} className="recommended-models-folder-actions">
           <EditorButton
             variant="outlined"
             density="normal"
             onClick={openHuggingfacePath}
           >
-            <FolderOutlined sx={{ mr: 0.5, fontSize: "inherit" }} />
+            <FolderOutlined className="nt-web-recommended-models-d9c1f4-sx-6" />
             {t("i18n-next55.recommendedModels.openHuggingFaceFolder")}
           </EditorButton>
           <EditorButton
@@ -189,7 +175,7 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
             density="normal"
             onClick={openOllamaPath}
           >
-            <FolderOutlined sx={{ mr: 0.5, fontSize: "inherit" }} />
+            <FolderOutlined className="nt-web-recommended-models-d9c1f4-sx-6" />
             {t("i18n-next55.recommendedModels.openOllamaFolder")}
           </EditorButton>
         </FlexRow>

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import {
   useRef,
   useEffect,
@@ -83,7 +82,6 @@ import { useNodeDragDiagnostics } from "../../hooks/useNodeDragDiagnostics";
 import { MAX_ZOOM, MIN_ZOOM, ZOOMED_OUT } from "../../config/constants";
 import GroupNode from "../node/GroupNode";
 import isEqual from "../../utils/isEqual";
-import { useTheme } from "@mui/material/styles";
 import AxisMarker from "../node_editor/AxisMarker";
 import ConnectionLine from "../node_editor/ConnectionLine";
 import ConnectableNodes from "../context_menus/ConnectableNodes";
@@ -94,7 +92,7 @@ import { useWorkflow } from "../../serverState/useWorkflow";
 import { workflowListQueryKey } from "../../serverState/workflowQueryKeys";
 import { trpcClient } from "../../trpc/client";
 import ErrorBanner from "../support/ErrorBanner";
-import { LoadingSpinner } from "../ui_primitives";
+import { LoadingSpinner, Z_INDEX } from "../ui_primitives";
 import { DATA_TYPES } from "../../config/data_types";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import useResultsStore from "../../stores/ResultsStore";
@@ -192,7 +190,6 @@ const ReactFlowWrapper = ({
   const openSubgraph = useOpenSubgraph();
   const openInspector = useRightPanelStore((state) => state.openInspector);
   const isDarkMode = useIsDarkMode();
-  const theme = useTheme();
   // Combine multiple store subscriptions into a single selector to reduce re-renders
   const {
     nodes,
@@ -344,7 +341,7 @@ const ReactFlowWrapper = ({
       textColor: isDark
         ? "rgba(226, 232, 255, 0.95)"
         : "rgba(23, 37, 84, 0.95)",
-      accentColor: theme.vars.palette.primary.main,
+      accentColor: "var(--nt-color-primary)",
       badgeBackground: isDark
         ? "linear-gradient(135deg, rgba(59, 130, 246, 0.35), rgba(14, 165, 233, 0.22))"
         : "linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(14, 165, 233, 0.14))",
@@ -359,15 +356,15 @@ const ReactFlowWrapper = ({
         : "rgba(255, 255, 255, 0.95)",
       hintColor: isDark ? "rgba(148, 163, 184, 0.9)" : "rgba(71, 85, 105, 0.9)",
       // Fixed drag preview: above canvas/panels, below the node menu.
-      zIndex: theme.zIndex.floating
+      zIndex: Z_INDEX.canvasTagOverlay
     };
-  }, [isDarkMode, theme.vars.palette.primary.main, theme.zIndex.floating]);
+  }, [isDarkMode]);
 
   const backgroundStyle = useMemo(
     () => ({
-      backgroundColor: theme.vars.palette.c_editor_bg_color
+      backgroundColor: "var(--c_editor_bg_color, var(--nt-color-bg))"
     }),
-    [theme.vars.palette.c_editor_bg_color]
+    []
   );
 
   useFitNodeEvent();
@@ -1135,7 +1132,7 @@ const ReactFlowWrapper = ({
           gap={25}
           offset={1}
           size={3}
-          color={theme.vars.palette.c_editor_grid_color}
+          color="var(--palette-c_editor_grid_color, var(--nt-color-divider))"
           lineWidth={1}
           style={backgroundStyle}
           variant={BackgroundVariant.Cross}

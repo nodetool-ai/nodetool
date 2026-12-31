@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";
 
 jest.mock("../../../hooks/useRenameDocument", () => ({
@@ -24,9 +23,9 @@ describe("WorkspaceFileSurface document bar", () => {
       title: "cover.png"
     };
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceFileSurface refId={tab.ref} mode="view" active tab={tab} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Image viewer")).toBeInTheDocument();

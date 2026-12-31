@@ -3,12 +3,12 @@
  * come from the shipped boards, and both import paths write what the file
  * holds — or nothing at all (criteria 16, 17).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
@@ -59,7 +59,7 @@ const examples = [
   }
 ];
 
-jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: examples, isLoading: false })
 }));
 
@@ -85,9 +85,8 @@ const routeAnswer = (status: number, body: unknown): Response =>
     json: async () => body
   }) as Response;
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { IdeaStep } from "../IdeaStep";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import {
   clearImport,
   getImportSource
@@ -124,13 +123,13 @@ const renderStep = () => {
   const onStartBlank = jest.fn();
   const onOpenTutorial = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <IdeaStep
         boardId={BOARD}
         onStartBlank={onStartBlank}
         onOpenTutorial={onOpenTutorial}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onStartBlank, onOpenTutorial };
 };
@@ -525,14 +524,14 @@ describe("IdeaStep — the flow's holds", () => {
     );
     const onImportingChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <IdeaStep
           boardId={BOARD}
           onStartBlank={jest.fn()}
           onOpenTutorial={jest.fn()}
           onImportingChange={onImportingChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.upload(
@@ -600,14 +599,14 @@ describe("IdeaStep — the flow's holds", () => {
     useStoryboardStore.getState().setSetup(BOARD, { brief: "A kept brief" });
     const onStartBlank = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <IdeaStep
           boardId={BOARD}
           onStartBlank={onStartBlank}
           onOpenTutorial={jest.fn()}
           readOnly
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.type(screen.getByRole("textbox", { name: "Your story" }), "!");

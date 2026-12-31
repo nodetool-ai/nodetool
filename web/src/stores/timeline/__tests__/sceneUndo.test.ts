@@ -4,7 +4,7 @@
  * Ctrl+Z, rather than leaving a half-applied state.
  */
 
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip } from "@nodetool-ai/timeline";
 
 const clip = () =>

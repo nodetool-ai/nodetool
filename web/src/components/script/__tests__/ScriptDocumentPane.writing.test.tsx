@@ -3,9 +3,8 @@
  * every line with what the writer returns, so anything typed meanwhile used
  * to be thrown away when it landed.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -14,17 +13,17 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { undoScript } from "../../../stores/script/timelineSync";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { undoScript } from "../../../editor_host/scriptTimelineSync";
 import {
   activeWrites,
   notifyWrites
-} from "../../../hooks/script/scriptWrites";
-import ScriptDocumentPane from "../ScriptDocumentPane";
+} from "../../../editor_host/script/scriptWrites";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-writing";
 
@@ -56,9 +55,9 @@ const startWrite = (): void => {
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const lineField = (): HTMLTextAreaElement =>

@@ -1,0 +1,40 @@
+@layer nt.editors {
+  .nt-web-chrome-extension-step-514e87-sx-1 {
+    width: var(--nt-icon-size-lg);
+    height: var(--nt-icon-size-lg);
+    min-width: var(--nt-icon-size-lg);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-circle);
+  }
+
+  .nt-web-chrome-extension-step-514e87-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-chrome-extension-step-514e87-sx-3 {
+    max-width: 60ch;
+  }
+
+  .nt-web-chrome-extension-step-514e87-sx-4 {
+    margin: 0;
+    padding-left: var(--nt-space-xl);
+  }
+
+  .nt-web-chrome-extension-step-514e87-sx-5 {
+    margin: 0;
+    padding: var(--nt-space-xl);
+    list-style: none;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-chrome-extension-step-514e87-sx-6 {
+    --nt-icon-size: var(--nt-icon-size-lg);
+    color: var(--nt-color-success);
+  }
+
+  .nt-chrome-extension-code {
+    font-family: var(--nt-font-mono);
+  }
+}

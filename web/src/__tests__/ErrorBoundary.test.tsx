@@ -1,23 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../__mocks__/themeMock";
 import ErrorBoundary from "../ErrorBoundary";
 
 // Mock react-router-dom
 const mockUseRouteError = jest.fn();
 jest.mock("react-router-dom", () => ({
   useRouteError: () => mockUseRouteError()
-}));
-
-// Mock MUI Button to avoid theme complexity
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
-  Button: ({ children, onClick, ...props }: React.ComponentProps<"button">) => (
-    <button onClick={onClick} {...props}>
-      {children}
-    </button>
-  )
 }));
 
 // Mock ui_primitives used by ErrorBoundary
@@ -67,9 +56,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue(testError);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: /show details/i }));
@@ -83,9 +72,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue(testError);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: /show details/i }));
@@ -101,9 +90,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue({ code: 404 });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: /show details/i }));
@@ -117,9 +106,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue("string error");
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: /show details/i }));
@@ -131,9 +120,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue(testError);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button", { name: /reload/i })).toBeInTheDocument();
@@ -145,9 +134,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue(testError);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const reloadButton = screen.getByRole("button", { name: /reload/i });
@@ -164,9 +153,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue(testError);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const discordLink = screen.getByRole("link", { name: /discord/i });
@@ -180,9 +169,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue(testError);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const logo = screen.getByAltText("NodeTool logo");
@@ -197,9 +186,9 @@ describe("ErrorBoundary", () => {
     mockUseRouteError.mockReturnValue(testError);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ErrorBoundary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: /show details/i }));

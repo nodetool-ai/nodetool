@@ -1,19 +1,11 @@
-/** @jsxImportSource @emotion/react */
-import React, { useCallback, useMemo, useRef } from "react";
+import React, { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  EditorButton,
-  ButtonGroup,
-  SPACING,
-  getSpacingPx
-} from "../../ui_primitives";
+import { EditorButton, ButtonGroup } from "../../ui_primitives";
 import { Chunk } from "../../../stores/ApiTypes";
 import AudioVisualizer from "../../common/AudioVisualizer";
 import { useWebsocketRunner } from "../../../stores/WorkflowRunner";
 import { useRealtimeAudioPlayback } from "../../../hooks/browser/useRealtimeAudioPlayback";
+import "./RealtimeAudioOutput.css";
 
 type Props = {
   /**
@@ -30,21 +22,6 @@ type Props = {
   live?: boolean;
 };
 
-const styles = (theme: Theme) =>
-  css({
-    ".controls": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.md),
-      marginBottom: getSpacingPx(SPACING.sm)
-    },
-    ".time": {
-      color: theme.vars.palette.grey[300],
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      marginBottom: getSpacingPx(SPACING.xs)
-    }
-  });
-
 const RealtimeAudioOutput: React.FC<Props> = ({
   getChunks,
   chunksVersion,
@@ -54,8 +31,6 @@ const RealtimeAudioOutput: React.FC<Props> = ({
   live = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const workflowState = useWebsocketRunner((s) => s.state);
 
   const {
@@ -83,7 +58,7 @@ const RealtimeAudioOutput: React.FC<Props> = ({
   }, [workflowState, isPlaying, stop]);
 
   return (
-    <div css={cssStyles}>
+    <div className="nt-web-realtime-audio-output-9ac65a-styles">
       <div className="controls">
         <ButtonGroup size="small">
           <EditorButton onClick={isPlaying ? stop : start}>

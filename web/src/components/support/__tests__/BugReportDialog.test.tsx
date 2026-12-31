@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { unzipSync, strFromU8 } from "fflate";
-import mockTheme from "../../../__mocks__/themeMock";
 import BugReportDialog from "../BugReportDialog";
 import type { BugReportContext } from "../../../utils/bugReportBundle";
 import {
@@ -63,9 +62,9 @@ const renderDialog = (context: BugReportContext, onClose = jest.fn()) =>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BugReportDialog context={context} onClose={onClose} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

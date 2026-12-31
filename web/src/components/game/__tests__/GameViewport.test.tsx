@@ -1,9 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import { createRef } from "react";
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { z } from "zod";
 import { gameAuthoring } from "@nodetool-ai/protocol";
 import { anyGameDocumentOp, applyAnyGameOps, validateAnyGame } from "@nodetool-ai/game-runtime";
-import { createTheme, ThemeProvider } from "@mui/material/styles";
 import { gameDocument, type GameRenderFrame } from "@nodetool-ai/protocol/game.js";
 
 import { getGameDraftStore } from "../../../stores/game/GameDraftStore";
@@ -11,14 +13,6 @@ import { isMac } from "../../../utils/platform";
 import GameViewport from "../viewport2d/GameViewport";
 
 jest.mock("../../../utils/platform", () => ({ isMac: jest.fn(() => true) }));
-
-const theme = createTheme({
-  cssVariables: true,
-  colorSchemes: {
-    light: { palette: { warning: { main: "#d98a20" }, info: { main: "#267d9d" } } },
-    dark: { palette: { warning: { main: "#ffb86c" }, info: { main: "#22d3ee" } } }
-  }
-});
 
 const document = gameDocument.parse({
   schemaVersion: 2, engineVersion: "1", id: "game", revision: "1", entrySceneId: "room",
@@ -49,15 +43,16 @@ it("draws selected outlines and handles with concrete theme colors", () => {
     configurable: true, value: jest.fn(() => context)
   });
   try {
-    render(<ThemeProvider theme={theme}><GameViewport
+    render(<ThemeRoot><GameViewport
       canvasRef={createRef<HTMLCanvasElement>()} frame={frame} document={document}
       playing={false} paused={false} active selectedIds={["ship"]} highlightedIds={[]}
       onSelect={jest.fn()} onSelectMany={jest.fn()} onMove={jest.fn()} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
       onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()}
-    /></ThemeProvider>);
-    expect(strokes).toContain("#d98a20");
-    expect(fills).toContain("#d98a20");
+    /></ThemeRoot>);
+    // GameViewport reads concrete canvas colors from useDrawPalette() (dark default: #FFB86C).
+    expect(strokes).toContain("#FFB86C");
+    expect(fills).toContain("#FFB86C");
   } finally {
     if (originalGetContext) Object.defineProperty(HTMLCanvasElement.prototype, "getContext", originalGetContext);
   }
@@ -73,31 +68,38 @@ it("pans by drag and Mac scroll while keeping wheel zoom elsewhere", () => {
   const onCamera = jest.fn();
   const onSelect = jest.fn();
   try {
-    const view = render(<ThemeProvider theme={theme}><GameViewport
+    const view = render(<ThemeRoot><GameViewport
       canvasRef={createRef<HTMLCanvasElement>()} frame={{ ...frame, sprites: [] }} document={document}
       playing={false} paused={false} active selectedIds={[]} highlightedIds={[]}
       onSelect={onSelect} onSelectMany={jest.fn()} onMove={jest.fn()} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={onCamera} onViewportAspect={jest.fn()}
       onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()}
-    /></ThemeProvider>);
+    /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
       x: 0, y: 0, left: 0, top: 0, right: 512, bottom: 288, width: 512, height: 288, toJSON: () => undefined
     });
+    const viewportCss = fs.readFileSync(
+      path.resolve(__dirname, "../viewport2d/GameViewport.css"),
+      "utf8"
+    );
+    expect(viewportCss).toMatch(/\.nt-web-game-viewport-6b6259-sx-4\[data-cursor="grab"\]\s*\{[^}]*cursor:\s*grab;/);
+    expect(viewportCss).toMatch(/\.nt-web-game-viewport-6b6259-sx-4\[data-cursor="grabbing"\]\s*\{[^}]*cursor:\s*grabbing;/);
     fireEvent.click(screen.getByRole("button", { name: "Pan" }));
-    expect(getComputedStyle(overlay).cursor).toBe("grab");
+    expect(overlay).toHaveClass("nt-web-game-viewport-6b6259-sx-4");
+    expect(overlay).toHaveAttribute("data-cursor", "grab");
     const down = createEvent.pointerDown(overlay);
     Object.defineProperties(down, { button: { value: 0 }, pointerId: { value: 1 }, clientX: { value: 256 }, clientY: { value: 144 } });
     fireEvent(overlay, down);
-    expect(getComputedStyle(overlay).cursor).toBe("grabbing");
+    expect(overlay).toHaveAttribute("data-cursor", "grabbing");
     const move = createEvent.pointerMove(overlay);
     Object.defineProperties(move, { pointerId: { value: 1 }, clientX: { value: 288 }, clientY: { value: 176 } });
     fireEvent(overlay, move);
     fireEvent.pointerUp(overlay);
     expect(onCamera).toHaveBeenCalledWith({ x: -1, y: 1, zoom: 1 });
     expect(onSelect).not.toHaveBeenCalled();
-    expect(getComputedStyle(overlay).cursor).toBe("grab");
+    expect(overlay).toHaveAttribute("data-cursor", "grab");
     fireEvent.click(screen.getByRole("button", { name: "Pan" }));
     const select = createEvent.pointerDown(overlay);
     Object.defineProperties(select, { button: { value: 0 }, pointerId: { value: 2 }, clientX: { value: 256 }, clientY: { value: 144 }, shiftKey: { value: false } });
@@ -127,13 +129,13 @@ it("pans by drag and Mac scroll while keeping wheel zoom elsewhere", () => {
     expect(onCamera).toHaveBeenCalledWith({ x: 0, y: 0, zoom: Math.exp(0.1) });
 
     jest.mocked(isMac).mockReturnValue(false);
-    view.rerender(<ThemeProvider theme={theme}><GameViewport
+    view.rerender(<ThemeRoot><GameViewport
       canvasRef={createRef<HTMLCanvasElement>()} frame={{ ...frame, sprites: [] }} document={document}
       playing={false} paused={false} active selectedIds={[]} highlightedIds={[]}
       onSelect={onSelect} onSelectMany={jest.fn()} onMove={jest.fn()} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={onCamera} onViewportAspect={jest.fn()}
       onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()}
-    /></ThemeProvider>);
+    /></ThemeRoot>);
     onCamera.mockClear();
     fireEvent.wheel(overlay, { deltaX: 32, deltaY: 64, clientX: 256, clientY: 144 });
     expect(onCamera).toHaveBeenCalledWith({ x: 0, y: 0, zoom: Math.exp(-0.064) });
@@ -153,13 +155,13 @@ it("hits entities in the supplied scene", () => {
   });
   const onSelect = jest.fn();
   try {
-    render(<ThemeProvider theme={theme}><GameViewport
+    render(<ThemeRoot><GameViewport
       canvasRef={createRef<HTMLCanvasElement>()} frame={{ ...frame, sprites: [] }} document={sceneDocument} sceneId="arena"
       playing={false} paused={false} active selectedIds={[]} highlightedIds={[]}
       onSelect={onSelect} onSelectMany={jest.fn()} onMove={jest.fn()} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
       onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()}
-    /></ThemeProvider>);
+    /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
@@ -187,13 +189,13 @@ it("drags a selected parent and child once using parent-local coordinates", () =
   const onGestureStart = jest.fn(() => 47);
   const onGestureEnd = jest.fn();
   try {
-    render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={{ ...frame, sprites: [] }} document={childDocument} playing={false} paused={false} active
       selectedIds={["parent", "child", "other"]} highlightedIds={[]}
       onSelect={jest.fn()} onSelectMany={jest.fn()} onMove={onMove}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -224,12 +226,12 @@ it.each(["pointercancel", "lostpointercapture", "blur", "unmount"])("closes an u
   const onGestureStart = jest.fn(() => { order.push("begin"); return 51; });
   const onGestureEnd = jest.fn();
   try {
-    const view = render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    const view = render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={frame} document={document} playing={false} paused={false} active selectedIds={[]} highlightedIds={[]}
       onSelect={() => order.push("select")} onSelectMany={jest.fn()} onMove={onMove} onTransform={jest.fn()}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -276,13 +278,13 @@ it("records an actual multi-root pointer drag as one command with one undo and r
   const onGestureStart = jest.fn(() => store.getState().beginGesture());
   const onGestureEnd = jest.fn((id: number) => store.getState().endGesture(id));
   try {
-    render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={{ ...frame, sprites: [] }} document={childDocument} playing={false} paused={false} active
       selectedIds={["parent", "child", "other"]} highlightedIds={[]}
       onSelect={jest.fn()} onSelectMany={jest.fn()} onMove={onMove}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -327,13 +329,13 @@ it("batch release: drags a selected parent and child once using parent-local coo
   const onGestureStart = jest.fn(() => 47);
   const onGestureEnd = jest.fn();
   try {
-    render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={{ ...frame, sprites: [] }} document={childDocument} playing={false} paused={false} active
       selectedIds={["parent", "child", "other"]} highlightedIds={[]}
       onSelect={jest.fn()} onSelectMany={jest.fn()} onMove={onMove} onMoves={onMoves}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -373,13 +375,13 @@ it("child-local batch release: drags a selected parent and child once using pare
   const onGestureStart = jest.fn(() => 47);
   const onGestureEnd = jest.fn();
   try {
-    render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={{ ...frame, sprites: [] }} document={childDocument} playing={false} paused={false} active
       selectedIds={["child"]} highlightedIds={[]}
       onSelect={jest.fn()} onSelectMany={jest.fn()} onMove={onMove} onMoves={onMoves}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -418,12 +420,12 @@ it.each(["pointercancel", "lostpointercapture", "blur", "unmount"])("batch callb
   const onGestureStart = jest.fn(() => { order.push("begin"); return 51; });
   const onGestureEnd = jest.fn();
   try {
-    const view = render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    const view = render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={frame} document={document} playing={false} paused={false} active selectedIds={[]} highlightedIds={[]}
       onSelect={() => order.push("select")} onSelectMany={jest.fn()} onMove={onMove} onMoves={onMoves} onTransform={jest.fn()}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -472,13 +474,13 @@ it("throwing batch release: drags a selected parent and child once using parent-
   const onGestureStart = jest.fn(() => 47);
   const onGestureEnd = jest.fn();
   try {
-    render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={{ ...frame, sprites: [] }} document={childDocument} playing={false} paused={false} active
       selectedIds={["parent", "child", "other"]} highlightedIds={[]}
       onSelect={jest.fn()} onSelectMany={jest.fn()} onMove={onMove} onMoves={onMoves}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd} onTransform={jest.fn()}
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -555,13 +557,13 @@ it.each([false, true])("preserves one real pointer gesture and the public queue 
   const onGestureEnd = jest.fn((id: number) => store.getState().endGesture(id));
   let view: ReturnType<typeof render> | undefined;
   try {
-    view = render(<ThemeProvider theme={theme}><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
+    view = render(<ThemeRoot><GameViewport canvasRef={createRef<HTMLCanvasElement>()}
       frame={{ tick: 0, width: 64, height: 40, pixelsPerUnit: 32, camera: { x: 0, y: 0, zoom: 1 }, sprites: [], tiles: [], hud: [] }}
       document={submitted} playing={false} paused={false} active selectedIds={roots.map((entity) => entity.id)} highlightedIds={[]}
       onSelect={(id, additive) => store.getState().select(id, additive)} onSelectMany={(ids, additive) => store.getState().selectMany(ids, additive)}
       onMove={onMove} onMoves={onMoves} onTransform={jest.fn()} onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
       onGestureStart={onGestureStart} onGestureEnd={onGestureEnd}
-      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeProvider>);
+      onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -633,7 +635,7 @@ it("keeps an actual deferred pointer release in its captured scene after a scene
     onKeyDown: jest.fn(), onKeyUp: jest.fn(), onBlur: jest.fn(), onGestureStart: () => 47, onGestureEnd
   };
   try {
-    const view = render(<ThemeProvider theme={theme}><GameViewport {...props} sceneId="other" onMoves={oldMoves} /></ThemeProvider>);
+    const view = render(<ThemeRoot><GameViewport {...props} sceneId="other" onMoves={oldMoves} /></ThemeRoot>);
     const overlay = screen.getByRole("group", { name: "Game edit overlay" });
     overlay.setPointerCapture = jest.fn();
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0,
@@ -644,7 +646,7 @@ it("keeps an actual deferred pointer release in its captured scene after a scene
     const move = createEvent.pointerMove(overlay);
     Object.defineProperties(move, { pointerId: { value: 1 }, clientX: { value: 288 }, clientY: { value: 144 } });
     fireEvent(overlay, move);
-    view.rerender(<ThemeProvider theme={theme}><GameViewport {...props} sceneId="room" frame={{ ...frame, camera: { x: 20, y: 0, zoom: 2 }, sprites: [] }} onMoves={newMoves} /></ThemeProvider>);
+    view.rerender(<ThemeRoot><GameViewport {...props} sceneId="room" frame={{ ...frame, camera: { x: 20, y: 0, zoom: 2 }, sprites: [] }} onMoves={newMoves} /></ThemeRoot>);
     const afterSwitch = createEvent.pointerMove(overlay);
     Object.defineProperties(afterSwitch, { pointerId: { value: 1 }, clientX: { value: 320 }, clientY: { value: 144 } });
     fireEvent(overlay, afterSwitch);

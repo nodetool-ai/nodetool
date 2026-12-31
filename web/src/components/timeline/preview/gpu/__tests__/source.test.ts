@@ -1,5 +1,5 @@
-import { isSourceReady, sourceDimensions } from "../source";
-import { expectPreviewVideoFrame, markPreviewVideoSeeked, trackPreviewVideoFrames } from "../videoFrameVersion";
+import { isSourceReady, sourceDimensions } from "@nodetool-ai/timeline-editor/preview";
+import { expectPreviewVideoFrame, markPreviewVideoSeeked, trackPreviewVideoFrames } from "@nodetool-ai/timeline-editor/preview";
 
 describe("isSourceReady", () => {
   it("returns true for a video element with readyState >= 2", () => {

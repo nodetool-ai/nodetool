@@ -56,7 +56,7 @@ export const loadMathPlugins = (): Promise<MathPlugins> => {
   loading ??= Promise.all([
     import("remark-math"),
     import("rehype-katex"),
-    import("katex/dist/katex.min.css")
+    import("../../../styles/vendor/katex.css")
   ]).then(([remarkMath, rehypeKatex]) => ({
     remark: [remarkMath.default, { singleDollarTextMath: false }],
     rehype: [rehypeKatex.default, { throwOnError: false, strict: "ignore" }]

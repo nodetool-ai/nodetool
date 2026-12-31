@@ -1,16 +1,14 @@
+import { ThemeRoot, EmptyState } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, act } from "@testing-library/react";
-import { EmptyState } from "../EmptyState";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 
 describe("EmptyState", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 

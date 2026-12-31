@@ -21,7 +21,7 @@ import {
   xToTick,
   yToPitch,
   type PianoRollGeometry
-} from "../pianoRollGeometry";
+} from "@nodetool-ai/timeline-editor/midi";
 
 const geometry: PianoRollGeometry = {
   pxPerTick: 0.1,

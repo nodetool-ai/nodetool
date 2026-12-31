@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { asMock } from "../../../test-utils/doubles";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { createAppI18n } from "../../../i18n/i18n";
-import mockTheme from "../../../__mocks__/themeMock";
 import { trpcClient } from "../../../trpc/client";
 import SandboxPackDisclosure, {
   SANDBOX_PACK_CONSENT_TEXT
@@ -22,9 +21,9 @@ function renderPanel(packName = "@acme/geo") {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SandboxPackDisclosure packName={packName} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

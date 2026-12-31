@@ -7,13 +7,12 @@
  * provider onboarding. Both are what `Continue to setup` reads (criterion 4);
  * the flow's own suite pins the button.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { WorkflowSetupPlan } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const openProviderOnboarding = jest.fn();
 jest.mock("../../../../stores/ProviderOnboardingStore", () => ({
@@ -68,14 +67,14 @@ const renderStep = (
   const onPlanChange = jest.fn();
   const onReplan = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkflowReviewStep
         plan={plan}
         onPlanChange={onPlanChange}
         onReplan={onReplan}
         providerConfigured={providerConfigured}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onPlanChange, onReplan };
 };
@@ -185,7 +184,7 @@ describe("WorkflowReviewStep", () => {
   // not a missing provider, so it says so instead of asking to connect one.
   it("says the models are being read instead of asking to connect a provider", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowReviewStep
           plan={{
             ...PLAN,
@@ -196,7 +195,7 @@ describe("WorkflowReviewStep", () => {
           providerConfigured={() => false}
           roleLoading={(role) => role === "language"}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByText("Reading the language models your providers offer…")
@@ -254,14 +253,14 @@ describe("WorkflowReviewStep", () => {
         ]
       });
       return (
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkflowReviewStep
             plan={plan}
             onPlanChange={setPlan}
             onReplan={jest.fn()}
             providerConfigured={() => true}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       );
     };
     render(<Stateful />);
@@ -378,7 +377,7 @@ describe("WorkflowReviewStep", () => {
   it("holds every edit while a re-plan runs", async () => {
     const onPlanChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowReviewStep
           plan={PLAN}
           onPlanChange={onPlanChange}
@@ -386,7 +385,7 @@ describe("WorkflowReviewStep", () => {
           replanPending
           providerConfigured={() => true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("textbox", { name: "Step 1 title" })).toBeDisabled();

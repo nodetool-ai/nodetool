@@ -6,6 +6,7 @@ import { NodeOutputs } from "../NodeOutputs";
 import NodeProgress from "../NodeProgress";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import "./DynamicKieSchemaContent.css";
 
 interface DynamicKieSchemaContentProps {
   id: string;
@@ -39,13 +40,10 @@ export const DynamicKieSchemaContent: React.FC<DynamicKieSchemaContentProps> =
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{
-            position: "relative",
-            minHeight: 0
-          }}
+          className="nt-web-dynamic-kie-schema-content-7008fc-sx-1"
         >
           {!hasModel && (
-            <Box sx={{ px: 1.5, py: 1, opacity: 0.7 }}>
+            <Box className="nt-web-dynamic-kie-schema-content-7008fc-sx-2">
               <Text size="small" color="secondary">
                 {t("i18n-next78.nodeEditor.dynamicSchema.kie.description")}
               </Text>
@@ -55,44 +53,8 @@ export const DynamicKieSchemaContent: React.FC<DynamicKieSchemaContentProps> =
             </Box>
           )}
           <FlexColumn
-            className="dynamic-kie-schema-inputs"
-            sx={{
-              flex: "1 1 auto",
-              minHeight: 80,
-              overflow: "visible",
-              visibility: "visible",
-              "& .node-inputs": {
-                visibility: "visible"
-              },
-              "& .node-property": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property *": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property .react-flow__handle": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property .property-label": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property .property-label label": {
-                visibility: "visible",
-                opacity: 1,
-                color: "var(--palette-text-secondary, inherit)"
-              },
-              "& .node-property .property-input-container": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .action-icons": {
-                display: "none"
-              }
-            }}
+            className="dynamic-kie-schema-inputs nt-web-dynamic-kie-schema-content-7008fc-sx-3"
+           
           >
             <NodeInputs
               id={id}
@@ -105,7 +67,7 @@ export const DynamicKieSchemaContent: React.FC<DynamicKieSchemaContentProps> =
             />
           </FlexColumn>
           {!isOutputNode && (
-            <Box sx={{ flexShrink: 0 }}>
+            <Box className="nt-web-dynamic-kie-schema-content-7008fc-sx-4">
               <NodeOutputs
                 id={id}
                 outputs={nodeMetadata.outputs}
@@ -116,14 +78,7 @@ export const DynamicKieSchemaContent: React.FC<DynamicKieSchemaContentProps> =
             <NodeProgress id={id} workflowId={workflowId} />
           )}
           <Box
-            sx={{
-              flexShrink: 0,
-              mt: 0.5,
-              px: 1,
-              py: 0.5,
-              borderTop: 1,
-              borderColor: "divider"
-            }}
+            className="nt-web-dynamic-kie-schema-content-7008fc-sx-5"
           >
             <Caption>
               kie.ai

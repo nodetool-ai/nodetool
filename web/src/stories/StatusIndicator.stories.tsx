@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { StatusIndicator } from "../components/ui_primitives/StatusIndicator";
+import { StatusIndicator } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Feedback/StatusIndicator",

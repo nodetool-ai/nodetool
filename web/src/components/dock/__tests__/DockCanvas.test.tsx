@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { useStore, type StoreApi } from "zustand";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { createSampleDockStore, sampleDockModel } from "../../../__mocks__/sampleDockModel";
 import { createDockLayoutStore, type DockLayoutState } from "../../../stores/dock/DockLayoutStore";
 import { DockCanvas, type DockMaximizeController } from "../DockCanvas";
@@ -42,7 +41,7 @@ function Harness({ store, scriptAvailable = true, interrupt, maximizeRef, eagerP
     ...extraViews
   ];
   const presentation = useDockPresentation({ root, store, layout, registry, availableIds: views.map((view) => view.id), views });
-  return <ThemeProvider theme={mockTheme}><section ref={root}><DockCanvas presentation={presentation} store={store} maximizeRef={maximizeRef} eagerPanels={eagerPanels} extraBottom={extraBottom} compactSwitcher={compactSwitcher} /><DuringTransition transitioning={presentation.transitioning} interrupt={interrupt} /></section></ThemeProvider>;
+  return <ThemeRoot><section ref={root}><DockCanvas presentation={presentation} store={store} maximizeRef={maximizeRef} eagerPanels={eagerPanels} extraBottom={extraBottom} compactSwitcher={compactSwitcher} /><DuringTransition transitioning={presentation.transitioning} interrupt={interrupt} /></section></ThemeRoot>;
 }
 
 it("keeps actual focused script DOM and draft text when moving its sole group into a newly mounted group", async () => {

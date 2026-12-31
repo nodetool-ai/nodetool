@@ -1,10 +1,8 @@
+import { ThemeRoot, InspectorValueInput } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { installGlobal } from "../../../test-utils/doubles";
-import { InspectorValueInput } from "../InspectorValueInput";
 
 // jsdom has no PointerEvent: fireEvent would drop pointerId.
 if (!window.PointerEvent) {
@@ -26,9 +24,9 @@ beforeAll(() => {
 describe("InspectorValueInput", () => {
   it("commits typed values on blur and restores the external value after rejection", () => {
     const onCommit = jest.fn();
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Rotation" value="12" onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Rotation" });
     fireEvent.change(input, { target: { value: "25" } });
@@ -42,15 +40,15 @@ describe("InspectorValueInput", () => {
     // Study 16 B3: Tab left Duration focused on one clip, another clip was
     // selected, and leaving the field wrote the first clip's 4.00 s to it.
     const onCommit = jest.fn();
-    const { rerender } = render(<ThemeProvider theme={mockTheme}>
+    const { rerender } = render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Duration" value="4.00" onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Duration" });
     act(() => input.focus());
-    rerender(<ThemeProvider theme={mockTheme}>
+    rerender(<ThemeRoot>
       <InspectorValueInput ariaLabel="Duration" value="8.00" onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
     expect(input).toHaveValue("8.00");
     fireEvent.blur(input);
 
@@ -59,9 +57,9 @@ describe("InspectorValueInput", () => {
 
   it("does not commit an escaped draft", () => {
     const onCommit = jest.fn();
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Scale" value="1" onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Scale" });
     act(() => input.focus());
@@ -75,9 +73,9 @@ describe("InspectorValueInput", () => {
 
   it("treats a blank commit as cancel and restores the previous value", () => {
     const onCommit = jest.fn();
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Speed" value="1.00" onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Speed" });
     act(() => input.focus());
@@ -90,9 +88,9 @@ describe("InspectorValueInput", () => {
 
   it("commits a blank draft when the field allows empty", () => {
     const onCommit = jest.fn();
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Easing" value="ease-in" allowEmpty onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Easing" });
     fireEvent.change(input, { target: { value: "" } });
@@ -108,7 +106,7 @@ describe("InspectorValueInput", () => {
       return <InspectorValueInput ariaLabel="Gain" value={value} scrub={{ step: 0.1, min: 0, max: 2 }}
         onCommit={(raw) => { onCommit(raw); setValue(raw); }} />;
     };
-    render(<ThemeProvider theme={mockTheme}><Stateful /></ThemeProvider>);
+    render(<ThemeRoot><Stateful /></ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Gain" });
     act(() => input.focus());
@@ -135,9 +133,9 @@ describe("InspectorValueInput", () => {
 
   it("shows the kept value when the owner rejects an arrow step", () => {
     const onCommit = jest.fn();
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Gamma" value="1.0" scrub={{ step: 0.1 }} onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Gamma" });
     act(() => input.focus());
@@ -148,9 +146,9 @@ describe("InspectorValueInput", () => {
 
   it("shows the kept value when the owner rejects a pointer scrub", () => {
     const onCommit = jest.fn();
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Gamma" value="1.0" scrub={{ step: 0.1 }} onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Gamma" });
     const wrap = input.parentElement as HTMLElement;
@@ -166,9 +164,9 @@ describe("InspectorValueInput", () => {
   it("commits the scrub and closes the gesture when the pointer is cancelled", () => {
     const onCommit = jest.fn();
     const gesture = { begin: jest.fn(), schedule: jest.fn(), commit: jest.fn() };
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Scale" value="1.00" scrub={{ step: 0.01 }} scrubGesture={gesture} onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Scale" });
     const wrap = input.parentElement as HTMLElement;
@@ -188,9 +186,9 @@ describe("InspectorValueInput", () => {
   it("routes held arrow keys through the scrub gesture as one batch", () => {
     const onCommit = jest.fn();
     const gesture = { begin: jest.fn(), schedule: jest.fn(), commit: jest.fn() };
-    render(<ThemeProvider theme={mockTheme}>
+    render(<ThemeRoot>
       <InspectorValueInput ariaLabel="Scale" value="1.00" scrub={{ step: 0.01 }} scrubGesture={gesture} onCommit={onCommit} />
-    </ThemeProvider>);
+    </ThemeRoot>);
 
     const input = screen.getByRole("textbox", { name: "Scale" });
     act(() => input.focus());

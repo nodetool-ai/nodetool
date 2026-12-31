@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, Text, Divider, MOTION, BORDER_RADIUS, FONT_WEIGHT, SPACING, getSpacingPx } from "../ui_primitives";
+import { Tooltip, Text, Divider } from "../ui_primitives";
 import { NodeMetadata } from "../../stores/ApiTypes";
 import { colorForType, descriptionForType } from "../../config/data_types";
 import { hexToRgba } from "../../utils/ColorUtils";
@@ -25,156 +21,13 @@ import {
   isKieVagueBillingSummary,
 } from "../../utils/formatKieUnitPricing";
 import isEqual from "../../utils/isEqual";
+import "./NodeInfo.css";
 
 interface NodeInfoProps {
   nodeMetadata: NodeMetadata;
   showConnections?: boolean;
   menuWidth?: number;
 }
-
-const nodeInfoStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    overflowY: "auto",
-    gap: getSpacingPx(SPACING.md),
-    padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)}`,
-    maxHeight: "55vh",
-    position: "relative",
-    ".node-title": {
-      color: theme.vars.palette.text.primary,
-      marginBottom: getSpacingPx(SPACING.xs)
-    },
-    ".title-container": {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "flex-start",
-      minHeight: "1em"
-    },
-    ".status-container": {
-      display: "flex",
-      alignItems: "center"
-    },
-    h4: {
-      color: theme.vars.palette.text.secondary
-    },
-    ".replicate-status": {
-      fontWeight: FONT_WEIGHT.normal,
-      width: "fit-content",
-      color: theme.vars.palette.grey[0],
-      display: "inline-flex",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      height: "1.5em"
-    },
-    ".replicate-status.online": {
-      backgroundColor: "success.main"
-    },
-    ".replicate-status.offline": {
-      backgroundColor: "error.main"
-    },
-    ".node-description": {
-      fontWeight: FONT_WEIGHT.normal,
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "pre-wrap",
-      marginBottom: getSpacingPx(SPACING.md),
-      display: "block",
-      "& span": {
-        display: "inline-block",
-        position: "static",
-        height: "auto",
-        maxHeight: "none",
-        lineHeight: "1.3em"
-      }
-    },
-    ".node-tags span": {
-      fontWeight: FONT_WEIGHT.medium,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      backgroundColor: theme.vars.palette.action.hover,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.sm,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      textTransform: "uppercase",
-      display: "inline-block",
-      cursor: "pointer",
-      marginRight: getSpacingPx(SPACING.md),
-      transition: `background-color ${MOTION.normal}`,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.selected
-      }
-    },
-    ".node-usecases": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: FONT_WEIGHT.normal,
-      color: theme.vars.palette.text.secondary,
-      lineHeight: "1.3em",
-      ul: {
-        margin: `${getSpacingPx(SPACING.md)} 0`,
-        paddingLeft: "0"
-      },
-      li: {
-        position: "relative",
-        marginBottom: getSpacingPx(SPACING.xs),
-        paddingLeft: getSpacingPx(SPACING.xxl),
-        listStyleType: "none",
-        "&::before": {
-          content: '"•"',
-          position: "absolute",
-          left: "0.5em",
-          color: theme.vars.palette.text.secondary
-        }
-      }
-    },
-    ".inputs-outputs": {
-      paddingBottom: getSpacingPx(SPACING.xl)
-    },
-    ".inputs-outputs h4": {
-      lineHeight: "2em",
-      textTransform: "uppercase",
-      letterSpacing: "0.5px"
-    },
-    ".inputs, .outputs": {
-      display: "flex",
-      justifyContent: "space-between",
-      flexDirection: "column",
-      gap: 0
-    },
-    ".inputs-outputs .item": {
-      padding: `${getSpacingPx(SPACING.xs)} 0 ${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      display: "flex",
-      justifyContent: "space-between",
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmall)",
-      flexDirection: "row",
-      gap: getSpacingPx(SPACING.md),
-      cursor: "default"
-    },
-    ".inputs-outputs .item:nth-of-type(odd)": {
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    ".inputs-outputs .item .type": {
-      color: theme.vars.palette.text.primary,
-      textAlign: "right",
-      borderRight: `4px solid ${theme.vars.palette.divider}`,
-      paddingRight: getSpacingPx(SPACING.md)
-    },
-    ".inputs-outputs .item .property": {
-      color: theme.vars.palette.text.secondary
-    },
-    ".inputs-outputs .item .property.description": {
-      color: theme.vars.palette.text.primary
-    },
-    ".preview-image": {
-      width: "100%",
-      height: "auto",
-      minHeight: "200px",
-      maxHeight: "320px",
-      objectFit: "contain"
-    }
-  });
 
 const NodeInfo: React.FC<NodeInfoProps> = ({
   nodeMetadata,
@@ -226,9 +79,8 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
     });
   };
 
-  const theme = useTheme();
   return (
-    <div css={nodeInfoStyles(theme)} style={{ width: menuWidth }}>
+    <div className="nt-web-node-info-af462f-node-info-styles" style={{ width: menuWidth }}>
       <div className="title-container">
         <Text className="node-title">
           {titleizeString(nodeMetadata.title)}
@@ -257,13 +109,13 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
         )}
       </Text>
 
-      <Divider sx={{ opacity: 0.5, margin: `${getSpacingPx(SPACING.micro)} 0` }} />
+      <Divider className="nt-web-node-info-af462f-sx-1" />
 
       {nodeMetadata.fal_unit_pricing && (
         <Tooltip
           placement="top-start"
           title={
-            <Text sx={{ whiteSpace: "pre-line" }}>
+            <Text className="nt-web-node-info-af462f-sx-2">
               {formatFalUnitPricingTooltip(nodeMetadata.fal_unit_pricing)}
             </Text>
           }
@@ -271,12 +123,8 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
           <Text
             size="small"
             weight={600}
-            sx={{
-              color: isFalVagueBillingSummary(nodeMetadata.fal_unit_pricing)
-                ? theme.vars.palette.warning.main
-                : theme.vars.palette.success.main,
-              cursor: "default"
-            }}
+            data-vague={isFalVagueBillingSummary(nodeMetadata.fal_unit_pricing) ? "true" : undefined}
+            className="nt-web-node-info-af462f-sx-3"
           >
             FAL: {formatFalUnitPricingShort(nodeMetadata.fal_unit_pricing)}
           </Text>
@@ -287,7 +135,7 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
         <Tooltip
           placement="top-start"
           title={
-            <Text sx={{ whiteSpace: "pre-line" }}>
+            <Text className="nt-web-node-info-af462f-sx-2">
               {formatKieUnitPricingTooltip(nodeMetadata.kie_unit_pricing)}
             </Text>
           }
@@ -295,12 +143,8 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
           <Text
             size="small"
             weight={600}
-            sx={{
-              color: isKieVagueBillingSummary(nodeMetadata.kie_unit_pricing)
-                ? theme.vars.palette.warning.main
-                : theme.vars.palette.success.main,
-              cursor: "default"
-            }}
+            data-vague={isKieVagueBillingSummary(nodeMetadata.kie_unit_pricing) ? "true" : undefined}
+            className="nt-web-node-info-af462f-sx-3"
           >
             KIE: {formatKieUnitPricingShort(nodeMetadata.kie_unit_pricing)}
           </Text>

@@ -1,11 +1,10 @@
 /**
  * The script of the headless render page, as one ES module.
  *
- * A source checkout bundles `web/src/components/timeline/render/headless/
- * renderPage.ts` on first use, so an edit to the editor's exporter is what
- * the next server render runs. A built install has no web sources and reads
- * the bundle `npm run build` wrote into `dist/` (a registered package asset,
- * so the Electron and Docker bundles carry it).
+ * A source checkout bundles the web host's headless page on first use
+ * so server renders pick up local changes to the editor's exporter.
+ * Built installs read the bundle that `npm run build` writes to `dist/`.
+ * Electron and Docker ship it as a registered package asset.
  */
 
 import { fileURLToPath } from "node:url";
@@ -14,7 +13,7 @@ import { loadPackageAssetBytes } from "@nodetool-ai/config";
 /** The web app, from `src/nodes/timeline/` or `dist/nodes/timeline/`. */
 const WEB_ROOT = new URL("../../../../../web/", import.meta.url);
 const PAGE_SOURCE = fileURLToPath(
-  new URL("src/components/timeline/render/headless/renderPage.ts", WEB_ROOT)
+  new URL("src/editor_host/timeline/components/render/headless/renderPage.ts", WEB_ROOT)
 );
 
 /**
@@ -41,6 +40,9 @@ export async function bundleTimelineRenderPage(): Promise<string> {
     target: "es2022",
     minify: true,
     write: false,
+    // The loopback server delivers one module. Embed the exported synth's
+    // samples and worklets so Chromium never requests a second asset path.
+    loader: { ".wav": "dataurl", ".WAV": "dataurl", ".worklet.js": "dataurl" },
     // Workspace packages resolve to their sources, as Vite resolves them.
     conditions: ["nodetool-dev"],
     // Shared web modules read Vite's `import.meta.env`; the page has no

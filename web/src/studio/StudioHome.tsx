@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio Make (`/studio`): a one-screen conversational shell for making
  * pictures and video.
@@ -18,32 +17,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import type { Preset } from "@nodetool-ai/presets";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
-import AttachFileRoundedIcon from "@mui/icons-material/AttachFileRounded";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import RecordVoiceOverRoundedIcon from "@mui/icons-material/RecordVoiceOverRounded";
-import TheatersRoundedIcon from "@mui/icons-material/TheatersRounded";
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Box,
-  Chip,
-  Dialog,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  MOTION,
-  PresetPicker,
-  SPACING,
-  Text,
-  ThinkingIndicator,
-  ToolbarIconButton,
-  Tooltip
-} from "../components/ui_primitives";
+import { AddOutlinedIcon, ArrowUpwardRoundedIcon, AttachFileRoundedIcon, AutoAwesomeRoundedIcon, CloseOutlinedIcon, RecordVoiceOverRoundedIcon, TheatersRoundedIcon } from "@nodetool-ai/ui/icons";
+import { AlertBanner, Box, Chip, Dialog, EditorButton, FlexColumn, FlexRow, PresetPicker, SPACING, Text, ThinkingIndicator, ToolbarIconButton, Tooltip } from "../components/ui_primitives";
 import ReportBugButton from "../components/support/ReportBugButton";
 import { VIDEO_FORMATS, videoFormatById } from "../components/setup/video/formats";
 import { buildCreateBatch } from "../components/create/createRequest";
@@ -52,11 +28,11 @@ import { MEDIA_PRESETS, presetCatalog } from "../lib/presets/catalog";
 import { presetText } from "../utils/presetText";
 import useMediaGenerationStore from "../stores/MediaGenerationStore";
 import { useAssetUpload } from "../serverState/useAssetUpload";
-import { useStoryboardStore } from "../stores/storyboard/StoryboardStore";
-import { useCreateStoryboard } from "../hooks/storyboard/useStoryboards";
-import { useDirectScreenplay } from "../hooks/storyboard/useDirectScreenplay";
-import { useAssembleTimeline } from "../hooks/storyboard/useAssembleTimeline";
-import { useCreateScript } from "../hooks/script/useScripts";
+import { useStoryboardStore } from "../editor_host/storyboard/StoryboardStore";
+import { useCreateStoryboard } from "../editor_host/storyboard/useStoryboards";
+import { useDirectScreenplay } from "../editor_host/storyboard/useDirectScreenplay";
+import { useAssembleTimeline } from "../editor_host/storyboard/useAssembleTimeline";
+import { useCreateScript } from "../editor_host/script/useScripts";
 import { creationProjectId } from "../stores/WorkspaceTabsStore";
 import StudioShell from "./StudioShell";
 import StudioPlanCard from "./StudioPlanCard";
@@ -81,6 +57,7 @@ import {
   titleFromPrompt,
   type StudioAspect
 } from "./studioMakeUtils";
+import "./StudioHome.css";
 
 type DraftAttachment = StudioDraftAttachment;
 type ThreadEntry = StudioThreadEntry;
@@ -128,7 +105,6 @@ const nextEntryId = (prefix: string) => `${prefix}-${++entryCounter}`;
 
 const StudioHome = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -730,29 +706,9 @@ const StudioHome = () => {
         setDragOver(false);
         addImageFiles(Array.from(event.dataTransfer?.files ?? []));
       }}
-      sx={{
-        width: "100%",
-        maxWidth: 720,
-        mx: "auto",
-        backgroundColor: dragOver
-          ? `color-mix(in srgb, ${theme.vars.palette.primary.main} 8%, ${theme.vars.palette.background.paper})`
-          : theme.vars.palette.background.paper,
-        border: `1px solid ${
-          dragOver
-            ? theme.vars.palette.primary.main
-            : theme.vars.palette.divider
-        }`,
-        borderRadius: BORDER_RADIUS.xl,
-        p: docked ? SPACING.sm : SPACING.md,
-        pl: SPACING.md,
-        display: "flex",
-        flexDirection: "column",
-        gap: SPACING.sm,
-        transition: `border-color ${MOTION.normal}, background-color ${MOTION.fast}`,
-        "&:focus-within": {
-          borderColor: theme.vars.palette.primary.main
-        }
-      }}
+      data-drag-over={dragOver ? "true" : undefined}
+      data-docked={docked ? "true" : undefined}
+      className="nt-web-studio-home-6d8d3f-sx-1"
     >
       {attachments.length > 0 && (
         <FlexRow gap={SPACING.sm} wrap>
@@ -760,39 +716,17 @@ const StudioHome = () => {
             <Box
               key={att.id}
               title={att.name}
-              sx={{
-                position: "relative",
-                width: 56,
-                height: 56,
-                borderRadius: BORDER_RADIUS.md,
-                border: `1px solid ${theme.vars.palette.divider}`,
-                backgroundImage: `url('${att.previewUrl}')`,
-                backgroundSize: "cover",
-                backgroundPosition: "center"
-              }}
+              style={{ backgroundImage: `url('${att.previewUrl}')` }}
+              className="nt-web-studio-home-6d8d3f-sx-2"
             >
               <Box
                 component="button"
                 type="button"
                 aria-label={`Remove ${att.name}`}
                 onClick={() => handleRemoveAttachment(att)}
-                sx={{
-                  position: "absolute",
-                  top: -6,
-                  right: -6,
-                  width: 20,
-                  height: 20,
-                  borderRadius: BORDER_RADIUS.pill,
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  backgroundColor: theme.vars.palette.background.paper,
-                  color: theme.vars.palette.text.primary,
-                  display: "grid",
-                  placeItems: "center",
-                  p: 0,
-                  cursor: "pointer"
-                }}
+                className="nt-web-studio-home-6d8d3f-sx-3"
               >
-                <CloseOutlinedIcon sx={{ fontSize: 12 }} />
+                <CloseOutlinedIcon className="nt-web-studio-home-6d8d3f-sx-4" />
               </Box>
             </Box>
           ))}
@@ -815,10 +749,8 @@ const StudioHome = () => {
             <ToolbarIconButton
               aria-label="Presets"
               onClick={() => setPresetsOpen(true)}
-              sx={
-                presetIds.length > 0
-                  ? { color: theme.vars.palette.primary.main }
-                  : undefined
+              className={
+                presetIds.length > 0 ? "nt-studio-home-presets-active" : undefined
               }
             >
               <AutoAwesomeRoundedIcon fontSize="small" />
@@ -845,48 +777,16 @@ const StudioHome = () => {
                 void handleSend();
               }
             }}
-            sx={{
-              flex: 1,
-              background: "none",
-              border: 0,
-              outline: 0,
-              resize: "none",
-              p: 0.5,
-              color: theme.vars.palette.text.primary,
-              fontFamily: "inherit",
-              fontSize: theme.typography.body1.fontSize,
-              lineHeight: 1.45,
-              maxHeight: 140,
-              "&::placeholder": {
-                color: theme.vars.palette.text.secondary,
-                opacity: 1
-              }
-            }}
+            className="nt-web-studio-home-6d8d3f-sx-5"
           />
           <Box
             component="button"
             type="submit"
             aria-label="Send"
             disabled={!canSend}
-            sx={{
-              width: 32,
-              height: 32,
-              borderRadius: BORDER_RADIUS.pill,
-              border: 0,
-              display: "grid",
-              placeItems: "center",
-              p: 0,
-              flexShrink: 0,
-              cursor: canSend ? "pointer" : "default",
-              backgroundColor: canSend
-                ? theme.vars.palette.primary.main
-                : theme.vars.palette.action.selected,
-              color: canSend
-                ? theme.vars.palette.primary.contrastText
-                : theme.vars.palette.text.disabled
-            }}
+            className="nt-web-studio-home-6d8d3f-sx-6"
           >
-            <ArrowUpwardRoundedIcon sx={{ fontSize: 16 }} />
+            <ArrowUpwardRoundedIcon className="nt-web-studio-home-6d8d3f-sx-7" />
           </Box>
         </FlexRow>
       ) : (
@@ -912,24 +812,7 @@ const StudioHome = () => {
                 void handleSend();
               }
             }}
-            sx={{
-              width: "100%",
-              background: "none",
-              border: 0,
-              outline: 0,
-              resize: "none",
-              p: 0.5,
-              color: theme.vars.palette.text.primary,
-              fontFamily: "inherit",
-              fontSize: theme.typography.body1.fontSize,
-              lineHeight: 1.45,
-              minHeight: 72,
-              maxHeight: 180,
-              "&::placeholder": {
-                color: theme.vars.palette.text.secondary,
-                opacity: 1
-              }
-            }}
+            className="nt-web-studio-home-6d8d3f-sx-8"
           />
           {renderSelectedPresetChips()}
           <FlexRow align="center" gap={SPACING.sm} wrap>
@@ -939,10 +822,7 @@ const StudioHome = () => {
               color="inherit"
               startIcon={<AttachFileRoundedIcon />}
               onClick={() => fileInputRef.current?.click()}
-              sx={{
-                borderColor: theme.vars.palette.divider,
-                color: theme.vars.palette.text.primary
-              }}
+              className="nt-studio-home-outlined-btn"
             >
               Attach pictures
             </EditorButton>
@@ -952,44 +832,23 @@ const StudioHome = () => {
               color={presetIds.length > 0 ? "primary" : "inherit"}
               startIcon={<AutoAwesomeRoundedIcon />}
               onClick={() => setPresetsOpen(true)}
-              sx={
-                presetIds.length > 0
-                  ? undefined
-                  : {
-                      borderColor: theme.vars.palette.divider,
-                      color: theme.vars.palette.text.primary
-                    }
+              className={
+                presetIds.length > 0 ? undefined : "nt-studio-home-outlined-btn"
               }
             >
               {presetIds.length > 0
                 ? `Presets (${presetIds.length})`
                 : "Presets"}
             </EditorButton>
-            <FlexRow sx={{ flex: 1 }} />
+            <FlexRow className="nt-web-studio-home-6d8d3f-sx-9" />
             <Box
               component="button"
               type="submit"
               aria-label="Send"
               disabled={!canSend}
-              sx={{
-                width: 32,
-                height: 32,
-                borderRadius: BORDER_RADIUS.pill,
-                border: 0,
-                display: "grid",
-                placeItems: "center",
-                p: 0,
-                flexShrink: 0,
-                cursor: canSend ? "pointer" : "default",
-                backgroundColor: canSend
-                  ? theme.vars.palette.primary.main
-                  : theme.vars.palette.action.selected,
-                color: canSend
-                  ? theme.vars.palette.primary.contrastText
-                  : theme.vars.palette.text.disabled
-              }}
+              className="nt-web-studio-home-6d8d3f-sx-6"
             >
-              <ArrowUpwardRoundedIcon sx={{ fontSize: 16 }} />
+              <ArrowUpwardRoundedIcon className="nt-web-studio-home-6d8d3f-sx-7" />
             </Box>
           </FlexRow>
         </>
@@ -1009,23 +868,12 @@ const StudioHome = () => {
       />
 
       <FlexColumn
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          px: SPACING.lg,
-          py: SPACING.xl
-        }}
+        className="nt-web-studio-home-6d8d3f-sx-10"
       >
         {!conversation ? (
           <FlexColumn
             gap={SPACING.lg}
-            sx={{
-              width: "100%",
-              maxWidth: 720,
-              mx: "auto",
-              pt: { xs: SPACING.md, sm: SPACING.xl }
-            }}
+            className="nt-web-studio-home-6d8d3f-sx-11"
           >
             <FlexColumn gap={SPACING.xs}>
               <Text size="big" weight={600}>
@@ -1063,22 +911,12 @@ const StudioHome = () => {
             <Text
               size="smaller"
               color="secondary"
-              sx={{
-                fontFamily: "var(--font-mono)",
-                letterSpacing: "0.08em",
-                textTransform: "uppercase"
-              }}
+              className="nt-web-studio-home-6d8d3f-sx-12"
             >
               Or start from one of these
             </Text>
 
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
-                gap: SPACING.md
-              }}
-            >
+            <Box className="nt-web-studio-home-6d8d3f-sx-13">
               {STUDIO_MAKE_EXAMPLES.map((example) => {
                 const pressed = pickedExample === example.id;
                 return (
@@ -1092,27 +930,7 @@ const StudioHome = () => {
                       setDraft(example.prompt);
                       promptRef.current?.focus();
                     }}
-                    sx={{
-                      textAlign: "left",
-                      p: SPACING.md,
-                      borderRadius: BORDER_RADIUS.lg,
-                      border: `1px solid ${
-                        pressed
-                          ? theme.vars.palette.primary.main
-                          : theme.vars.palette.divider
-                      }`,
-                      backgroundColor: pressed
-                        ? `color-mix(in srgb, ${theme.vars.palette.primary.main} 12%, transparent)`
-                        : theme.vars.palette.background.paper,
-                      cursor: "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: SPACING.xs,
-                      transition: `border-color ${MOTION.normal}, background-color ${MOTION.fast}`,
-                      "&:hover": {
-                        borderColor: theme.vars.palette.primary.main
-                      }
-                    }}
+                    className="nt-web-studio-home-6d8d3f-sx-14"
                   >
                     <Text size="small" weight={600}>
                       {example.title}
@@ -1122,11 +940,7 @@ const StudioHome = () => {
                     </Text>
                     <Text
                       size="smaller"
-                      sx={{
-                        mt: SPACING.xs,
-                        fontFamily: "var(--font-mono)",
-                        color: theme.vars.palette.primary.main
-                      }}
+                      className="nt-web-studio-home-6d8d3f-sx-15"
                     >
                       {example.hint}
                     </Text>
@@ -1136,7 +950,7 @@ const StudioHome = () => {
             </Box>
 
             <FlexRow align="center" gap={SPACING.sm} wrap>
-              <Text size="smaller" color="secondary" sx={{ flex: 1 }}>
+              <Text size="smaller" color="secondary" className="nt-web-studio-home-6d8d3f-sx-9">
                 {pickedExample
                   ? "The example is in the box. Change it if you like, then press send."
                   : "Or start from a blank document:"}
@@ -1166,10 +980,10 @@ const StudioHome = () => {
         ) : (
           <FlexColumn
             gap={SPACING.md}
-            sx={{ width: "100%", maxWidth: 720, mx: "auto", pb: SPACING.xl }}
+            className="nt-web-studio-home-6d8d3f-sx-16"
           >
             <FlexRow align="center" gap={SPACING.md}>
-              <Text size="big" weight={600} sx={{ flex: 1 }}>
+              <Text size="big" weight={600} className="nt-web-studio-home-6d8d3f-sx-9">
                 {conversation.title}
               </Text>
               <EditorButton
@@ -1192,15 +1006,7 @@ const StudioHome = () => {
                   <FlexColumn
                     key={entry.id}
                     gap={SPACING.sm}
-                    sx={{
-                      alignSelf: "flex-end",
-                      maxWidth: "80%",
-                      px: SPACING.md,
-                      py: SPACING.sm,
-                      backgroundColor: theme.vars.palette.action.selected,
-                      borderRadius: `${BORDER_RADIUS.xl} ${BORDER_RADIUS.xl} ${BORDER_RADIUS.sm} ${BORDER_RADIUS.xl}`,
-                      overflowWrap: "anywhere"
-                    }}
+                    className="nt-web-studio-home-6d8d3f-sx-17"
                   >
                     {entry.attachments.length > 0 && (
                       <FlexRow gap={SPACING.xs} wrap>
@@ -1208,14 +1014,8 @@ const StudioHome = () => {
                           <Box
                             key={att.id}
                             title={att.name}
-                            sx={{
-                              width: 48,
-                              height: 48,
-                              borderRadius: BORDER_RADIUS.md,
-                              backgroundImage: `url('${att.previewUrl}')`,
-                              backgroundSize: "cover",
-                              backgroundPosition: "center"
-                            }}
+                            style={{ backgroundImage: `url('${att.previewUrl}')` }}
+                            className="nt-web-studio-home-6d8d3f-sx-18"
                           />
                         ))}
                       </FlexRow>
@@ -1241,7 +1041,7 @@ const StudioHome = () => {
                   <Text
                     key={entry.id}
                     size="normal"
-                    sx={{ maxWidth: "60ch" }}
+                    className="nt-web-studio-home-6d8d3f-sx-19"
                   >
                     {entry.text}
                   </Text>
@@ -1329,15 +1129,7 @@ const StudioHome = () => {
       </FlexColumn>
 
       {conversation && (
-        <Box
-          sx={{
-            flexShrink: 0,
-            borderTop: `1px solid ${theme.vars.palette.divider}`,
-            backgroundColor: theme.vars.palette.background.default,
-            px: SPACING.lg,
-            py: SPACING.md
-          }}
-        >
+        <Box className="nt-web-studio-home-6d8d3f-sx-20">
           {renderComposer(true)}
         </Box>
       )}

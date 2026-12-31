@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-idea-step-f86020-sx-1 {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--nt-space-xl);
+    align-items: start;
+  }
+
+  @media (min-width: 900px) {
+    .nt-web-idea-step-f86020-sx-1 {
+      grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+    }
+  }
+
+  .nt-web-idea-step-f86020-sx-2 {
+    width: 100%;
+  }
+
+  .nt-image-idea-ref-thumb {
+    width: 96px;
+  }
+}

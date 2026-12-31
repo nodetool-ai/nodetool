@@ -1,11 +1,9 @@
+import { ThemeRoot, Divider } from "@nodetool-ai/ui";
 import React from "react";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { Divider } from "../Divider";
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("Divider", () => {
   describe("rendering", () => {
@@ -13,16 +11,22 @@ describe("Divider", () => {
       const { container } = renderWithTheme(<Divider />);
       const hr = container.querySelector("hr");
       expect(hr).toBeInTheDocument();
-      expect(hr).toHaveClass("MuiDivider-root");
+      expect(hr).toHaveClass("nt-divider");
+      expect(hr).not.toHaveClass("nt-divider--vertical");
     });
 
     it("renders as a vertical divider", () => {
       const { container } = renderWithTheme(
         <Divider orientation="vertical" flexItem />
       );
-      const divider = container.querySelector(".MuiDivider-root");
+      const divider = container.querySelector('[role="separator"]');
       expect(divider).toBeInTheDocument();
-      expect(divider).toHaveClass("MuiDivider-vertical");
+      expect(divider).toHaveAttribute("aria-orientation", "vertical");
+      expect(divider).toHaveClass(
+        "nt-divider",
+        "nt-divider--vertical",
+        "nt-divider--flex-item"
+      );
     });
   });
 
@@ -30,19 +34,21 @@ describe("Divider", () => {
     it("renders fullWidth variant by default", () => {
       const { container } = renderWithTheme(<Divider />);
       const hr = container.querySelector("hr");
-      expect(hr).toHaveClass("MuiDivider-fullWidth");
+      expect(hr).toHaveClass("nt-divider");
+      expect(hr).not.toHaveClass("nt-divider--inset");
+      expect(hr).not.toHaveClass("nt-divider--middle-horizontal");
     });
 
     it("renders inset variant", () => {
       const { container } = renderWithTheme(<Divider variant="inset" />);
       const hr = container.querySelector("hr");
-      expect(hr).toHaveClass("MuiDivider-inset");
+      expect(hr).toHaveClass("nt-divider--inset");
     });
 
     it("renders middle variant", () => {
       const { container } = renderWithTheme(<Divider variant="middle" />);
       const hr = container.querySelector("hr");
-      expect(hr).toHaveClass("MuiDivider-middle");
+      expect(hr).toHaveClass("nt-divider--middle-horizontal");
     });
   });
 
@@ -86,15 +92,14 @@ describe("Divider", () => {
     });
   });
 
-  describe("sx prop forwarding", () => {
-    it("merges custom sx styles", () => {
-      const { container: withSx } = renderWithTheme(
-        <Divider sx={{ opacity: 0.5 }} />
+  describe("className and style forwarding", () => {
+    it("forwards custom className and inline style", () => {
+      const { container } = renderWithTheme(
+        <Divider className="custom-divider" style={{ opacity: 0.5 }} />
       );
-      const { container: withoutSx } = renderWithTheme(<Divider />);
-      const withSxHr = withSx.querySelector("hr");
-      const withoutSxHr = withoutSx.querySelector("hr");
-      expect(withSxHr?.className).not.toEqual(withoutSxHr?.className);
+      const hr = container.querySelector("hr");
+      expect(hr).toHaveClass("custom-divider");
+      expect(hr).toHaveStyle({ opacity: "0.5" });
     });
   });
 

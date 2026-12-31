@@ -1,4 +1,4 @@
-import { previewFailureText } from "../previewFailure";
+import { previewFailureText } from "@nodetool-ai/timeline-editor/preview";
 
 it("retains exception causes but removes signed URLs from diagnostics", () => {
   const text = previewFailureText({

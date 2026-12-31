@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useTranslation } from "react-i18next";
 import React, {
   memo,
@@ -9,14 +7,7 @@ import React, {
   useRef,
   useState
 } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import CropSquareIcon from "@mui/icons-material/CropSquare";
-import GridViewIcon from "@mui/icons-material/GridView";
-import KeyboardArrowLeftIcon from "@mui/icons-material/KeyboardArrowLeft";
-import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import DownloadIcon from "@mui/icons-material/Download";
+import { CropSquareIcon, GridViewIcon, KeyboardArrowLeftIcon, KeyboardArrowRightIcon, OpenInFullIcon, DownloadIcon } from "@nodetool-ai/ui/icons";
 
 import { isBitmapImage } from "@nodetool-ai/protocol";
 import AssetViewer from "../assets/AssetViewer";
@@ -32,28 +23,8 @@ import type { NodeStoreState } from "../../stores/NodeStore";
 import type { Edge } from "@xyflow/react";
 import { serializeDragData } from "../../lib/dragdrop/serialization";
 import { useDragDropStore } from "../../lib/dragdrop/store";
-import {
-  CopyButton,
-  CountBadge,
-  Dialog,
-  ScrollArea,
-  StatusIndicator,
-  ToolbarIconButton,
-  MOTION,
-  BORDER_RADIUS,
-  TYPOGRAPHY,
-  Z_INDEX,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { CopyButton, CountBadge, Dialog, ScrollArea, StatusIndicator, ToolbarIconButton } from "../ui_primitives";
 import type { StatusType } from "../ui_primitives";
-
-/** Pins the pick-order badge to the tile's top-left corner. */
-const PICK_BADGE_SX = {
-  position: "absolute",
-  top: getSpacingPx(SPACING.micro),
-  left: getSpacingPx(SPACING.micro)
-} as const;
 import { relativeTime } from "../../utils/formatDateAndTime";
 import { MediaOverlaySuppressProvider } from "./MediaOverlayContext";
 import OutputQuickActionButtons from "./OutputQuickActionButtons";
@@ -62,6 +33,7 @@ import { extractTextValue } from "../../utils/extractTextValue";
 import { isString } from "../../utils/typePredicates";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
 import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
+import "./NodeHistoryViewer.css";
 
 interface NodeHistoryViewerProps {
   workflowId: string;
@@ -201,182 +173,6 @@ const runStatusType = (status: RunGroup["status"]): StatusType | null => {
   return null;
 };
 
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      minHeight: "80px",
-      display: "flex",
-      flexDirection: "column"
-    },
-    ".node-history-overlay": {
-      position: "absolute",
-      zIndex: Z_INDEX.dropdown,
-      pointerEvents: "none",
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`
-    },
-    "&:hover .node-history-overlay, &:focus-within .node-history-overlay": {
-      opacity: 1
-    },
-    // Touch devices have no hover; keep the history controls reachable.
-    "@media (pointer: coarse)": {
-      ".node-history-overlay": { opacity: 1 }
-    },
-    ".overlay-cluster": {
-      pointerEvents: "auto",
-      display: "inline-flex",
-      alignItems: "center",
-      gap: 4,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.c_scrim,
-      color: theme.vars.palette.common.white
-    },
-    ".overlay-top-left": {
-      top: 6,
-      left: 6
-    },
-    ".overlay-top-right": {
-      top: 6,
-      right: 6
-    },
-    ".overlay-bottom-left": {
-      bottom: 6,
-      left: 6,
-      fontSize: theme.fontSizeSmaller,
-      fontFamily: "var(--fontFamily2)",
-      color: theme.vars.palette.common.white
-    },
-    ".overlay-count": {
-      minWidth: "2.5em",
-      textAlign: "center",
-      fontVariantNumeric: "tabular-nums",
-      fontSize: theme.fontSizeSmaller
-    },
-    ".overlay-icon-btn": {
-      width: 22,
-      height: 22,
-      padding: 2,
-      color: "inherit",
-      "& svg": { fontSize: 16 }
-    },
-    ".overlay-icon-btn:disabled": {
-      opacity: 0.4
-    },
-    ".body": {
-      flex: 1,
-      minHeight: 0,
-      minWidth: 0,
-      display: "flex"
-    },
-    // The grid is a vertical stack of run sections; each section grids its own
-    // variants. One scroll container for the whole history.
-    ".grid": {
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      gap: 8,
-      padding: 4,
-      overflow: "auto",
-      alignContent: "start"
-    },
-    ".run-section": {
-      display: "flex",
-      flexDirection: "column",
-      gap: 4
-    },
-    ".run-header": {
-      display: "flex",
-      alignItems: "center",
-      gap: 6,
-      padding: `0 ${getSpacingPx(SPACING.micro)}`,
-      color: theme.vars.palette.text.secondary,
-      ...TYPOGRAPHY.sans.caption
-    },
-    ".run-header .run-time": {
-      whiteSpace: "nowrap",
-      overflow: "hidden",
-      textOverflow: "ellipsis"
-    },
-    ".run-header .run-count": {
-      ...TYPOGRAPHY.mono.caption,
-      color: theme.vars.palette.text.secondary
-    },
-    ".run-tiles": {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))",
-      gap: 4
-    },
-    ".thumb": {
-      position: "relative",
-      aspectRatio: "1 / 1",
-      backgroundColor: theme.vars.palette.c_scrim_soft,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      cursor: "pointer",
-      border: `1px solid transparent`,
-      "&:hover": {
-        borderColor: theme.vars.palette.primary.main
-      },
-      // Keyboard focus (roving tabindex) — a token-based ring distinct from the
-      // hover/selected/in-set treatments so the focused option is always visible.
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: -2
-      }
-    },
-    ".thumb img, .thumb video, .thumb canvas": {
-      width: "100%",
-      height: "100%",
-      objectFit: "cover",
-      display: "block"
-    },
-    ".thumb-label": {
-      position: "absolute",
-      bottom: 2,
-      right: 4,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.common.white,
-      textShadow: "0 0 2px rgba(0,0,0,0.8)"
-    },
-    // The focused generation: a prominent OUTSET glow ring (clearly stronger than
-    // the 1px hover border) so the current selection is unmistakable at a glance.
-    ".thumb.selected": {
-      borderColor: theme.vars.palette.primary.main,
-      boxShadow: `0 0 0 2px ${theme.vars.palette.primary.main}`,
-      zIndex: Z_INDEX.raised
-    },
-    // Multi-select export membership: a distinct INSET ring (separate from the
-    // focused .selected border) so a tile can be both the focused generation and
-    // a member of the downstream set at once.
-    ".thumb.in-set": {
-      boxShadow: `inset 0 0 0 2px ${theme.vars.palette.secondary.main}`
-    },
-    // Both at once: stack the focused outset ring and the in-set membership ring
-    // so neither cascade rule clobbers the other.
-    ".thumb.selected.in-set": {
-      boxShadow: `0 0 0 2px ${theme.vars.palette.primary.main}, inset 0 0 0 2px ${theme.vars.palette.secondary.main}`
-    },
-    ".downstream-caption": {
-      position: "absolute",
-      zIndex: Z_INDEX.dropdown,
-      pointerEvents: "none",
-      bottom: 6,
-      right: 6,
-      ...TYPOGRAPHY.sans.caption
-    },
-    ".downstream-caption .caption-pill": {
-      display: "inline-block",
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.secondary.main,
-      color: theme.vars.palette.secondary.contrastText
-    }
-  });
-
 const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
   workflowId,
   nodeId,
@@ -385,8 +181,6 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
   output
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next9" });
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   // Generation timeline drives selection (oldest→newest, current = selected ?? latest).
   // `runs` groups variants by job; `currentRun` is the selected variant's run.
   // `selectedIds` is the ordered multi-select export set fed downstream as a stream.
@@ -729,19 +523,6 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
     [flatTiles, hasDownstream, select, toggleSelected, focusTile]
   );
 
-  const fallbackThumbStyle = useMemo<React.CSSProperties>(
-    () => ({
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: theme.vars.palette.text.secondary,
-      fontSize: theme.fontSizeSmaller
-    }),
-    [theme.vars.palette.text.secondary, theme.fontSizeSmaller]
-  );
-
   const handleDownload = useCallback(async () => {
     if (!currentAsset) return;
     const url = currentAsset.get_url;
@@ -861,7 +642,7 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
             alt={alt}
           />
         ) : (
-          <div style={fallbackThumbStyle}>{kind || "asset"}</div>
+          <div className="thumb-fallback">{kind || "asset"}</div>
         )}
         {label ? <span className="thumb-label">{label}</span> : null}
         {inSet ? (
@@ -873,7 +654,6 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
             size="small"
             color="secondary"
             ariaLabel={t("nodeHistory.pick", { count: pick })}
-            sx={PICK_BADGE_SX}
           />
         ) : null}
       </div>
@@ -881,11 +661,11 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
   };
 
   return (
-    <div css={cssStyles} className="node-history-viewer">
+    <div className="node-history-viewer nt-web-node-history-viewer-723471-styles">
       <div className="body">
         {effectiveView === "single" ? (
           <MediaOverlaySuppressProvider value={overlayValue}>
-            <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+            <div className="single-view">
               {renderSingle(valueToRender)}
             </div>
           </MediaOverlaySuppressProvider>
@@ -1017,11 +797,7 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
       {/* bottom-left: run context / dimensions / duration / Live */}
       {showInfoBadge && infoText ? (
         <div className="node-history-overlay overlay-bottom-left">
-          <span style={{
-            padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-            borderRadius: BORDER_RADIUS.sm,
-            backgroundColor: "var(--palette-c_scrim)"
-          }}>
+          <span className="info-pill">
             {infoText}
           </span>
         </div>

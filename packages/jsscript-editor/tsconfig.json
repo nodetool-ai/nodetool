@@ -1,0 +1,43 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "jsx": "react-jsx",
+    "types": [
+      "react",
+      "react-dom"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "dist"
+  ],
+  "references": [
+    {
+      "path": "../ui"
+    },
+    {
+      "path": "../editor-kit"
+    },
+    {
+      "path": "../protocol"
+    },
+    {
+      "path": "../document-client"
+    },
+    {
+      "path": "../editor-host-memory"
+    },
+    {
+      "path": "../editor-host-server"
+    }
+  ]
+}

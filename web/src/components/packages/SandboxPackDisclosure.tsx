@@ -10,20 +10,10 @@ import { memo, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import {
-  AlertBanner,
-  Box,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  Text,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY
-} from "../ui_primitives";
+import { AlertBanner, Box, EditorButton, FlexColumn, FlexRow, LoadingSpinner, Text, SPACING } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { trpc } from "../../lib/trpc";
+import "./SandboxPackDisclosure.css";
 
 /** What installing and importing a sandbox pack means, in the design's words. */
 export const SANDBOX_PACK_CONSENT_TEXT =
@@ -129,16 +119,7 @@ const SandboxPackDisclosure = ({ packName }: { packName: string }) => {
           )}
           <Box
             component="pre"
-            sx={(theme) => ({
-              m: 0,
-              p: 1,
-              maxHeight: 280,
-              overflow: "auto",
-              whiteSpace: "pre-wrap",
-              ...TYPOGRAPHY.mono.code,
-              borderRadius: BORDER_RADIUS.md,
-              backgroundColor: theme.vars.palette.action.hover
-            })}
+            className="nt-web-sandbox-pack-disclosure-8ce361-sx-1"
           >
             {docsQuery.data.body}
           </Box>

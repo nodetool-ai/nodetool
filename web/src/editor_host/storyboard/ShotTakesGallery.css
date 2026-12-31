@@ -1,0 +1,84 @@
+@layer nt.editors {
+  .nt-shot-take-thumb {
+    width: 112px;
+    aspect-ratio: 16 / 9;
+    padding: 0;
+    overflow: hidden;
+    cursor: pointer;
+    background-color: var(--nt-color-overlay-subtle);
+    display: grid;
+    place-items: center;
+    color: var(--nt-color-text-secondary);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    transition:
+      border-color var(--nt-motion-medium) ease,
+      box-shadow var(--nt-motion-medium) ease;
+  }
+
+  .nt-shot-take-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .nt-shot-take-thumb:hover {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-shot-take-thumb[data-selected="true"] {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .nt-shot-take-thumb:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-shot-take-thumb:disabled {
+    cursor: default;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-shot-take-thumb {
+      transition: none;
+    }
+  }
+
+  .nt-shot-take-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .nt-shot-take-menu-button {
+    position: absolute;
+    top: var(--nt-space-micro);
+    right: var(--nt-space-micro);
+    background-color: var(--nt-color-scrim-soft);
+    opacity: 0;
+  }
+
+  .take:hover .nt-shot-take-menu-button,
+  .nt-shot-take-menu-button:focus-visible,
+  .nt-shot-take-menu-button[aria-expanded="true"] {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .nt-shot-take-menu-button {
+      opacity: 1;
+    }
+  }
+
+  .nt-shot-take-row-label {
+    width: 36px;
+    flex-shrink: 0;
+  }
+
+  .nt-web-shot-takes-gallery-c16725-sx-1 {
+    width: 100%;
+    height: 100%;
+  }
+}

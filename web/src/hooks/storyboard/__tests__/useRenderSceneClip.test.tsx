@@ -33,15 +33,15 @@ import type { SceneClipDirection, Shot } from "@nodetool-ai/protocol";
 import {
   sceneClipDirectionWithFallbacks,
   useRenderSceneClip
-} from "../useRenderSceneClip";
+} from "../../../editor_host/storyboard/useRenderSceneClip";
 import { useLastModelStore } from "../../../stores/lastModelStore";
-import { __resetStartingShotsForTests } from "../useGenerateShot";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { __resetStartingShotsForTests } from "../../../editor_host/storyboard/useGenerateShot";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import {
   __handleShotJobMessageForTests,
   __resetStoryboardSubscriptionsForTests,
   useStoryboardGenerationStore
-} from "../../../stores/storyboard/StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const BOARD = "board-scene-clip";
 const model = { id: "seedance-2", provider: "dreamina", name: "Seedance" };

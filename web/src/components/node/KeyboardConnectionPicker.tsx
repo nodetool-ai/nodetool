@@ -14,7 +14,6 @@ import {
   isKeyboardConnectionValid
 } from "./keyboardConnection";
 import {
-  Button,
   Caption,
   CONTROL,
   Dialog,
@@ -28,6 +27,7 @@ import {
   VirtualList
 } from "../ui_primitives";
 import type { VirtualListHandle } from "../ui_primitives";
+import "./KeyboardConnectionPicker.css";
 
 type HandleDirection = "source" | "target";
 
@@ -61,7 +61,6 @@ interface NewPortOption {
 type PortOption = ExistingPortOption | NewPortOption;
 
 const PORT_OPTION_HEIGHT = CONTROL.height.md;
-const PORT_OPTIONS_MAX_HEIGHT = CONTROL.height.xl * 8;
 
 const titleize = (value: string): string =>
   value
@@ -253,16 +252,16 @@ export const KeyboardConnectionPicker = ({
       fullWidth
       actions={
         connectedEdgeIds.length > 0 ? (
-          <Button
+          <EditorButton
             variant="text"
             color="error"
             onClick={disconnect}
-            sx={{ mr: "auto" }}
+            className="nt-web-keyboard-connection-picker-a1b6cd-sx-1"
           >
             {t("i18n-next36.nodeEditor.keyboardConnectionPicker.disconnectEdges", {
               count: connectedEdgeIds.length
             })}
-          </Button>
+          </EditorButton>
         ) : undefined
       }
     >
@@ -298,7 +297,7 @@ export const KeyboardConnectionPicker = ({
             getItemKey={(option) => option.key}
             ariaLabel={t("i18n-next36.nodeEditor.keyboardConnectionPicker.compatiblePorts")}
             scrollToIndex={boundedActiveIndex}
-            sx={{ maxHeight: PORT_OPTIONS_MAX_HEIGHT }}
+            className="nt-web-keyboard-connection-picker-list"
             getItemProps={(_option, index) => ({
               role: "listitem",
               "aria-posinset": index + 1,
@@ -325,7 +324,7 @@ export const KeyboardConnectionPicker = ({
                     focusOption(filteredOptions.length - 1);
                   }
                 }}
-                sx={{ justifyContent: "flex-start", width: "100%" }}
+                className="nt-web-keyboard-connection-picker-a1b6cd-sx-2"
               >
                 <FlexRow gap={SPACING.sm} align="center">
                   <Text>{option.nodeTitle}</Text>

@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": []
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../document-client"
+    },
+    {
+      "path": "../document-cores-wasm"
+    },
+    {
+      "path": "../protocol"
+    },
+    {
+      "path": "../editor-kit"
+    }
+  ]
+}

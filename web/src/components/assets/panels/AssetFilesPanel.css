@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-asset-files-panel-a9da0f-sx-1 {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-asset-files-panel-a9da0f-sx-2 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .asset-files-panel-default {
+    background-color: var(--nt-color-bg);
+  }
+
+  .asset-files-panel-compact {
+    background-color: transparent;
+  }
+}

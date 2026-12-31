@@ -1,5 +1,5 @@
 import { memo } from "react";
-import BrushOutlinedIcon from "@mui/icons-material/BrushOutlined";
+import { BrushOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import isEqual from "../../utils/isEqual";
 import type { PropertyProps } from "../node/PropertyInput.types";

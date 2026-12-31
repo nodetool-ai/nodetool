@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { createTimelinePlaybackStore } from "../TimelinePlaybackStore";
+import { createTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
 
 describe("TimelinePlaybackStore — seek", () => {
   it("sets currentTimeMs and increments seekNonce", () => {

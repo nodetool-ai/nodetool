@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * MessageDocumentAttachment — the card a chat message shows for an attached
  * file that is not media (a PDF, a Word or spreadsheet file).
@@ -9,37 +8,16 @@
 
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { SvgIconComponent } from "@mui/icons-material";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
-import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
-import SlideshowOutlinedIcon from "@mui/icons-material/SlideshowOutlined";
-import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
+import { type IconComponent as SvgIconComponent, DescriptionOutlinedIcon, InsertDriveFileOutlinedIcon, PictureAsPdfOutlinedIcon, SlideshowOutlinedIcon, TableChartOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   chatAttachmentDetail,
   describeChatAttachment,
   type MessageDocumentContent
 } from "@nodetool-ai/protocol";
 
-import {
-  BORDER_RADIUS,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  ICON_SIZE,
-  MOTION,
-  SPACING,
-  TruncatedText,
-  focusRing,
-  reducedMotion
-} from "../../ui_primitives";
+import { Caption, FlexColumn, FlexRow, GAP, TruncatedText } from "../../ui_primitives";
 import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
-
-const ICON_TILE_SIZE = 36;
-const CARD_MAX_WIDTH = 320;
+import "./MessageDocumentAttachment.css";
 
 type IconTone = "error" | "info" | "success" | "warning" | "neutral";
 
@@ -94,32 +72,6 @@ export const MessageDocumentAttachment: React.FC<MessageDocumentAttachmentProps>
   document
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cardStyles = useMemo(
-    () =>
-      css({
-        appearance: "none",
-        font: "inherit",
-        color: theme.vars.palette.text.primary,
-        textAlign: "left",
-        width: "100%",
-        maxWidth: CARD_MAX_WIDTH,
-        padding: theme.spacing(SPACING.sm),
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.lg,
-        backgroundColor: theme.vars.palette.background.paper,
-        cursor: "pointer",
-        transition: `${MOTION.border}, ${MOTION.background}`,
-        ...reducedMotion({ transition: MOTION.none }),
-        "&:hover:not(:disabled)": {
-          borderColor: theme.vars.palette.text.disabled,
-          backgroundColor: theme.vars.palette.action.hover
-        },
-        "&:disabled": { cursor: "default" },
-        "&:focus-visible": focusRing(theme, 2)
-      }),
-    [theme]
-  );
   const url = useResolvedMediaUri(document);
   const info = useMemo(() => describeChatAttachment(document), [document]);
   const name = info.name || t("i18n-next54.message.document");
@@ -139,31 +91,19 @@ export const MessageDocumentAttachment: React.FC<MessageDocumentAttachmentProps>
       onClick={handleOpen}
       title={name}
       data-testid="message-document-attachment"
-      css={cardStyles}
+      className="nt-message-doc-attachment"
     >
-      <FlexRow gap={GAP.comfortable} align="center" sx={{ minWidth: 0 }}>
+      <FlexRow gap={GAP.comfortable} align="center" className="nt-web-message-document-attachment-6f9fcf-sx-1">
         <FlexRow
           align="center"
           justify="center"
           aria-hidden
-          sx={(theme) => ({
-            flexShrink: 0,
-            width: ICON_TILE_SIZE,
-            height: ICON_TILE_SIZE,
-            borderRadius: BORDER_RADIUS.md,
-            color:
-              tone === "neutral"
-                ? theme.vars.palette.text.secondary
-                : theme.vars.palette[tone].main,
-            backgroundColor:
-              tone === "neutral"
-                ? theme.vars.palette.action.hover
-                : `rgb(${theme.vars.palette[tone].mainChannel} / 0.12)`
-          })}
+          data-tone={tone}
+          className="nt-message-doc-icon-tile"
         >
-          <Icon sx={{ fontSize: ICON_SIZE.lg }} />
+          <Icon className="nt-web-message-document-attachment-6f9fcf-sx-2" />
         </FlexRow>
-        <FlexColumn gap={GAP.micro} sx={{ minWidth: 0, flex: 1 }}>
+        <FlexColumn gap={GAP.micro} className="nt-web-message-document-attachment-6f9fcf-sx-3">
           <TruncatedText variant="body2">{name}</TruncatedText>
           {detail ? <Caption color="muted">{detail}</Caption> : null}
         </FlexColumn>

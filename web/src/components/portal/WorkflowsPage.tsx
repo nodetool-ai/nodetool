@@ -1,4 +1,4 @@
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import { AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -81,7 +81,7 @@ const OwnWorkflowCard = memo(function OwnWorkflowCard({
     nodeCount > 0 ? (
       <WorkflowMiniPreview workflow={workflow} width="100%" height="100%" />
     ) : (
-      <AccountTreeOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />
+      <AccountTreeOutlinedIcon size="lg" />
     );
 
   return (
@@ -147,7 +147,7 @@ const ExampleWorkflowCard = memo(function ExampleWorkflowCard({
             isLoading ? (
               <LoadingSpinner size="small" />
             ) : (
-              <AccountTreeOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />
+              <AccountTreeOutlinedIcon size="lg" />
             )
           }
         />

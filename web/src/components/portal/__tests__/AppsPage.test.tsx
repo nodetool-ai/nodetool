@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import type { RouterOutputs } from "../../../trpc/client";
-import mockTheme from "../../../__mocks__/themeMock";
 import AppsPage from "../AppsPage";
 import type { ExampleAppSummary } from "../../../utils/exampleApps";
 
@@ -111,9 +110,9 @@ function renderAppsPage() {
   return render(
     <MemoryRouter initialEntries={["/workspace"]}>
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AppsPage />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     </MemoryRouter>
   );

@@ -4,7 +4,7 @@
  */
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import PersonAddAltOutlinedIcon from "@mui/icons-material/PersonAddAltOutlined";
+import { PersonAddAltOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { ToolbarIconButton } from "../ui_primitives";
 import type { ShareTarget } from "./ShareDocumentDialog";
 

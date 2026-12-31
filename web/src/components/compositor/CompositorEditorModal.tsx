@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CompositorEditorModal — fullscreen portal wrapper around CompositorEditor.
  *
@@ -6,17 +5,15 @@
  * is no separate save step: closing simply dismisses the modal.
  */
 
-import React, { memo, useMemo } from "react";
+import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import ReactDOM from "react-dom";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { CloseButton, Text } from "../ui_primitives";
 import CompositorEditor, {
   type CompositorEditorProps
 } from "./CompositorEditor";
+import "./CompositorEditorModal.css";
 
 interface CompositorEditorModalProps extends CompositorEditorProps {
   open: boolean;
@@ -28,30 +25,6 @@ interface CompositorEditorModalProps extends CompositorEditorProps {
 // 1300) so it covers any open dialog. Beyond the shared Z_INDEX scale.
 const COMPOSITOR_MODAL_Z_INDEX = 1400;
 
-const styles = (theme: Theme) =>
-  css({
-    position: "fixed",
-    inset: 0,
-    zIndex: COMPOSITOR_MODAL_Z_INDEX,
-    display: "flex",
-    flexDirection: "column",
-    background: theme.vars.palette.background.default,
-    ".compositor-modal-header": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(1),
-      padding: `${theme.spacing(0.5)} ${theme.spacing(1.5)}`,
-      background: theme.vars.palette.background.paper,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      minHeight: 40
-    },
-    ".compositor-modal-body": {
-      flex: 1,
-      minHeight: 0,
-      display: "flex"
-    }
-  });
-
 const CompositorEditorModalInner: React.FC<CompositorEditorModalProps> = ({
   open,
   title,
@@ -59,14 +32,15 @@ const CompositorEditorModalInner: React.FC<CompositorEditorModalProps> = ({
   ...editorProps
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   if (!open) return null;
 
   return ReactDOM.createPortal(
-    <div css={cssStyles} className="compositor-modal">
+    <div
+      className="compositor-modal"
+      style={{ zIndex: COMPOSITOR_MODAL_Z_INDEX }}
+    >
       <div className="compositor-modal-header">
-        <Text sx={{ fontWeight: 500, mr: "auto" }}>{title ?? t("screen_sketch.compositor.title")}</Text>
+        <Text className="nt-web-compositor-editor-modal-baf388-sx-1">{title ?? t("screen_sketch.compositor.title")}</Text>
         <CloseButton onClick={onClose} tooltip={t("screen_sketch.compositor.closeEditor")} />
       </div>
       <div className="compositor-modal-body">

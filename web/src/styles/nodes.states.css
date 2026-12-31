@@ -1,3 +1,4 @@
+@layer app {
 /* NODE STATE STYLES (selection, hover, loading, bypassed, not run) */
 
 /* --------------------------------------------- */
@@ -6,14 +7,14 @@
 .react-flow__node.selected {
   outline-color: var(
     --node-primary-color,
-    var(--palette-text-primary)
-  ) !important;
+    var(--nt-color-text)
+  );
   box-shadow: none;
 }
 
 .react-flow__node:not(.selected) {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
-  outline: 1px solid var(--palette-divider);
+  outline: 1px solid var(--nt-color-divider);
   outline-offset: 0;
 }
 
@@ -28,12 +29,12 @@
 
 /* Grouped nodes: use group header color for outline */
 .react-flow__node:has(.node-header.has-parent):not(.selected) {
-  outline-color: var(--c_node_header_bg_group) !important;
+  outline-color: var(--c_node_header_bg_group);
   outline-color: color-mix(
     in srgb,
     var(--c_node_header_bg_group) 82%,
-    var(--palette-primary-main) 18%
-  ) !important;
+    var(--nt-color-primary) 18%
+  );
 }
 
 /* --------------------------------------------- */
@@ -44,24 +45,13 @@
   filter: saturate(0.2);
 }
 
-.react-flow__node.bypassed .base-node {
-  border-style: dashed !important;
-  background-image: repeating-linear-gradient(
-    45deg,
-    transparent,
-    transparent 5px,
-    var(--palette-action-hover) 5px,
-    var(--palette-action-hover) 10px
-  ) !important;
-}
-
 .react-flow__node.bypassed .node-header .node-title {
   opacity: 0.8;
 }
 
 .react-flow__node .bypass-badge {
   flex-shrink: 0;
-  margin-left: var(--spacing-sm);
+  margin-left: var(--nt-space-sm);
 }
 
 /* Edges from bypassed nodes */
@@ -94,9 +84,25 @@
 /* --------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   .react-flow__node {
+    /* Override higher-specificity state transition rules for reduced motion */
     transition: none !important;
   }
   .react-flow__node.selected {
     filter: none;
   }
+}
+}
+
+@layer nt.overrides {
+/* Bypassed node visual pattern beats BaseNode.css in @layer nt.editors */
+.react-flow__node.bypassed .base-node {
+  border-style: dashed;
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 5px,
+    var(--nt-color-action-hover) 5px,
+    var(--nt-color-action-hover) 10px
+  );
+}
 }

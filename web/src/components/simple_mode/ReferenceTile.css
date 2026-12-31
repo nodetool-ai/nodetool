@@ -1,0 +1,45 @@
+@layer nt.editors {
+  .nt-web-reference-tile-1e662f-sx-1 {
+    min-width: 0;
+    cursor: pointer;
+  }
+
+  .nt-web-reference-tile-thumb {
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-reference-tile-thumb img {
+    object-position: 50% 20%;
+  }
+
+  .nt-web-reference-tile-thumb--portrait img {
+    object-position: center;
+  }
+
+  .nt-web-reference-tile-actions {
+    background-color: color-mix(in srgb, var(--nt-color-bg) 80%, transparent);
+    color: var(--nt-color-text);
+    border-radius: var(--nt-radius-pill);
+    padding-inline: var(--nt-space-xs);
+  }
+
+  @media (hover: none) {
+    .nt-web-reference-tile-1e662f-sx-1 .media-thumbnail-actions {
+      opacity: 1;
+    }
+
+    .nt-web-reference-tile-1e662f-sx-1 .reference-tile-edit {
+      display: none;
+    }
+
+    .nt-web-reference-tile-actions {
+      background-color: transparent;
+      padding-inline: 0;
+    }
+  }
+
+  .nt-web-reference-tile-1e662f-sx-2 {
+    min-width: 0;
+    padding-inline: var(--nt-space-micro);
+  }
+}

@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-chart-widget-1be426-sx-1 {
+    width: 100%;
+    border-radius: var(--nt-radius-md);
+  }
+}

@@ -12,19 +12,13 @@ import {
   Tooltip,
   BORDER_RADIUS,
   SPACING,
-  selectableTileStyles,
   type StatusPillTone
 } from "../../ui_primitives";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import StopIcon from "@mui/icons-material/Stop";
+import { ImageOutlinedIcon, MovieOutlinedIcon, AudiotrackOutlinedIcon, AutoAwesomeOutlinedIcon, ErrorOutlineIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 import type {
   GenerationActivity,
   GenerationActivityStatus,
@@ -36,6 +30,7 @@ import { notifyMutationError } from "../../../utils/notifyMutationError";
 import OpenAsWorkflowAction from "./OpenAsWorkflowAction";
 import { presetCatalog } from "../../../lib/presets/catalog";
 import { presetText } from "../../../utils/presetText";
+import "./GenerationTile.css";
 
 const KIND_ICON: Record<GenerationMediaKind, React.ReactNode> = {
   image: <ImageOutlinedIcon />,
@@ -219,18 +214,17 @@ const GenerationTile = memo(function GenerationTile({
       }
       onClick={source ? handleOpen : undefined}
       onKeyDown={source ? handleKeyDown : undefined}
-      sx={(theme) => ({
-        ...selectableTileStyles(theme),
-        p: SPACING.xs,
-        minWidth: 0,
-        cursor: source ? "pointer" : "default"
-      })}
+      className={
+        source
+          ? "nt-web-generation-tile-root nt-web-generation-tile-clickable"
+          : "nt-web-generation-tile-root"
+      }
     >
-      <Box sx={{ position: "relative" }}>
+      <Box className="nt-web-generation-tile-0bd004-sx-1">
         {thumbnail}
         {running && <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />}
       </Box>
-      <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
+      <FlexColumn className="nt-web-generation-tile-0bd004-sx-2">
         <Text size="small" weight={500} truncate>
           {title}
         </Text>

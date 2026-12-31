@@ -1,17 +1,6 @@
 import React, { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import SettingsIcon from "@mui/icons-material/Settings";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
-import DownloadIcon from "@mui/icons-material/Download";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import SchoolOutlinedIcon from "@mui/icons-material/SchoolOutlined";
-import PaidOutlinedIcon from "@mui/icons-material/PaidOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
-import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
-import LibraryBooksOutlinedIcon from "@mui/icons-material/LibraryBooksOutlined";
-import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
-import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
-import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
+import { SettingsIcon, HelpOutlineIcon, DownloadIcon, AutoAwesomeOutlinedIcon, SchoolOutlinedIcon, PaidOutlinedIcon, ViewInArOutlinedIcon, Inventory2OutlinedIcon, LibraryBooksOutlinedIcon, PermMediaOutlinedIcon, PsychologyOutlinedIcon, AdminPanelSettingsOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { isProduction } from "../../lib/env";
 import { isCloudProfile } from "../../lib/runtimeConfig";

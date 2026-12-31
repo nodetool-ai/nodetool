@@ -54,6 +54,7 @@ jobs:
               - "**/node_modules/**"
               - "**/dist/**"
               - "**/generated/**"
+              - "marketing/public/embed/**"
               - "**/*.test.ts"
               - "**/*.test.tsx"
               - "**/__tests__/**"

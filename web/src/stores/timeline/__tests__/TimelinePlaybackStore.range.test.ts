@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-import { createTimelinePlaybackStore } from "../TimelinePlaybackStore";
+import { createTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
 
 describe("TimelinePlaybackStore — in/out range", () => {
   it("starts with no range", () => {

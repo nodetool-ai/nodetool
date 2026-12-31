@@ -1,16 +1,6 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Box,
-  Chip,
-  FlexRow,
-  NodeSlider,
-  Text,
-  Tooltip,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
-import { useTheme } from "@mui/material/styles";
+import { Box, Chip, FlexRow, NodeSlider, Text, Tooltip, SPACING } from "../../ui_primitives";
 import { useShallow } from "zustand/react/shallow";
 import { useModelManagerStore } from "../../../stores/ModelManagerStore";
 import type {
@@ -20,6 +10,7 @@ import type {
 import { MODEL_GOALS } from "./modelFit";
 import { MODEL_FORMATS } from "./modelFormat";
 import type { UseModelsResult } from "./useModels";
+import "./ModelFilterBar.css";
 
 const AVAILABILITY_FILTERS: {
   value: ModelAvailabilityFilter;
@@ -44,10 +35,10 @@ interface FilterRowProps {
 /** One labelled row of the bar. The labels share a column so they line up. */
 const FilterRow: React.FC<FilterRowProps> = ({ label, children }) => (
   <>
-    <Text size="small" color="secondary" sx={{ whiteSpace: "nowrap", pt: 0.5 }}>
+    <Text size="small" color="secondary" className="nt-web-model-filter-bar-4e2d41-sx-1">
       {label}
     </Text>
-    <FlexRow gap={SPACING.xs} align="center" sx={{ flexWrap: "wrap" }}>
+    <FlexRow gap={SPACING.xs} align="center" wrap>
       {children}
     </FlexRow>
   </>
@@ -68,7 +59,6 @@ const ModelFilterBar: React.FC<ModelFilterBarProps> = ({
   availabilityCounts
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const {
     selectedGoal,
     setSelectedGoal,
@@ -113,18 +103,7 @@ const ModelFilterBar: React.FC<ModelFilterBarProps> = ({
   );
 
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: "auto minmax(0, 1fr)",
-        alignItems: "start",
-        columnGap: SPACING.md,
-        rowGap: SPACING.sm,
-        mb: SPACING.md,
-        pb: SPACING.md,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`
-      }}
-    >
+    <Box className="nt-web-model-filter-bar-4e2d41-sx-2">
       <FilterRow label={t("i18n-next29.filters.goal")}>
         {MODEL_GOALS.map((goal) => (
           <Tooltip
@@ -173,10 +152,7 @@ const ModelFilterBar: React.FC<ModelFilterBarProps> = ({
       <FilterRow label={t("i18n-next29.filters.maxSize")}>
         <FlexRow
           align="center"
-          sx={{
-            width: 160,
-            px: SPACING.xs
-          }}
+          className="nt-web-model-filter-bar-4e2d41-sx-3"
         >
           <NodeSlider
             aria-label={t("i18n-next29.filters.maxSizeAriaLabel")}
@@ -191,12 +167,7 @@ const ModelFilterBar: React.FC<ModelFilterBarProps> = ({
         </FlexRow>
         <Text
           size="small"
-          sx={{
-            whiteSpace: "nowrap",
-            minWidth: 46,
-            fontVariantNumeric: "tabular-nums",
-            borderRadius: BORDER_RADIUS.sm
-          }}
+          className="nt-web-model-filter-bar-4e2d41-sx-4"
         >
           {maxModelSizeGB === 0 ? t("i18n-next29.filters.allSizes") : t("i18n-next29.filters.sizeGb", { count: maxModelSizeGB })}
         </Text>

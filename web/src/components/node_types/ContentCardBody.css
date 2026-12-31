@@ -1,0 +1,236 @@
+@layer nt.editors {
+  .content-card-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-xs) var(--nt-space-micro) var(--nt-space-micro);
+    min-height: 0;
+  }
+
+  .content-card-body .react-flow__handle-left {
+    left: calc(-6px - var(--node-body-padding, 0px) - var(--nt-space-micro));
+  }
+
+  .content-card-body[data-content-card-variant="text"] .preview-area {
+    background-color: transparent;
+  }
+
+  .content-card-body[data-content-card-variant="text"][data-streaming]:not([data-node-sized]) .preview-area {
+    max-height: 120px;
+  }
+
+  .content-card-body .preview-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: var(--nt-space-xxl);
+    border-radius: var(--nt-radius-sm);
+    overflow: visible;
+    background-color: var(--nt-color-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .content-card-body .preview-area > .handle-column {
+    top: 0;
+    bottom: 0;
+    left: 0;
+  }
+
+  .content-card-body .preview-area .video-preview {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
+  .content-card-body .preview-area .video-preview-actions {
+    position: absolute;
+    top: var(--nt-space-micro);
+    right: var(--nt-space-micro);
+    z-index: var(--nt-z-dropdown);
+    display: flex;
+    gap: var(--nt-space-micro);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal);
+  }
+
+  .content-card-body .preview-area .video-preview:hover .video-preview-actions {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .content-card-body .preview-area .video-preview-actions {
+      opacity: 1;
+    }
+  }
+
+  .content-card-body .preview-area .video-preview-actions button {
+    width: 24px;
+    height: 24px;
+    padding: var(--nt-space-micro);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .content-card-body .preview-area .video-preview-actions button:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .content-card-body .preview-area .video-preview-actions button svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .content-card-body .preview-area .image-grid-preview {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs);
+    overflow: auto;
+    align-content: start;
+  }
+
+  .content-card-body .preview-area .image-grid-tile {
+    aspect-ratio: 1 / 1;
+    min-height: var(--nt-space-xxxl);
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+
+  .content-card-body .preview-area .image-grid-tile .image-output {
+    min-height: 0;
+    height: 100%;
+  }
+
+  .content-card-body .preview-area img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .content-card-body .preview-area .text-preview {
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    padding: var(--nt-space-micro);
+    background: transparent;
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .content-card-body .preview-area .text-preview .output,
+  .content-card-body .preview-area .text-preview .markdown-body {
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .content-card-body .preview-area .text-preview > .output {
+    height: 100%;
+  }
+
+  .content-card-body .preview-area .mask-empty {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-micro);
+    background: var(--nt-color-bg);
+    color: var(--nt-color-text);
+    opacity: 0.85;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+  }
+
+  .content-card-body .preview-area .mask-empty .mask-icon {
+    --nt-icon-size: 36px;
+    opacity: 0.85;
+  }
+
+  .content-card-body .preview-area .mask-on-checker {
+    width: 100%;
+    height: 100%;
+    background-color: var(--nt-color-bg);
+    background-image:
+      linear-gradient(45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--nt-color-surface-overlay) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--nt-color-surface-overlay) 75%);
+    background-size: 24px 24px;
+    background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+  }
+
+  .content-card-body .preview-area .model-3d-thumb {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-micro);
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    padding: var(--nt-space-xs);
+  }
+
+  .content-card-body .preview-area .model-3d-thumb .model-3d-icon {
+    --nt-icon-size: 48px;
+    opacity: 0.7;
+  }
+
+  .content-card-body .preview-area .model-3d-thumb .model-3d-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .content-card-body .inline-fields {
+    flex: 0 0 auto;
+    padding-top: var(--nt-space-micro);
+  }
+
+  .content-card-body .dynamic-inputs {
+    flex: 0 0 auto;
+  }
+
+  .content-card-body .dynamic-inputs .node-inputs {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .content-card-body .exposed-labeled-inputs {
+    flex: 0 0 auto;
+    padding-top: var(--nt-space-micro);
+  }
+
+  .content-card-body .exposed-labeled-inputs .node-inputs {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .content-card-body .outputs-row {
+    flex: 0 0 auto;
+  }
+
+  .content-card-body .footer-strip {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-xs);
+    padding-top: var(--nt-space-micro);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .content-card-body .preview-area .video-preview-actions {
+      transition: none;
+    }
+  }
+}

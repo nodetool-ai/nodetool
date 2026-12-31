@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ProviderFailureReportButton from "../ProviderFailureReportButton";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 import {
@@ -12,9 +11,9 @@ import {
 
 const renderButton = (errorText: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProviderFailureReportButton errorText={errorText} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

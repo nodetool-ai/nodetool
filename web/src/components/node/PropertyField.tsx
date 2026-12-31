@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css, keyframes } from "@emotion/react";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Handle, Position } from "@xyflow/react";
@@ -17,37 +15,11 @@ import { isConnectableCached } from "../node_menu/typeFilterUtils";
 import HandleTooltip from "../HandleTooltip";
 import { NodeData } from "../../stores/NodeData";
 import usePropertyValidationStore from "../../stores/PropertyValidationStore";
-import {
-  Caption,
-  Tooltip,
-  BORDER_RADIUS,
-  MOTION,
-  reducedMotion
-} from "../ui_primitives";
+import { Caption, Tooltip } from "../ui_primitives";
 import useModelCalloutStore from "../../stores/ModelCalloutStore";
 import { isModelEmpty } from "../../utils/findMissingModelNodes";
 import ModelSetupCallout from "./ModelSetupCallout";
-
-const highlightBlink = keyframes({
-  "0%, 100%": {
-    outlineColor: "var(--palette-primary-light)",
-    boxShadow: "0 0 18px 4px rgba(var(--palette-primary-mainChannel) / 0.85)"
-  },
-  "50%": {
-    outlineColor: "rgba(var(--palette-primary-mainChannel) / 0)",
-    boxShadow: "0 0 18px 4px rgba(var(--palette-primary-mainChannel) / 0)"
-  }
-});
-
-const highlightStyle = css({
-  borderRadius: BORDER_RADIUS.sm,
-  outline: "2px solid var(--palette-primary-light)",
-  outlineOffset: 2,
-  // Blink the outline + glow fully on and off to draw the eye to an unset
-  // model. Runs until the highlight store clears it (HIGHLIGHT_DURATION_MS).
-  animation: `${highlightBlink} ${MOTION.pulse} infinite`,
-  ...reducedMotion({ animation: "none" })
-});
+import "./PropertyField.css";
 
 const HANDLE_POPUP_STYLE = { position: "absolute" as const, left: "0" };
 const PROPERTY_SPACER_STYLE = {
@@ -193,14 +165,13 @@ const PropertyField: React.FC<PropertyFieldProps> = ({
 
   const fieldClass = `node-property ${Slugify(property.type.type)}${
     validationError ? " has-validation-error" : ""
-  }${isConnected ? " is-connected" : ""}`;
+  }${isConnected ? " is-connected" : ""}${isHighlighted ? " is-highlighted" : ""}`;
 
   const inner = (
     <div
       ref={fieldRef}
       className={fieldClass}
       data-property={property.name}
-      css={isHighlighted ? highlightStyle : undefined}
     >
       {showHandle && (
         <div className="handle-popup" style={HANDLE_POPUP_STYLE}>

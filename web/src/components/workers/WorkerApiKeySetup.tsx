@@ -1,7 +1,6 @@
 import React, { memo, useCallback, useId } from "react";
 import { useTranslation } from "react-i18next";
-import OpenInNewOutlinedIcon from "@mui/icons-material/OpenInNewOutlined";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import { OpenInNewOutlinedIcon, SettingsOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   Caption,
@@ -21,6 +20,7 @@ import {
 } from "../../hooks/useProviderKeyEntry";
 import { openSettingsTab } from "../workspace/openPageTab";
 import type { WorkerTarget } from "../../hooks/useWorkers";
+import "./WorkerApiKeySetup.css";
 
 /** Display name of each worker target, as the provider calls itself. */
 export const WORKER_PROVIDER_LABEL = {
@@ -144,7 +144,7 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
               onClick={() => void entry.save()}
               disabled={!entry.value.trim()}
               loading={entry.saving}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-worker-api-key-setup-ac5402-sx-1"
             >
               {t("i18n-next33.provider.connect")}
             </EditorButton>

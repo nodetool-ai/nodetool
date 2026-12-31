@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { validateTimelinePerfReport, type TimelinePerfReport } from "../report";
+import { validateTimelinePerfReport, type TimelinePerfReport } from "@nodetool-ai/timeline-editor/preview";
 
 const validReport: TimelinePerfReport = {
   schemaVersion: 2,

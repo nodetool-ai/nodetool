@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import LipsyncStudio from "../LipsyncStudio";
 import { useLipsyncStudioStore } from "../../../stores/LipsyncStudioStore";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
@@ -52,9 +51,9 @@ it("blocks rendering until the real person's consent is confirmed", () => {
     byKind: { video: { model: "video", provider: "fake" } }
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LipsyncStudio />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByRole("button", { name: "Render lipsync" })).toBeDisabled();
   fireEvent.click(

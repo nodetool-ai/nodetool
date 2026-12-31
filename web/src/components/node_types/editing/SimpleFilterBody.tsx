@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * SimpleFilterBody — bespoke body for stateless one-input image filters.
  *
@@ -12,15 +11,13 @@
 
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING,
+import {
   FlexColumn,
   FlexRow,
   ToggleGroup,
-  ToggleOption, BORDER_RADIUS } from "../../ui_primitives";
+  ToggleOption
+} from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -32,94 +29,9 @@ import {
   useNodeOutput,
   useUpstreamValue
 } from "../../../hooks/nodes/useNodeIO";
+import "./editingBodies.css";
 
 type SimpleFilterTab = "before" | "after";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.simple-filter-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".preview-tab-bar": {
-      flex: "0 0 auto"
-    },
-    ".tab-toggle-row": {
-      width: "100%"
-    },
-    ".tab-toggle": {
-      width: "100%",
-      ".MuiToggleButton-root": {
-        flex: "1 1 auto",
-        padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.micro)}`,
-        fontSize: theme.fontSizeSmaller,
-        fontFamily: theme.fontFamily2,
-        textTransform: "none",
-        minWidth: 0
-      }
-    },
-    ".image-preview": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      minHeight: 0
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    },
-    /* Collapsed: co-locate with PainterBody — Emotion order beats global collapsed.css. */
-    ".node-body.collapsed &.simple-filter-body": {
-      padding: 0,
-      gap: 0,
-      minHeight: 0,
-      height: 0,
-      overflow: "visible",
-      "& > .preview-area": {
-        display: "none"
-      },
-      "& > .preview-tab-bar, & > .controls": {
-        display: "none"
-      },
-      "& > .outputs-row": {
-        height: 0,
-        minHeight: 0,
-        padding: 0,
-        margin: 0,
-        flex: "none",
-        overflow: "visible"
-      }
-    }
-  });
 
 const TabPreview: React.FC<{
   value: unknown;
@@ -155,8 +67,6 @@ const SimpleFilterBodyInner: React.FC<SimpleFilterBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const [tab, setTab] = useState<SimpleFilterTab>("after");
 
@@ -184,8 +94,7 @@ const SimpleFilterBodyInner: React.FC<SimpleFilterBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className="simple-filter-body"
+      className="nt-editing-body simple-filter-body"
       data-bespoke-body="SimpleFilter"
     >
       <HandleColumn id={id} properties={imageProperty} />

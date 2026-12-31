@@ -14,6 +14,7 @@ import {
   GAP,
   Text
 } from "../ui_primitives";
+import "./StartSection.css";
 
 /** Cards per row on a wide screen, in every start page section. */
 export const START_CARD_COLUMNS = 4;
@@ -57,7 +58,7 @@ const StartSection = ({
   >
     <FlexColumn gap={GAP.tight}>
       <FlexRow align="center" gap={GAP.normal}>
-        <Text size="big" component="h2" sx={{ flex: 1, minWidth: 0 }}>
+        <Text size="big" component="h2" className="nt-web-start-section-7cfccc-sx-1">
           {title}
         </Text>
         {action}

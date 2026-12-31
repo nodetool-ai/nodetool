@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { ReactFlow, type Node, type Edge } from "@xyflow/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ContextMenuProvider } from "../providers/ContextMenuProvider";
@@ -11,25 +10,25 @@ import { createReadOnlyNodeStore } from "../stores/readOnlyNodeStore";
 import useMetadataStore from "../stores/MetadataStore";
 import type { NodeMetadata, Workflow } from "../stores/ApiTypes";
 import type { NodeData } from "../stores/NodeData";
-import { generateCSS } from "../components/themes/GenerateCSS";
+import { ensureDataTypeCSS } from "../components/themes/GenerateCSS";
 import { colorForType } from "../config/data_types";
-import "@xyflow/react/dist/style.css";
+import "../styles/bootstrap.css";
 import "../styles/base.css";
 import "../styles/nodes.css";
 import "../styles/properties.css";
 import "../styles/special_nodes.css";
+import "../styles/handle_edge_tooltip.css";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { useColorScheme } from "@mui/material/styles";
 import { useEffect } from "react";
 import TranslationProvider from "../contexts/TranslationProvider";
-import ThemeNodetool from "../components/themes/ThemeNodetool";
-import { ThemeRoot, FlexColumn, Surface, Label, Caption, InspectorFieldRow, SPACING } from "../components/ui_primitives";
+import { ThemeRoot, useColorScheme, FlexColumn, Surface, Label, Caption, InspectorFieldRow, SPACING } from "../components/ui_primitives";
 import { EditorButton } from "../components/editor_ui/EditorButton";
 import { NodeTextField } from "../components/editor_ui/NodeTextField";
 import { EditorUiProvider } from "../components/editor_ui/EditorUiContext";
-import "../styles/vars.css";
-import "../styles/index.css";
+import { trpc } from "../trpc/client";
+import { createTrpcLinks } from "../trpc/links";
+import { Showcase } from "./Showcase";
 
 const metadata: NodeMetadata = {
   title: "Text", description: "Pass text through a workflow.",
@@ -60,9 +59,15 @@ const graphStore = createReadOnlyNodeStore(nodes, edges, workflow);
 const nodeTypes = { [metadata.node_type]: BaseNode };
 const edgeTypes = { default: CustomEdge };
 const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+// Components that read tRPC queries (such as SaveDestinationHint via useProjects)
+// need a client in context; queries stay disabled so the fixture sends no requests.
+const trpcClient = trpc.createClient({ links: createTrpcLinks() });
 function GraphFixture() {
   const { mode } = useColorScheme();
-  return <div data-case="graph" className="node-editor" css={generateCSS} style={{ width: 760, height: 320 }}>
+  useEffect(() => {
+    ensureDataTypeCSS();
+  }, []);
+  return <div data-case="graph" className="node-editor" style={{ width: 760, height: 320 }}>
     <NodeContext.Provider value={graphStore}>
       <ContextMenuProvider active={false}><ReactFlow colorMode={mode === "light" ? "light" : "dark"} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         defaultViewport={{ x: 0, y: 0, zoom: 1 }} nodesDraggable={false}
@@ -79,7 +84,7 @@ function Fixture() {
   const { setMode, mode } = useColorScheme();
   const scheme = new URLSearchParams(location.search).get("scheme") === "light" ? "light" : "dark";
   useEffect(() => { setMode(scheme); }, [scheme, setMode]);
-  return <FlexColumn data-fixture-ready={mode === scheme ? scheme : undefined} gap={SPACING.xl} sx={{ p: SPACING.xl, alignItems: "flex-start" }}>
+  return <FlexColumn data-fixture-ready={mode === scheme ? scheme : undefined} gap={SPACING.xl} padding={SPACING.xl} align="flex-start">
     <GraphFixture/>
     <Case id="catalog-row"><NodeItem node={metadata} onDragStart={() => {}} onClick={() => {}}/></Case>
     <EditorUiProvider scope="node">
@@ -98,4 +103,5 @@ function Fixture() {
 }
 const root = document.getElementById("root");
 if (!root) { throw new Error("Missing fixture root"); }
-createRoot(root).render(<QueryClientProvider client={queryClient}><WorkflowManagerProvider queryClient={queryClient}><TranslationProvider><ThemeRoot theme={ThemeNodetool}><Fixture/></ThemeRoot></TranslationProvider></WorkflowManagerProvider></QueryClientProvider>);
+const isShowcase = new URLSearchParams(window.location.search).get("showcase") === "1";
+createRoot(root).render(<trpc.Provider client={trpcClient} queryClient={queryClient}><QueryClientProvider client={queryClient}><WorkflowManagerProvider queryClient={queryClient}><TranslationProvider><ThemeRoot>{isShowcase ? <Showcase /> : <Fixture />}</ThemeRoot></TranslationProvider></WorkflowManagerProvider></QueryClientProvider></trpc.Provider>);

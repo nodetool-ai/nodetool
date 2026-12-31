@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import EditableTitle from "../EditableTitle";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 
@@ -9,9 +8,9 @@ const { render } = nodeStoreRenderers(makeNodeStore({ updateNodeData }));
 
 const renderTitle = (title: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <EditableTitle nodeId="n1" title={title} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("EditableTitle", () => {

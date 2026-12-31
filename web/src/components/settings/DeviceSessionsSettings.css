@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-device-sessions-settings-81f1a2-sx-1 {
+    line-height: 1.5;
+    max-width: 60ch;
+  }
+
+  .nt-web-device-sessions-settings-81f1a2-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-device-sessions-settings-81f1a2-sx-3 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

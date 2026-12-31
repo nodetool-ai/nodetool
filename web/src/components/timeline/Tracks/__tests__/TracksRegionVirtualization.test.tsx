@@ -1,20 +1,19 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { TracksRegion } from "../TracksRegion";
+import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 
 it("mounts only the visible rows of a Serein-sized timeline and keeps columns aligned", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider>
+    <ThemeRoot>
+      <WebTimelineTestProvider>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
-    </ThemeProvider>
+      </WebTimelineTestProvider>
+    </ThemeRoot>
   );
 
   const tracks = Array.from({ length: 319 }, (_, index) =>

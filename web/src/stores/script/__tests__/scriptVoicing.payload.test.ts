@@ -31,12 +31,12 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   }
 }));
 
-jest.mock("../timelineSync", () => ({
+jest.mock("../../../editor_host/scriptTimelineSync", () => ({
   syncLineClipToTimeline: jest.fn(async () => undefined)
 }));
 
-import { voiceLine } from "../scriptVoicing";
-import { useScriptStore } from "../ScriptStore";
+import { voiceLine } from "../../../editor_host/script/scriptVoicing";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 
 const flush = (): Promise<void> =>
   new Promise<void>((resolve) => setTimeout(resolve, 0));

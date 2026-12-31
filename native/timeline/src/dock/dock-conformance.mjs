@@ -5,7 +5,8 @@ import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url)).replaceAll('\\', '/');
 const bundled = await build({
-  stdin: { contents: `export * from '${root}/web/src/stores/timeline/TimelineDockLayout.ts'; export * from '${root}/web/src/components/dock/dockTargets.ts';`, resolveDir: root },
+  stdin: { contents: `export * from '${root}/packages/timeline-editor/src/stores/TimelineDockLayout.ts'; export * from '${root}/packages/editor-kit/src/dock/dockTargets.ts';`, resolveDir: root },
+  alias: { '@nodetool-ai/editor-kit/dock': `${root}/packages/editor-kit/src/dock/DockLayout.ts` },
   bundle: true, platform: 'node', format: 'esm', write: false
 });
 const { timelineDockLayoutModel: web, TIMELINE_WORKSPACES: workspaces, dockDropAction, dockMoveToRegion } =

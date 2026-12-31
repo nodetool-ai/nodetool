@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-entity-ref-step-root {
+    max-width: 640px;
+  }
+
+  .nt-web-reference-step-acf78c-sx-1 {
+    width: 480px;
+    max-width: 100%;
+    max-height: 48vh;
+  }
+}

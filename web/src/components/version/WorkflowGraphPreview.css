@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-workflow-graph-preview-02eba1-sx-1 {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-web-workflow-graph-preview-02eba1-sx-2 {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+  }
+  .nt-web-workflow-graph-preview-02eba1-sx-2 .react-flow__node {
+    pointer-events: none;
+  }
+  .nt-web-workflow-graph-preview-02eba1-sx-2 .react-flow__edge {
+    pointer-events: none;
+  }
+}

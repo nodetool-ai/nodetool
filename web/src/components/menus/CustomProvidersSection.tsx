@@ -1,35 +1,17 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import HubIcon from "@mui/icons-material/Hub";
+import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, HubIcon } from "@nodetool-ai/ui/icons";
 import {
   customProviderBaseUrlError,
   customProviderSlugError,
   slugifyProviderName
 } from "@nodetool-ai/protocol";
-import {
-  BORDER_RADIUS,
-  Caption,
-  Card,
-  Chip,
-  Dialog,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  ICON_SIZE,
-  Text,
-  TextInput,
-  MOTION,
-  SPACING
-} from "../ui_primitives";
+import { Caption, Card, Chip, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, Text, TextInput, SPACING } from "../ui_primitives";
 import { ConfirmDialog } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { trpcClient, type RouterOutputs } from "../../trpc/client";
+import "./CustomProvidersSection.css";
 
 type CustomProviderRow = RouterOutputs["customProviders"]["list"][number];
 type TestResult = RouterOutputs["customProviders"]["test"];
@@ -93,7 +75,6 @@ const ProviderRow = memo(function ProviderRow({
   testResult: TestResult | null;
 }) {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const handleEdit = useCallback(() => onEdit(provider), [onEdit, provider]);
   const handleDelete = useCallback(() => onDelete(provider), [onDelete, provider]);
   const handleTest = useCallback(() => onTest(provider), [onTest, provider]);
@@ -107,36 +88,19 @@ const ProviderRow = memo(function ProviderRow({
       variant="outlined"
       padding="spacious"
       radius="lg"
-      sx={{
-        display: "flex",
-        flexDirection: { xs: "column", sm: "row" },
-        alignItems: { xs: "stretch", sm: "center" },
-        gap: theme.spacing(SPACING.lg),
-        border: `1px solid ${theme.vars.palette.divider}`,
-        transition: MOTION.border,
-        "&:hover": { borderColor: theme.vars.palette.divider }
-      }}
+      className="nt-web-custom-providers-section-d7a8e5-sx-1"
     >
-      <FlexRow align="flex-start" gap={SPACING.lg} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexRow align="flex-start" gap={SPACING.lg} className="nt-web-custom-providers-section-d7a8e5-sx-2">
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            width: 40,
-            height: 40,
-            minWidth: 40,
-            borderRadius: BORDER_RADIUS.lg,
-            backgroundColor: theme.vars.palette.background.default
-          }}
+          className="nt-web-custom-providers-section-d7a8e5-sx-3"
         >
           <HubIcon
-            sx={{
-              fontSize: ICON_SIZE.lg,
-              color: theme.vars.palette.text.secondary
-            }}
+            className="nt-web-custom-providers-section-d7a8e5-sx-4"
           />
         </FlexRow>
-        <FlexColumn sx={{ flex: 1, minWidth: 0 }} gap={SPACING.xs}>
+        <FlexColumn className="nt-web-custom-providers-section-d7a8e5-sx-2" gap={SPACING.xs}>
           <FlexRow align="center" gap={SPACING.sm} wrap>
             <Text>{provider.name}</Text>
             <Chip label={provider.provider_id} compact variant="outlined" />
@@ -144,7 +108,7 @@ const ProviderRow = memo(function ProviderRow({
               <Chip label={t("i18n-cont-settings-01.customProviders.keySet")} compact variant="outlined" color="success" />
             )}
           </FlexRow>
-          <Caption size="small" color="secondary" sx={{ wordBreak: "break-all" }}>
+          <Caption size="small" color="secondary" className="nt-web-custom-providers-section-d7a8e5-sx-5">
             {provider.base_url || t("i18n-cont-settings-01.customProviders.noEndpoint")}
           </Caption>
           {handListed > 0 && (
@@ -178,7 +142,7 @@ const ProviderRow = memo(function ProviderRow({
             <Caption
               size="smaller"
               color={testResult.ok ? "success" : "error"}
-              sx={{ lineHeight: 1.5 }}
+              className="nt-web-custom-providers-section-d7a8e5-sx-6"
             >
               {testResult.message}
             </Caption>
@@ -190,7 +154,7 @@ const ProviderRow = memo(function ProviderRow({
         align="center"
         gap={SPACING.md}
         wrap
-        sx={{ flexShrink: 0, justifyContent: { xs: "flex-start", sm: "flex-end" } }}
+        className="nt-web-custom-providers-section-d7a8e5-sx-7"
       >
         <EditorButton
           density="compact"
@@ -199,7 +163,7 @@ const ProviderRow = memo(function ProviderRow({
           size="small"
           onClick={handleTest}
           loading={testing}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-custom-providers-section-d7a8e5-sx-8"
         >
           {testing ? t("i18n-cont-settings-01.customProviders.testing") : t("i18n-cont-settings-01.customProviders.test")}
         </EditorButton>
@@ -209,7 +173,7 @@ const ProviderRow = memo(function ProviderRow({
           color="inherit"
           size="small"
           onClick={handleEdit}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-custom-providers-section-d7a8e5-sx-8"
         >
           {t("i18n-cont-settings-01.common.edit")}
         </EditorButton>
@@ -220,7 +184,7 @@ const ProviderRow = memo(function ProviderRow({
           color="error"
           startIcon={<DeleteIcon />}
           onClick={handleDelete}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-custom-providers-section-d7a8e5-sx-8"
         >
           {t("i18n-cont-settings-01.common.remove")}
         </EditorButton>
@@ -473,16 +437,16 @@ export const CustomProvidersSection = memo(function CustomProvidersSection({
         justify="space-between"
         gap={SPACING.lg}
         wrap
-        sx={{ mb: SPACING.xl }}
+        className="nt-web-custom-providers-section-d7a8e5-sx-9"
       >
-        <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn gap={SPACING.xs} className="nt-web-custom-providers-section-d7a8e5-sx-2">
           <Text className="description">
             {t("i18n-cont-settings-01.customProviders.description")}
           </Text>
           <Caption
             size="small"
             color="secondary"
-            sx={{ lineHeight: 1.5, maxWidth: "60ch" }}
+            className="nt-web-custom-providers-section-d7a8e5-sx-10"
           >
             {t(
               "i18n-cont-settings-01.customProviders.endpointHelper",
@@ -497,7 +461,7 @@ export const CustomProvidersSection = memo(function CustomProvidersSection({
           size="medium"
           startIcon={<AddIcon />}
           onClick={handleAdd}
-          sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+          className="nt-web-custom-providers-section-d7a8e5-sx-11"
         >
           {t("i18n-cont-settings-01.customProviders.addEndpoint")}
         </EditorButton>

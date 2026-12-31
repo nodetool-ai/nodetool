@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import ScriptLineRow from "../ScriptLineRow";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 
 const SCRIPT_ID = "script-1";
 
@@ -41,9 +40,9 @@ describe("ScriptLineRow direction", () => {
   it("keeps a loaded direction's field open while it is cleared and retyped", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LiveRow />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const field = screen.getByRole("textbox", { name: "Direction" });

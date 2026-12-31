@@ -7,8 +7,9 @@ import { useTranslation } from "react-i18next";
 import { parseChatAppEvent } from "@nodetool-ai/app-runtime";
 
 import type { UserTurnRendererProps } from "../../chat/message/messageExtensions";
-import { Chip, FlexRow, SPACING } from "../../ui_primitives";
+import { Chip, FlexRow } from "../../ui_primitives";
 import { useChatApp } from "./ChatAppContext";
+import "./ChatAppEventChip.css";
 
 const ChatAppEventChip: React.FC<UserTurnRendererProps> = ({ text }) => {
   const { t } = useTranslation();
@@ -33,7 +34,7 @@ const ChatAppEventChip: React.FC<UserTurnRendererProps> = ({ text }) => {
         ...asks
       ].join(" · ");
   return (
-    <FlexRow justify="flex-end" fullWidth sx={{ py: SPACING.xs }}>
+    <FlexRow justify="flex-end" fullWidth className="nt-web-chat-app-event-chip-fe8daf-sx-1">
       <Chip compact label={label} data-testid="chat-app-event" />
     </FlexRow>
   );

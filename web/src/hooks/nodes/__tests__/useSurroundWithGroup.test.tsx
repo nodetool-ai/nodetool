@@ -9,11 +9,6 @@ import type { NodeData } from "../../../stores/NodeData";
 import { GROUP_NODE_TYPE } from "../../../constants/nodeTypes";
 import { useSurroundWithGroup } from "../useSurroundWithGroup";
 
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => ({ vars: { palette: { c_bg_group: "#123456" } } })
-}));
-
 const makeNode = (
   id: string,
   x: number,

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useEffect, useRef, memo } from "react";
 import { useTranslation } from "react-i18next";
 

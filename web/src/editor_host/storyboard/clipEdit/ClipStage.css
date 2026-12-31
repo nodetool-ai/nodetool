@@ -1,0 +1,64 @@
+@layer nt.editors {
+  .nt-clip-stage-frame {
+    position: relative;
+    width: 100%;
+    margin-inline: auto;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    background-color: var(--nt-color-overlay-subtle);
+  }
+
+  .nt-clip-stage-frame .video-player,
+  .nt-clip-stage-frame video {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+
+  .nt-clip-stage-frame video {
+    object-fit: contain;
+    display: block;
+  }
+
+  .nt-clip-stage-fill {
+    position: absolute;
+    inset: 0;
+  }
+
+  .nt-clip-stage-still {
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-clip-stage-mark-layer {
+    z-index: var(--nt-z-raised);
+    cursor: default;
+    pointer-events: none;
+    touch-action: none;
+    color: var(--nt-color-warning);
+  }
+
+  .nt-clip-stage-mark-layer[data-tool="true"] {
+    cursor: crosshair;
+    pointer-events: auto;
+  }
+
+  .nt-web-clip-stage-78e26d-sx-1 {
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-web-clip-stage-78e26d-sx-2 {
+    position: absolute;
+    padding-inline: var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-warning);
+    color: var(--nt-color-bg);
+  }
+
+  .nt-web-clip-stage-78e26d-sx-3 {
+    position: absolute;
+    width: 40%;
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-sm);
+  }
+}

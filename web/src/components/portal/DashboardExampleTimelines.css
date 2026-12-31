@@ -1,0 +1,62 @@
+@layer nt.editors {
+  .nt-web-dashboard-example-timelines-b964d9-sx-1 {
+    align-self: flex-start;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-dashboard-example-timelines-b964d9-styles {
+    padding-top: var(--nt-space-xxl);
+    padding-bottom: var(--nt-space-xxxl);
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-lede {
+    margin: 0 0 var(--nt-space-sm);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    background: var(--nt-color-surface);
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-preview {
+    aspect-ratio: 16 / 9;
+    background: var(--nt-color-bg);
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-md);
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-name {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-description {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-meta {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-disabled);
+  }
+  .nt-web-dashboard-example-timelines-b964d9-styles .timeline-state {
+    display: flex;
+    justify-content: center;
+    padding: var(--nt-space-xl) 0;
+  }
+}

@@ -1,4 +1,4 @@
-import { navigateShots } from "../shotOrder";
+import { navigateShots } from "@nodetool-ai/storyboard-editor/shotOrder";
 
 const IDS = ["a", "b", "c", "d"];
 

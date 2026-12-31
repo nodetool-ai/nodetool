@@ -2,14 +2,14 @@ import { renderHook } from "@testing-library/react";
 import { act } from "react";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { useAssembleScriptTimeline } from "../useAssembleScriptTimeline";
-import { useScriptStore, type ScriptTake } from "../../../stores/script/ScriptStore";
+import { useAssembleScriptTimeline } from "../../../editor_host/script/useAssembleScriptTimeline";
+import { useScriptStore, type ScriptTake } from "../../../editor_host/script/ScriptStore";
 import {
   isTabInScope,
   useWorkspaceTabsStore
 } from "../../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../../trpc/client";
-import { buildTranscriptDoc } from "../../../stores/timeline/transcriptOps";
+import { buildTranscriptDoc } from "@nodetool-ai/timeline-editor/stores";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {

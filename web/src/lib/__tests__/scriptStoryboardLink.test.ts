@@ -15,8 +15,8 @@ import {
 import {
   useStoryboardStore,
   type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
-import { useScriptStore } from "../../stores/script/ScriptStore";
+} from "../../editor_host/storyboard/StoryboardStore";
+import { useScriptStore } from "../../editor_host/script/ScriptStore";
 
 const shot = (id: string, overrides: Partial<Shot> = {}): Shot => ({
   type: "shot",

@@ -1,22 +1,41 @@
 /**
- * Creative canvas prototype: a free board for media, text and ink where the
- * person and the generator work side by side. Layout changes never start
- * generation; only an action with a stated output count does.
+ * Creative canvas: a free board for media, text and ink where the person and
+ * the generator work side by side, powered by `@nodetool-ai/canvas-stage`.
+ * Layout changes never start generation; only an action with a stated output
+ * count does.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Background,
-  BackgroundVariant,
-  MarkerType,
-  ReactFlow,
-  useReactFlow,
-  type EdgeChange,
-  type NodeChange
-} from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
+  hitTestCanvas,
+  planCanvasArrow,
+  planCanvasStroke
+} from "@nodetool-ai/canvas-core";
+import {
+  CanvasStage,
+  useStageKeyboard,
+  type ArrowCommit,
+  type Camera,
+  type CameraChangeMeta,
+  type CommitResult,
+  type DragUpdate,
+  type ItemResize,
+  type MoveCommit,
+  type PointerIntent,
+  type StageHandle,
+  type StageInteractionOptions,
+  type StageItem,
+  type StageLabels,
+  type StagePort,
+  type StageSlotContext,
+  type StageToolHandler,
+  type StageToolId,
+  type StrokeCommit
+} from "@nodetool-ai/canvas-stage";
+import "./creativeCanvasStage.css";
+import { useDrawPalette } from "@nodetool-ai/ui";
 
-import { AgentPresenceLayer } from "./AgentPresenceLayer";
+import { AgentPresenceOverlay, AgentPresenceScreenChip } from "./AgentPresenceLayer";
 import { withAgentPresence } from "./agentPresence";
 import { createCanvasAgentHandler, setCanvasAgentHandler } from "./canvasAgentBridge";
 import {
@@ -24,20 +43,22 @@ import {
   useCreativeCanvas,
   useCreativeCanvasStoreApi
 } from "./CreativeCanvasStore";
-import { canvasEdgeTypes, type CanvasEdge } from "./CanvasEdges";
-import { canvasNodeTypes, type CanvasNode } from "./CanvasNodes";
-import { CanvasInkLayer } from "./CanvasInkLayer";
+import { CanvasEdgesLayer } from "./CanvasEdges";
+import {
+  INK_WIDTH,
+  createCreativeCanvasSpecs
+} from "./CanvasNodes";
 import {
   CanvasBottomComposer,
   PromptComposer,
   SelectionBar
 } from "./CanvasSelectionUi";
+import { CanvasStageHandleContext } from "./CanvasStageContext";
 import { CanvasTagLayer } from "./CanvasTagLayer";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { Z_ORDER } from "./canvasCapture";
 import { openLinkedItemInTab } from "./LinkedNodeView";
 import {
-  CanvasLinkedStoryboards,
   SCENE_LANE_PADDING_X,
   SHOT_PITCH,
   STRIP_BODY_PADDING,
@@ -47,12 +68,13 @@ import {
 import { isInlineEditableLinked } from "./linkedEdits";
 import { addImageFiles, groupSelection, loadSampleBoard, pinNoteAt, setDecision } from "./commands";
 import { dropNodeToolPayload } from "./dropHandler";
-import { cancelCanvasGenerations, cancelSlotGeneration } from "./generation";
-import { absoluteRect, boundsOf, contains, newId, shotAtPoint } from "./layout";
+import { cancelCanvasGenerations } from "./generation";
+import { absoluteRect, boundsOf, newId, shotAtPoint } from "./layout";
 import { placeInShot, type ShotStillSource } from "./placeInShot";
+import { strokeOnTake } from "./takes";
 import type {
-  CanvasDocument,
   CanvasItem,
+  CanvasTool,
   ImageItem,
   LinkedItem,
   NoteItem,
@@ -62,11 +84,20 @@ import type {
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import {
+  hasStoryboardSaver,
+  subscribeStoryboardSavers
+} from "@nodetool-ai/storyboard-editor/storyboardSaveRegistry";
+import {
+  getCanvasStoryboardStore,
+  useCanvasStoryboardStore,
+  useCreativeCanvasHost
+} from "./creativeCanvasHost";
 import { isEditableElement } from "../../utils/browser";
 import { getErrorMessage } from "../../utils/errorHandling";
-import { Box, FlexColumn, FlexRow, MOTION, SPACING, Text, Z_INDEX, reducedMotion } from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, Text } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
+import "./CreativeCanvas.css";
 
 /** Items a note can be pinned to. On a group or a strip it is a loose note. */
 const PINNABLE = new Set<CanvasItem["type"]>([
@@ -77,97 +108,83 @@ const PINNABLE = new Set<CanvasItem["type"]>([
   "slot"
 ]);
 
-/** Items whose height follows their content. */
-const MEASURES_ITSELF = new Set<CanvasItem["type"]>(["text", "note", "take"]);
-
-/** Agent items land one after another, once the cursor has reached them. */
-const FRESH_LEAD_MS = 200;
-const FRESH_STAGGER_MS = 90;
-const FRESH_STAGGER_MAX = 8;
-
-const freshStyle = (order: number): React.CSSProperties =>
-  ({
-    "--fresh-delay": `${FRESH_LEAD_MS + Math.min(order, FRESH_STAGGER_MAX) * FRESH_STAGGER_MS}ms`
-  }) as React.CSSProperties;
-
-/** React Flow positions the node wrapper, so the entrance animates its child. */
-const freshItemSx = {
-  "@keyframes canvas-item-in": {
-    from: { opacity: 0, transform: "scale(0.94) translateY(8px)" },
-    to: { opacity: 1, transform: "none" }
-  },
-  "@keyframes canvas-ink-in": {
-    from: { strokeDashoffset: 1 },
-    to: { strokeDashoffset: 0 }
-  },
-  "& .react-flow__node.agent-fresh:not(.react-flow__node-ink) > *": {
-    animation: `canvas-item-in ${MOTION.slow} both`,
-    animationDelay: "var(--fresh-delay)",
-    ...reducedMotion({ animation: "none" })
-  },
-  // Agent strokes are drawn, not dropped in. `pathLength` is 1 on the path.
-  "& .react-flow__node-ink.agent-fresh path": {
-    strokeDasharray: 1,
-    animation: `canvas-ink-in ${MOTION.slow} both`,
-    animationDelay: "var(--fresh-delay)",
-    ...reducedMotion({ animation: "none", strokeDasharray: "none" })
+const STAGE_LABELS: StageLabels = {
+  viewport: "Creative canvas",
+  viewportDescription: "Free board for media, notes, ink, and storyboards",
+  selected: "Selected",
+  resize: "Resize",
+  loadImageError: "Image unavailable",
+  retry: "Retry",
+  itemKinds: {
+    image: "Image",
+    svg: "SVG",
+    text: "Text",
+    note: "Note",
+    frame: "Group",
+    ink: "Ink stroke",
+    slot: "Generation slot",
+    linked: "Linked item",
+    "storyboard-strip": "Storyboard strip",
+    "storyboard-shot": "Storyboard shot",
+    take: "Video take"
   }
-} as const;
-
-const toNode = (
-  item: CanvasItem,
-  selected: boolean,
-  freshOrder?: number,
-  dimmed?: boolean
-): CanvasNode => {
-  const autoHeight = MEASURES_ITSELF.has(item.type);
-  const style: React.CSSProperties | undefined =
-    item.type === "ink" || dimmed || freshOrder !== undefined
-      ? {
-          ...(item.type === "ink" ? { pointerEvents: "none" } : undefined),
-          ...(dimmed ? { opacity: 0.55 } : undefined),
-          ...(freshOrder === undefined ? undefined : freshStyle(freshOrder))
-        }
-      : undefined;
-  return {
-    id: item.id,
-    type: item.type,
-    position: { x: item.x, y: item.y },
-    parentId: item.parentId,
-    data: { item },
-    width: item.width,
-    height: autoHeight ? undefined : item.height,
-    // Without a known size React Flow hides the node until it has measured it
-    // again. That is one frame per new line of text, in which the hidden field
-    // loses the keys typed and sometimes the focus.
-    measured: autoHeight ? { width: item.width, height: item.height } : undefined,
-    selected,
-    zIndex: Z_ORDER[item.type],
-    className: freshOrder === undefined ? undefined : "agent-fresh",
-    style,
-    // Notes and text are edited in place, so a drag must not start on a click
-    // inside an active editor; the textarea itself carries `nodrag`.
-    draggable: true,
-    // Storyboard shots belong to their strip and cannot be deleted independently.
-    deletable: item.type !== "storyboard-shot"
-  };
 };
 
-interface CachedCanvasNode {
-  item: CanvasItem;
-  selected: boolean;
-  freshOrder: number | undefined;
-  dimmed: boolean;
-  node: CanvasNode;
-}
+const STAGE_INTERACTION: StageInteractionOptions = {
+  emptyDrag: "marquee",
+  touchEmptyDrag: "pan",
+  panButtons: [1, 2],
+  spacePan: true
+};
 
-interface CachedCanvasEdge {
-  rel: CanvasDocument["relationships"][number];
-  selected: boolean;
-  label: string | undefined;
-  markerEnd: CanvasEdge["markerEnd"];
-  edge: CanvasEdge;
-}
+const STAGE_LIMITS = {
+  minZoom: 0.1,
+  maxZoom: 4,
+  interactiveMinZoom: 0.1
+} as const;
+
+const toStageTool = (tool: CanvasTool): StageToolId => {
+  switch (tool) {
+    case "hand":
+      return "pan";
+    case "pen":
+      return "ink";
+    default:
+      return tool;
+  }
+};
+
+const fromStageTool = (tool: StageToolId): CanvasTool => {
+  switch (tool) {
+    case "pan":
+      return "hand";
+    case "ink":
+      return "pen";
+    case "select":
+      return "select";
+    case "text":
+      return "text";
+    case "note":
+      return "note";
+    case "arrow":
+      return "arrow";
+    default:
+      return "select";
+  }
+};
+
+const toStageItem = (item: CanvasItem): StageItem<CanvasItem> => ({
+  id: item.id,
+  type: item.type,
+  x: item.x,
+  y: item.y,
+  width: item.width,
+  height: item.height,
+  z: Z_ORDER[item.type],
+  data: item,
+  ...(item.parentId !== undefined ? { parentId: item.parentId } : undefined),
+  ...(item.locked !== undefined ? { locked: item.locked } : undefined)
+});
 
 const isDroppablePicture = (item: CanvasItem | undefined): item is ImageItem | LinkedItem =>
   Boolean(
@@ -177,14 +194,6 @@ const isDroppablePicture = (item: CanvasItem | undefined): item is ImageItem | L
           item.kind === "asset" &&
           Boolean(item.contentType?.startsWith("image/"))))
   );
-
-const dragClientPoint = (event: MouseEvent | TouchEvent): { x: number; y: number } | null => {
-  if ("clientX" in event) {
-    return { x: event.clientX, y: event.clientY };
-  }
-  const touch = event.changedTouches[0] ?? event.touches[0];
-  return touch ? { x: touch.clientX, y: touch.clientY } : null;
-};
 
 const BLOCKING_INTERACTIVE_SELECTOR =
   'input, textarea, select, [contenteditable], [role="dialog"], [role="menu"], [role="listbox"], [role="combobox"]';
@@ -207,7 +216,7 @@ const matchesInteractiveControl = (
   if (!(node instanceof Element)) {
     return false;
   }
-  if (node.classList.contains("react-flow__node")) {
+  if (node.hasAttribute("data-stage-item-id")) {
     return false;
   }
   return node.closest(selector) !== null;
@@ -243,8 +252,131 @@ const isInteractiveTarget = (
 const isEditableTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && isEditableElement(target);
 
+const CanvasBoardWriter = ({ boardId }: { boardId: string }): null => {
+  const { useStoryboardServerSync, useStoryboardGenerationSubscriptions } =
+    useCreativeCanvasHost();
+  useStoryboardServerSync(boardId);
+  // Renders that were running before a reload land on the canvas too.
+  useStoryboardGenerationSubscriptions(boardId);
+  return null;
+};
+
+const CanvasBoardSyncSession = ({
+  boardId
+}: {
+  boardId: string;
+}): React.ReactElement | null => {
+  // Only take sync ownership once the board is known to exist on the server,
+  // so a deleted board is never recreated empty.
+  const hasServerRevision = useCanvasStoryboardStore((state) =>
+    Boolean(state.serverRevisions[boardId])
+  );
+  const [writer, setWriter] = useState(() => !hasStoryboardSaver(boardId));
+
+  useEffect(() => {
+    if (writer) {
+      return;
+    }
+    const takeOverWhenFree = (): void => {
+      if (!hasStoryboardSaver(boardId)) {
+        setWriter(true);
+      }
+    };
+    takeOverWhenFree();
+    return subscribeStoryboardSavers(takeOverWhenFree);
+  }, [writer, boardId]);
+
+  return writer && hasServerRevision ? <CanvasBoardWriter boardId={boardId} /> : null;
+};
+
+/**
+ * Reconciles a storyboard strip's child `StoryboardShotItem` nodes and bounds
+ * outside the item layer so strip sync keeps running even when the strip tile
+ * itself is culled or unmounted.
+ */
+const CanvasStripShotSync = memo(({ stripId }: { stripId: string }): null => {
+  const canvasStore = useCreativeCanvasStoreApi();
+  const storyboardId = useCreativeCanvas((state) => {
+    const item = state.itemsById[stripId];
+    return item?.type === "storyboard-strip" ? item.storyboardId : undefined;
+  });
+  const sceneId = useCreativeCanvas((state) => {
+    const item = state.itemsById[stripId];
+    return item?.type === "storyboard-strip" ? item.sceneId : undefined;
+  });
+  const collapsedSceneIds = useCreativeCanvas((state) => {
+    const item = state.itemsById[stripId];
+    return item?.type === "storyboard-strip" ? item.collapsedSceneIds : undefined;
+  });
+  const createdBy = useCreativeCanvas((state) => {
+    const item = state.itemsById[stripId];
+    return item?.type === "storyboard-strip" ? item.createdBy : undefined;
+  });
+  const board = useCanvasStoryboardStore((state) =>
+    storyboardId ? state.boards[storyboardId] : undefined
+  );
+
+  useEffect(() => {
+    if (!storyboardId || !board) {
+      return;
+    }
+    const current = canvasStore.getState().itemsById[stripId];
+    if (!current || current.type !== "storyboard-strip") {
+      return;
+    }
+    const layout = computeStripLayout(
+      {
+        ...current,
+        storyboardId,
+        sceneId,
+        collapsedSceneIds,
+        createdBy: createdBy ?? current.createdBy
+      },
+      board
+    );
+    canvasStore.getState().syncStoryboardShots(
+      stripId,
+      layout.shots,
+      {
+        width: layout.width,
+        height: layout.height
+      },
+      layout.hiddenShotIds
+    );
+  }, [board, canvasStore, collapsedSceneIds, createdBy, sceneId, storyboardId, stripId]);
+
+  return null;
+});
+CanvasStripShotSync.displayName = "CanvasStripShotSync";
+
+/**
+ * Keeps every storyboard behind a strip or a take on this canvas synced
+ * with server updates (such as agent edits) when no storyboard tab already
+ * owns that board's saver, and reconciles strip child shots outside the item
+ * layer.
+ */
+export const CanvasLinkedStoryboards = memo(
+  ({
+    boardIds,
+    stripIds = []
+  }: {
+    boardIds: readonly string[];
+    stripIds?: readonly string[];
+  }): React.ReactElement => (
+    <>
+      {boardIds.map((boardId) => (
+        <CanvasBoardSyncSession key={boardId} boardId={boardId} />
+      ))}
+      {stripIds.map((stripId) => (
+        <CanvasStripShotSync key={stripId} stripId={stripId} />
+      ))}
+    </>
+  )
+);
+CanvasLinkedStoryboards.displayName = "CanvasLinkedStoryboards";
+
 export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.ReactElement => {
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const isDarkMode = useIsDarkMode();
   const store = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
@@ -254,26 +386,29 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   const relationships = useCreativeCanvas((state) => state.relationships);
   const requests = useCreativeCanvas((state) => state.requests);
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
-  const freshItems = useCreativeCanvas((state) => state.freshItems);
+  const editingId = useCreativeCanvas((state) => state.editingId);
   const dropTargetShotId = useCreativeCanvas((state) => state.dropTargetShotId);
   const tool = useCreativeCanvas((state) => state.tool);
-  const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow();
+
+  const stageRef = useRef<StageHandle | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const stageItemCacheRef = useRef<Map<string, { item: CanvasItem; stageItem: StageItem<CanvasItem> }>>(
+    new Map()
+  );
+  const storyboardIdsRef = useRef<string[]>([]);
+  const storyboardStripIdsRef = useRef<string[]>([]);
+
+  const [camera, setCamera] = useState<Camera>(() => store.getState().viewport);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
   const [prefill, setPrefill] = useState<{ prompt: string; count: number } | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [draggingPictureId, setDraggingPictureId] = useState<string | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const frameDrag = useRef<Map<string, string[]>>(new Map());
-  const pictureDragOrigin = useRef<{ id: string; x: number; y: number } | null>(null);
-  const lastPointer = useRef<{ x: number; y: number } | null>(null);
-  const nodeCacheRef = useRef<Map<string, CachedCanvasNode>>(new Map());
-  const edgeCacheRef = useRef<Map<string, CachedCanvasEdge>>(new Map());
-  const storyboardIdsRef = useRef<string[]>([]);
-  const [initialViewport] = useState(() => store.getState().viewport);
 
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const selectedEdgeSet = useMemo(() => new Set(selectedEdgeIds), [selectedEdgeIds]);
+  const dimmedPictureId = dropTargetShotId !== null ? draggingPictureId : null;
+  const specs = useMemo(() => createCreativeCanvasSpecs(), []);
+
   const storyboardIds = useMemo(() => {
     void structureVersion;
     const seen = new Set<string>();
@@ -294,49 +429,44 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     storyboardIdsRef.current = ids;
     return ids;
   }, [structureVersion, store]);
-  const nodes = useMemo(() => {
-    const visible = items.filter(
-      (item) => !isCanvasItemHidden(item, itemsById, hiddenParentIds)
-    );
-    const ordered = [...visible].sort((a, b) => {
-      // Parents must precede children for React Flow.
-      if (a.parentId === b.id) {
-        return 1;
-      }
-      if (b.parentId === a.id) {
-        return -1;
-      }
-      return Z_ORDER[a.type] - Z_ORDER[b.type];
-    });
-    const prevCache = nodeCacheRef.current;
-    const nextCache = new Map<string, CachedCanvasNode>();
-    const result = ordered.map((item) => {
-      const selected = selectedSet.has(item.id);
-      const freshOrder = freshItems[item.id];
-      const dimmed = draggingPictureId === item.id && dropTargetShotId !== null;
-      const cached = prevCache.get(item.id);
-      if (
-        cached &&
-        cached.item === item &&
-        cached.selected === selected &&
-        cached.freshOrder === freshOrder &&
-        cached.dimmed === dimmed
-      ) {
-        nextCache.set(item.id, cached);
-        return cached.node;
-      }
-      const node = toNode(item, selected, freshOrder, dimmed);
-      nextCache.set(item.id, { item, selected, freshOrder, dimmed, node });
-      return node;
-    });
-    nodeCacheRef.current = nextCache;
-    return result;
-  }, [items, itemsById, hiddenParentIds, selectedSet, freshItems, draggingPictureId, dropTargetShotId]);
 
-  const visibleNodeIds = useMemo(
-    () => new Set(nodes.map((node) => node.id)),
-    [nodes]
-  );
+  const storyboardStripIds = useMemo(() => {
+    void structureVersion;
+    const ids: string[] = [];
+    for (const item of store.getState().items) {
+      if (item.type === "storyboard-strip") {
+        ids.push(item.id);
+      }
+    }
+    const prev = storyboardStripIdsRef.current;
+    if (prev.length === ids.length && prev.every((id, index) => id === ids[index])) {
+      return prev;
+    }
+    storyboardStripIdsRef.current = ids;
+    return ids;
+  }, [structureVersion, store]);
+
+  const stageItems = useMemo<StageItem<CanvasItem>[]>(() => {
+    const prevCache = stageItemCacheRef.current;
+    const nextCache = new Map<string, { item: CanvasItem; stageItem: StageItem<CanvasItem> }>();
+    const result: StageItem<CanvasItem>[] = [];
+    for (const item of items) {
+      if (isCanvasItemHidden(item, itemsById, hiddenParentIds)) {
+        continue;
+      }
+      const cached = prevCache.get(item.id);
+      if (cached && cached.item === item) {
+        nextCache.set(item.id, cached);
+        result.push(cached.stageItem);
+        continue;
+      }
+      const stageItem = toStageItem(item);
+      nextCache.set(item.id, { item, stageItem });
+      result.push(stageItem);
+    }
+    stageItemCacheRef.current = nextCache;
+    return result;
+  }, [items, itemsById, hiddenParentIds]);
 
   // A step always shows where it came from. A group of results gets one line
   // from each source, to its first result, until one of them is selected.
@@ -359,266 +489,148 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     return ids;
   }, [structureVersion, requests, store]);
 
-  const annotationMarker = useMemo(
-    () => ({
-      type: MarkerType.ArrowClosed,
-      width: 16,
-      height: 16,
-      color: theme.vars.palette.error.main as string
-    }),
-    [theme.vars.palette.error.main]
-  );
-  const derivedMarker = useMemo(
-    () => ({
-      type: MarkerType.ArrowClosed,
-      width: 12,
-      height: 12,
-      color: theme.vars.palette.text.secondary as string
-    }),
-    [theme.vars.palette.text.secondary]
-  );
-
-  const edges = useMemo<CanvasEdge[]>(() => {
-    const prevCache = edgeCacheRef.current;
-    const nextCache = new Map<string, CachedCanvasEdge>();
-    const result: CanvasEdge[] = [];
-    for (const rel of relationships) {
-      if (!visibleNodeIds.has(rel.source) || !visibleNodeIds.has(rel.target)) {
-        continue;
+  const screenToCanvas = useCallback(
+    (clientPoint: { x: number; y: number }): { x: number; y: number } => {
+      const handle = stageRef.current;
+      if (handle) {
+        return handle.screenToCanvas(clientPoint);
       }
-      const visible =
-        rel.type === "annotation" ||
-        selectedSet.has(rel.source) ||
-        selectedSet.has(rel.target) ||
-        !laterResults.has(rel.target);
-      if (!visible) {
-        continue;
-      }
-      const selected = selectedEdgeSet.has(rel.id);
-      const label =
-        rel.type === "annotation" ||
-        selectedSet.has(rel.source) ||
-        selectedSet.has(rel.target)
-          ? rel.label
-          : undefined;
-      const markerEnd = rel.type === "annotation" ? annotationMarker : derivedMarker;
-      const cached = prevCache.get(rel.id);
-      if (
-        cached &&
-        cached.rel === rel &&
-        cached.selected === selected &&
-        cached.label === label &&
-        cached.markerEnd === markerEnd
-      ) {
-        nextCache.set(rel.id, cached);
-        result.push(cached.edge);
-        continue;
-      }
-      const edge: CanvasEdge = {
-        id: rel.id,
-        source: rel.source,
-        target: rel.target,
-        type: "relationship",
-        selected,
-        data: { kind: rel.type, label },
-        selectable: rel.type === "annotation",
-        markerEnd,
-        zIndex: Z_INDEX.dropdown
+      const vp = store.getState().viewport;
+      const box = boxRef.current?.getBoundingClientRect();
+      const left = box?.left ?? 0;
+      const top = box?.top ?? 0;
+      return {
+        x: (clientPoint.x - left - vp.x) / vp.zoom,
+        y: (clientPoint.y - top - vp.y) / vp.zoom
       };
-      nextCache.set(rel.id, { rel, selected, label, markerEnd, edge });
-      result.push(edge);
-    }
-    edgeCacheRef.current = nextCache;
-    return result;
-  }, [
-    relationships,
-    visibleNodeIds,
-    selectedSet,
-    selectedEdgeSet,
-    laterResults,
-    annotationMarker,
-    derivedMarker
-  ]);
-
-  const onNodesChange = useCallback(
-    (changes: NodeChange<CanvasNode>[]) => {
-      const state = store.getState();
-      const byId = state.itemsById;
-      const positions: Record<string, { x: number; y: number }> = {};
-      let selection: Set<string> | null = null;
-      for (const change of changes) {
-        if (change.type === "select") {
-          selection ??= new Set(state.selectedIds);
-          if (change.selected) {
-            selection.add(change.id);
-          } else {
-            selection.delete(change.id);
-          }
-          continue;
-        }
-        if (change.type === "position" && change.position) {
-          const item = byId[change.id];
-          if (!item) {
-            continue;
-          }
-          positions[change.id] = change.position;
-          // A frame carries the items that sit inside it.
-          const carried = frameDrag.current.get(change.id);
-          if (carried) {
-            const dx = change.position.x - item.x;
-            const dy = change.position.y - item.y;
-            for (const id of carried) {
-              const child = byId[id];
-              if (child && !positions[id]) {
-                positions[id] = { x: child.x + dx, y: child.y + dy };
-              }
-            }
-          }
-        } else if (change.type === "dimensions" && change.dimensions) {
-          const item = byId[change.id];
-          if (!item) {
-            continue;
-          }
-          const { width, height } = change.dimensions;
-          if (MEASURES_ITSELF.has(item.type) && !change.resizing) {
-            if (typeof height === "number" && height > 0) {
-              state.setMeasuredHeight(change.id, height);
-            }
-          } else if (Math.abs(item.width - width) > 0.5 || Math.abs(item.height - height) > 0.5) {
-            state.setSize(change.id, width, height);
-          }
-        }
-      }
-      if (Object.keys(positions).length > 0) {
-        state.setPositions(positions);
-      }
-      if (selection) {
-        const next = selection;
-        state.setSelection(state.items.filter((item) => next.has(item.id)).map((item) => item.id));
-      }
     },
     [store]
   );
 
-  const onEdgesChange = useCallback((changes: EdgeChange<CanvasEdge>[]) => {
-    const selects = changes.filter((change) => change.type === "select");
-    if (selects.length > 0) {
-      setSelectedEdgeIds((current) => {
-        const next = new Set(current);
-        for (const change of selects) {
-          if (change.type === "select") {
-            if (change.selected) {
-              next.add(change.id);
-            } else {
-              next.delete(change.id);
-            }
-          }
-        }
-        return [...next];
-      });
-    }
-  }, []);
-
-  const dragFlowPoint = useCallback(
-    (
-      event: MouseEvent | TouchEvent,
-      item: CanvasItem,
-      allItems: readonly CanvasItem[]
-    ): { x: number; y: number } => {
-      const client = dragClientPoint(event);
-      if (client) {
-        return screenToFlowPosition(client);
+  const createTextAt = useCallback(
+    (kind: "text" | "note", position: { x: number; y: number }) => {
+      const item: TextItem | NoteItem =
+        kind === "text"
+          ? { id: newId(), type: "text", x: position.x, y: position.y - 14, width: 320, height: 32, content: "", createdBy: "user" }
+          : { id: newId(), type: "note", x: position.x - 110, y: position.y - 50, width: 220, height: 120, content: "", createdBy: "user" };
+      const state = store.getState();
+      if (!state.runCommand({ type: "place", item })) {
+        return;
       }
-      const rect = absoluteRect(item, allItems);
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      state.setSelection([item.id]);
+      state.setEditing(item.id);
+      state.setTool("select");
     },
-    [screenToFlowPosition]
+    [store]
   );
 
-  const onNodeDragStart = useCallback(
-    (_event: MouseEvent | TouchEvent, node: CanvasNode, dragged: CanvasNode[]) => {
+  const openComposer = useCallback(
+    (next?: { prompt: string; count: number }) => {
+      setPrefill(next ?? null);
       const state = store.getState();
-      state.checkpoint();
-      state.setDropTargetShotId(null);
-      frameDrag.current.clear();
-      const draggedIds = new Set(dragged.map((n) => n.id));
-      const draggedFrames = dragged
-        .map((n) => state.itemsById[n.id])
-        .filter((item): item is CanvasItem => item?.type === "frame");
-      if (draggedFrames.length > 0) {
-        const rootCandidates = state.items.filter(
-          (candidate) => !candidate.parentId && !draggedIds.has(candidate.id)
+      state.setComposerOpen(true);
+      const bounds = boundsOf(
+        state.items
+          .filter((item) => state.selectedIds.includes(item.id))
+          .map((item) => absoluteRect(item, state.items))
+      );
+      if (!bounds) {
+        return;
+      }
+      const handle = stageRef.current;
+      const vp = handle ? handle.getCamera() : state.viewport;
+      const size = handle ? handle.getSize() : state.frame;
+      const viewW = size.width > 0 ? size.width : window.innerWidth;
+      const viewH = size.height > 0 ? size.height : window.innerHeight;
+      const bottom = (bounds.y + bounds.height) * vp.zoom + vp.y;
+      const limit = viewH * 0.5;
+      const right = (bounds.x + bounds.width / 2) * vp.zoom + vp.x;
+      const dx = right > viewW - 260 ? viewW - 260 - right : 0;
+      if (bottom > limit || dx !== 0) {
+        handle?.setCamera(
+          { x: vp.x + dx, y: vp.y - Math.max(0, bottom - limit), zoom: vp.zoom },
+          { duration: 250 }
         );
-        for (const item of draggedFrames) {
-          const itemArea = item.width * item.height;
-          const inside: string[] = [];
-          for (const candidate of rootCandidates) {
-            if (
-              contains(item, candidate) &&
-              (candidate.type !== "frame" || candidate.width * candidate.height < itemArea)
-            ) {
-              inside.push(candidate.id);
-            }
-          }
-          frameDrag.current.set(item.id, inside);
-        }
       }
-
-      if (dragged.length === 1) {
-        const single = state.itemsById[node.id];
-        if (isDroppablePicture(single)) {
-          pictureDragOrigin.current = { id: single.id, x: single.x, y: single.y };
-          setDraggingPictureId(single.id);
-          return;
-        }
-      }
-      pictureDragOrigin.current = null;
-      setDraggingPictureId(null);
     },
     [store]
   );
 
-  const onNodeDrag = useCallback(
-    (event: MouseEvent | TouchEvent, node: CanvasNode, dragged: CanvasNode[]) => {
-      const origin = pictureDragOrigin.current;
+  const onCameraChange = useCallback(
+    (next: Camera, meta: CameraChangeMeta) => {
+      setCamera(next);
+      if (meta.source === "user" && meta.phase === "start") {
+        store.getState().setFollowAgent(false);
+      }
+      if (meta.phase === "end") {
+        store.getState().setViewport(next);
+      }
+    },
+    [store]
+  );
+
+  const onSelectionChange = useCallback(
+    (ids: string[]) => {
       const state = store.getState();
-      if (!origin || origin.id !== node.id || dragged.length !== 1) {
+      const idSet = new Set(ids);
+      state.setSelection(state.items.filter((item) => idSet.has(item.id)).map((item) => item.id));
+      if (ids.length > 0) {
+        setSelectedEdgeIds([]);
+      }
+    },
+    [store]
+  );
+
+  const onToolChange = useCallback(
+    (next: StageToolId) => {
+      store.getState().setTool(fromStageTool(next));
+    },
+    [store]
+  );
+
+  const onDragUpdate = useCallback(
+    (update: DragUpdate) => {
+      const state = store.getState();
+      if (update.phase === "end" || update.phase === "cancel") {
+        setDraggingPictureId(null);
         if (state.dropTargetShotId !== null) {
           state.setDropTargetShotId(null);
         }
         return;
       }
-      const draggedItem = state.itemsById[node.id];
-      if (!isDroppablePicture(draggedItem)) {
-        state.setDropTargetShotId(null);
-        return;
+      if (update.ids.length === 1) {
+        const single = state.itemsById[update.ids[0]];
+        if (isDroppablePicture(single)) {
+          setDraggingPictureId(single.id);
+          const hit = shotAtPoint(state.items, update.pointer);
+          state.setDropTargetShotId(hit?.id ?? null);
+          return;
+        }
       }
-      const point = dragFlowPoint(event, draggedItem, state.items);
-      const hit = shotAtPoint(state.items, point);
-      state.setDropTargetShotId(hit?.id ?? null);
+      setDraggingPictureId(null);
+      if (state.dropTargetShotId !== null) {
+        state.setDropTargetShotId(null);
+      }
     },
-    [store, dragFlowPoint]
+    [store]
   );
 
-  const onNodeDragStop = useCallback(
-    (event: MouseEvent | TouchEvent, node: CanvasNode, dragged: CanvasNode[]) => {
-      frameDrag.current.clear();
-      const origin = pictureDragOrigin.current;
-      pictureDragOrigin.current = null;
+  const onCommitMove = useCallback(
+    (commit: MoveCommit): CommitResult => {
       setDraggingPictureId(null);
-
       const state = store.getState();
-      const hadDropTarget = state.dropTargetShotId !== null;
       state.setDropTargetShotId(null);
 
-      const draggedItem = state.itemsById[node.id];
-      if (origin && origin.id === node.id && dragged.length === 1 && isDroppablePicture(draggedItem)) {
-        const moved = Math.hypot(draggedItem.x - origin.x, draggedItem.y - origin.y) >= 2;
-        if (hadDropTarget || moved) {
-          const point = dragFlowPoint(event, draggedItem, state.items);
+      if (commit.source === "pointer" && commit.moves.length === 1) {
+        const move = commit.moves[0];
+        const draggedItem = state.itemsById[move.base.id];
+        if (isDroppablePicture(draggedItem)) {
+          const point = commit.pointer ?? {
+            x: move.x + move.base.width / 2,
+            y: move.y + move.base.height / 2
+          };
           const targetShot = shotAtPoint(state.items, point);
           if (targetShot) {
-            state.revertDrag({ [origin.id]: { x: origin.x, y: origin.y } });
             const source: ShotStillSource =
               draggedItem.type === "image"
                 ? { kind: "image-item", item: draggedItem }
@@ -638,240 +650,245 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
                 content: getErrorMessage(err, "Could not place image in shot")
               });
             });
-            return;
+            return "consumed";
           }
+        }
+
+        if (draggedItem?.type === "storyboard-shot") {
+          const stripCandidate = state.itemsById[draggedItem.stripId];
+          const strip: StoryboardStripItem | undefined =
+            stripCandidate?.type === "storyboard-strip" ? stripCandidate : undefined;
+          const board = strip
+            ? getCanvasStoryboardStore().getState().boards[draggedItem.storyboardId]
+            : undefined;
+          if (!strip || !board) {
+            return "consumed";
+          }
+          const layout = computeStripLayout(strip, board);
+          const expandedScenes = layout.scenes.filter((scene) => !scene.collapsed);
+          if (expandedScenes.length === 0) {
+            return "consumed";
+          }
+          const cx = move.x + move.base.width / 2;
+          const cy = move.y + move.base.height / 2;
+          const targetScene =
+            expandedScenes.find((scene) => cy >= scene.top && cy <= scene.top + scene.height) ??
+            expandedScenes.reduce((closest, candidate) => {
+              const bestDist = Math.abs(cy - (closest.top + closest.height / 2));
+              const candDist = Math.abs(cy - (candidate.top + candidate.height / 2));
+              return candDist < bestDist ? candidate : closest;
+            });
+
+          const currentSceneId = draggedItem.sceneId ?? null;
+          const currentScene = expandedScenes.find((scene) => scene.sceneId === currentSceneId);
+          const currentIndex =
+            currentScene?.group.shots.findIndex((shot) => shot.id === draggedItem.shotId) ?? -1;
+
+          const relX = cx - (STRIP_BODY_PADDING + SCENE_LANE_PADDING_X);
+          const rawIndex = Math.max(0, Math.floor(relX / SHOT_PITCH));
+          const sameScene = targetScene.sceneId === currentSceneId;
+          const maxIndex = sameScene
+            ? Math.max(0, targetScene.shotCount - 1)
+            : targetScene.shotCount;
+          const targetIndex = Math.min(rawIndex, maxIndex);
+
+          if (!sameScene || targetIndex !== currentIndex) {
+            getCanvasStoryboardStore()
+              .getState()
+              .moveShot(draggedItem.storyboardId, draggedItem.shotId, targetScene.sceneId, targetIndex);
+            void persistStoryboard(draggedItem.storyboardId);
+          }
+          // Returning "consumed" snaps unchanged shots back immediately and
+          // lets CanvasStripShotSync place reordered shots in their new slots.
+          return "consumed";
         }
       }
 
-      if (!draggedItem || draggedItem.type !== "storyboard-shot") {
-        return;
+      const positions: Record<string, { x: number; y: number }> = {};
+      let skippedShot = false;
+      for (const move of commit.moves) {
+        const item = state.itemsById[move.base.id];
+        if (item?.type === "storyboard-shot" || move.base.type === "storyboard-shot") {
+          skippedShot = true;
+          continue;
+        }
+        positions[move.base.id] = { x: move.x, y: move.y };
       }
-      const stripCandidate = state.itemsById[draggedItem.stripId];
-      const strip: StoryboardStripItem | undefined =
-        stripCandidate?.type === "storyboard-strip" ? stripCandidate : undefined;
-      if (!strip) {
-        return;
+      if (Object.keys(positions).length === 0) {
+        return skippedShot ? "consumed" : "applied";
       }
-      const board = useStoryboardStore.getState().boards[draggedItem.storyboardId];
-      if (!board) {
-        return;
-      }
-      const layout = computeStripLayout(strip, board);
-      const expandedScenes = layout.scenes.filter((scene) => !scene.collapsed);
-      if (expandedScenes.length === 0) {
-        return;
-      }
-      const cx = draggedItem.x + draggedItem.width / 2;
-      const cy = draggedItem.y + draggedItem.height / 2;
-      const targetScene =
-        expandedScenes.find((scene) => cy >= scene.top && cy <= scene.top + scene.height) ??
-        expandedScenes.reduce((closest, candidate) => {
-          const bestDist = Math.abs(cy - (closest.top + closest.height / 2));
-          const candDist = Math.abs(cy - (candidate.top + candidate.height / 2));
-          return candDist < bestDist ? candidate : closest;
-        });
-
-      const currentSceneId = draggedItem.sceneId ?? null;
-      const currentScene = expandedScenes.find((scene) => scene.sceneId === currentSceneId);
-      const currentIndex =
-        currentScene?.group.shots.findIndex((shot) => shot.id === draggedItem.shotId) ?? -1;
-
-      const relX = cx - (STRIP_BODY_PADDING + SCENE_LANE_PADDING_X);
-      const rawIndex = Math.max(0, Math.floor(relX / SHOT_PITCH));
-      const sameScene = targetScene.sceneId === currentSceneId;
-      const maxIndex = sameScene
-        ? Math.max(0, targetScene.shotCount - 1)
-        : targetScene.shotCount;
-      const targetIndex = Math.min(rawIndex, maxIndex);
-
-      if (!sameScene || targetIndex !== currentIndex) {
-        useStoryboardStore
-          .getState()
-          .moveShot(draggedItem.storyboardId, draggedItem.shotId, targetScene.sceneId, targetIndex);
-        void persistStoryboard(draggedItem.storyboardId);
-      } else {
-        // Snap the shot cleanly back to its slot if it did not change slot.
-        state.syncStoryboardShots(
-          strip.id,
-          layout.shots,
-          {
-            width: layout.width,
-            height: layout.height
-          },
-          layout.hiddenShotIds
-        );
-      }
+      state.checkpoint();
+      state.setPositions(positions);
+      return "applied";
     },
-    [store, dragFlowPoint]
+    [store]
   );
 
-  const onDelete = useCallback(
-    ({ nodes: deletedNodes, edges: deletedEdges }: { nodes: CanvasNode[]; edges: CanvasEdge[] }) => {
+  const onCommitResize = useCallback(
+    (resize: ItemResize): CommitResult => {
       const state = store.getState();
-      const deletableNodes = deletedNodes.filter(
-        (node) => node.data.item.type !== "storyboard-shot"
+      const current = state.itemsById[resize.base.id];
+      if (!current) {
+        return "rejected";
+      }
+      const baseRect = {
+        x: resize.base.x,
+        y: resize.base.y,
+        width: resize.base.width,
+        height: resize.base.height
+      };
+      const nextRect = {
+        x: resize.x,
+        y: resize.y,
+        width: resize.width,
+        height: resize.height
+      };
+      const result = state.setItemGeometry(resize.base.id, nextRect, {
+        checkpoint: true,
+        baseRect
+      });
+      // Reject when a concurrent edit made rebasing invalid (non-positive extent);
+      // genuine no-op commits still return "applied" so the stage settles cleanly.
+      const isNoOp =
+        Math.abs(nextRect.x - baseRect.x) <= 1e-6 &&
+        Math.abs(nextRect.y - baseRect.y) <= 1e-6 &&
+        Math.abs(nextRect.width - baseRect.width) <= 1e-6 &&
+        Math.abs(nextRect.height - baseRect.height) <= 1e-6;
+      return result || isNoOp ? "applied" : "rejected";
+    },
+    [store]
+  );
+
+  const onCommitStroke = useCallback(
+    (stroke: StrokeCommit): CommitResult => {
+      const state = store.getState();
+      const visible = state.items.filter(
+        (item) => !isCanvasItemHidden(item, state.itemsById, state.hiddenParentIds)
       );
-      for (const deletedNode of deletableNodes) {
-        if (deletedNode.data.item.type === "slot") {
-          cancelSlotGeneration(deletedNode.id);
-        }
+      const planned = planCanvasStroke(visible, newId(), [...stroke.points]);
+      if (!planned) {
+        return "rejected";
       }
-      const itemIds = deletableNodes.map((node) => node.id);
-      const relationshipIds = deletedEdges.map((edge) => edge.id);
-      if (itemIds.length > 0 || relationshipIds.length > 0) {
-        state.removeItemsAndRelationships(itemIds, relationshipIds);
-      }
-    },
-    [store]
-  );
-
-  // Abort any in-flight image generations when this canvas unmounts and mark
-  // interrupted active slots retryable so reload never shows a dead spinner.
-  useEffect(
-    () => () => {
-      const state = store.getState();
-      const slotIds = new Set<string>();
-      for (const item of state.items) {
-        if (item.type === "slot") {
-          slotIds.add(item.id);
-        }
-      }
-      for (const snap of state.past) {
-        for (const item of snap.items) {
-          if (item.type === "slot") {
-            slotIds.add(item.id);
-          }
-        }
-      }
-      for (const snap of state.future) {
-        for (const item of snap.items) {
-          if (item.type === "slot") {
-            slotIds.add(item.id);
-          }
-        }
-      }
-      cancelCanvasGenerations([...slotIds], store);
-    },
-    [store]
-  );
-
-  const createTextAt = useCallback(
-    (kind: "text" | "note", position: { x: number; y: number }) => {
-      const item: TextItem | NoteItem =
-        kind === "text"
-          ? { id: newId(), type: "text", x: position.x, y: position.y - 14, width: 320, height: 32, content: "", createdBy: "user" }
-          : { id: newId(), type: "note", x: position.x - 110, y: position.y - 50, width: 220, height: 120, content: "", createdBy: "user" };
-      const state = store.getState();
-      state.addItems([item]);
-      state.setSelection([item.id]);
-      state.setEditing(item.id);
-      state.setTool("select");
-    },
-    [store]
-  );
-
-  const onPaneClick = useCallback(
-    (event: React.MouseEvent) => {
-      const state = store.getState();
-      if (state.tool === "text" || state.tool === "note") {
-        createTextAt(state.tool, screenToFlowPosition({ x: event.clientX, y: event.clientY }));
-        return;
-      }
-      state.setComposerOpen(false);
-    },
-    [store, createTextAt, screenToFlowPosition]
-  );
-
-  const onNodeClick = useCallback(
-    (event: React.MouseEvent, node: CanvasNode) => {
-      const { tool: active } = store.getState();
-      // A take writes notes on its own picture.
-      if ((active !== "text" && active !== "note") || node.data.item.type === "take") {
-        return;
-      }
-      const at = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      if (active === "note" && PINNABLE.has(node.data.item.type)) {
-        pinNoteAt(store, node.id, at);
-      } else {
-        createTextAt(active, at);
-      }
-    },
-    [store, createTextAt, screenToFlowPosition]
-  );
-
-  const onDoubleClick = useCallback(
-    (event: React.MouseEvent) => {
-      const target = event.target as HTMLElement;
-      if (target.classList.contains("react-flow__pane")) {
-        createTextAt("text", screenToFlowPosition({ x: event.clientX, y: event.clientY }));
-      }
-    },
-    [createTextAt, screenToFlowPosition]
-  );
-
-  const openComposer = useCallback(
-    (next?: { prompt: string; count: number }) => {
-      setPrefill(next ?? null);
-      const state = store.getState();
-      state.setComposerOpen(true);
-      // Keep the composer under the selection on screen: pan up if needed.
-      const bounds = boundsOf(
-        state.items
-          .filter((item) => state.selectedIds.includes(item.id))
-          .map((item) => absoluteRect(item, state.items))
-      );
-      if (!bounds) {
-        return;
-      }
-      const vp = getViewport();
-      const bottom = (bounds.y + bounds.height) * vp.zoom + vp.y;
-      const limit = window.innerHeight * 0.5;
-      const right = (bounds.x + bounds.width / 2) * vp.zoom + vp.x;
-      const dx = right > window.innerWidth - 260 ? window.innerWidth - 260 - right : 0;
-      if (bottom > limit || dx !== 0) {
-        void setViewport(
-          { x: vp.x + dx, y: vp.y - Math.max(0, bottom - limit), zoom: vp.zoom },
-          { duration: 250 }
+      if ("take" in planned) {
+        const { take } = planned;
+        const noteId = strokeOnTake(
+          take,
+          stroke.points.map(([x, y]): [number, number] => {
+            const screenPt = stroke.canvasToScreen({ x, y });
+            return [screenPt.x, screenPt.y];
+          }),
+          boxRef.current
         );
+        if (noteId) {
+          void persistStoryboard(take.storyboardId);
+          state.setTool("select");
+          if (stroke.pointerType !== "touch") {
+            state.setEditing(noteId);
+          }
+        }
+        return "applied";
       }
+      const { ink } = planned;
+      state.addItems([ink]);
+      if (stroke.pointerType !== "touch") {
+        state.setEditing(ink.id);
+      }
+      return "applied";
     },
-    [store, getViewport, setViewport]
+    [store]
   );
 
-  const onNodeDoubleClick = useCallback(
-    (_event: React.MouseEvent, node: CanvasNode) => {
+  const onCommitArrow = useCallback(
+    (arrow: ArrowCommit): CommitResult => {
+      if (!arrow.sourceItem) {
+        return "rejected";
+      }
       const state = store.getState();
-      const item = node.data.item;
-      if (item.type === "text" || item.type === "note" || item.type === "ink") {
-        state.setEditing(item.id);
-      } else if (item.type === "linked") {
-        if (isInlineEditableLinked(item)) {
+      const visible = state.items.filter(
+        (item) => !isCanvasItemHidden(item, state.itemsById, state.hiddenParentIds)
+      );
+      const planned = planCanvasArrow(visible, {
+        type: "arrow",
+        id: newId(),
+        noteId: newId(),
+        sourceId: arrow.sourceItem.id,
+        start: arrow.start,
+        end: arrow.end
+      });
+      if (!planned) {
+        return "rejected";
+      }
+      if (planned.note) {
+        state.addItems([planned.note], [planned.relationship]);
+        state.setTool("select");
+        state.setSelection([planned.note.id]);
+        state.setEditing(planned.note.id);
+      } else {
+        state.addRelationship(planned.relationship);
+      }
+      return "applied";
+    },
+    [store]
+  );
+
+  const onMeasure = useCallback(
+    (id: string, height: number) => {
+      if (Number.isFinite(height) && height > 0) {
+        store.getState().setMeasuredHeight(id, height);
+      }
+    },
+    [store]
+  );
+
+  const onPointerIntent = useCallback(
+    (intent: PointerIntent) => {
+      const state = store.getState();
+      if (intent.kind === "hoverEnter") {
+        state.setHoveredId(intent.itemId);
+        return;
+      }
+      if (intent.kind === "hoverLeave") {
+        if (state.hoveredId === intent.itemId) {
+          state.setHoveredId(null);
+        }
+        return;
+      }
+      if (intent.kind === "click") {
+        setSelectedEdgeIds([]);
+        if (intent.itemId === null) {
+          state.setComposerOpen(false);
+        }
+        return;
+      }
+      if (intent.kind === "doubleClick") {
+        if (intent.itemId === null) {
+          createTextAt("text", intent.at);
+          return;
+        }
+        const item = state.itemsById[intent.itemId];
+        if (!item) {
+          return;
+        }
+        if (item.type === "text" || item.type === "note" || item.type === "ink") {
           state.setEditing(item.id);
-        } else {
-          openLinkedItemInTab(item);
+        } else if (item.type === "linked") {
+          if (isInlineEditableLinked(item)) {
+            state.setEditing(item.id);
+          } else {
+            openLinkedItemInTab(item);
+          }
+        } else if (item.type === "image" || item.type === "storyboard-shot") {
+          state.setSelection([item.id]);
+          openComposer();
         }
-      } else if (item.type === "image" || item.type === "storyboard-shot") {
-        state.setSelection([item.id]);
-        openComposer();
       }
     },
-    [store, openComposer]
+    [store, createTextAt, openComposer]
   );
 
-  const dropPoint = useCallback((): { x: number; y: number } => {
-    if (lastPointer.current) {
-      return screenToFlowPosition(lastPointer.current);
-    }
-    const vp = getViewport();
-    return { x: (-vp.x + window.innerWidth / 2) / vp.zoom - 180, y: (-vp.y + window.innerHeight / 2) / vp.zoom - 120 };
-  }, [screenToFlowPosition, getViewport]);
-
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
+  const handleDropData = useCallback(
+    (dt: DataTransfer, position: { x: number; y: number }) => {
       setDragOver(false);
-      const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      const dt = event.dataTransfer;
       void (async () => {
         try {
           const handled = await dropNodeToolPayload(store, dt, position);
@@ -899,8 +916,151 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         }
       })();
     },
-    [store, screenToFlowPosition]
+    [store]
   );
+
+  const pickTarget = useCallback(
+    (
+      target: { readonly point: { readonly x: number; readonly y: number } },
+      toolKind: "ink" | "arrow",
+      currentStageItems: readonly StageItem[],
+      absRects: ReadonlyMap<string, { x: number; y: number; width: number; height: number }>
+    ): StageItem | undefined => {
+      const boxes = currentStageItems.map((it) => it.data as CanvasItem);
+      const hit = hitTestCanvas(
+        boxes,
+        target.point,
+        toolKind,
+        absRects
+      );
+      return hit ? currentStageItems.find((it) => it.id === hit.id) : undefined;
+    },
+    []
+  );
+
+  const customTools = useMemo<ReadonlyMap<string, StageToolHandler>>(
+    () =>
+      new Map<string, StageToolHandler>([
+        [
+          "text",
+          {
+            id: "text",
+            cursor: "text",
+            onPointerDown: (event, ctx) => {
+              if (event.button !== 0) {
+                return;
+              }
+              const at = ctx.screenToCanvas({ x: event.clientX, y: event.clientY });
+              createTextAt("text", at);
+            }
+          }
+        ],
+        [
+          "note",
+          {
+            id: "note",
+            cursor: "crosshair",
+            onPointerDown: (event, ctx) => {
+              if (event.button !== 0) {
+                return;
+              }
+              const at = ctx.screenToCanvas({ x: event.clientX, y: event.clientY });
+              const hit = ctx.hitTestItem(event.target, at);
+              const item = hit ? store.getState().itemsById[hit.id] : undefined;
+              // A take writes notes on its own picture.
+              if (item?.type === "take") {
+                return;
+              }
+              if (item && PINNABLE.has(item.type)) {
+                pinNoteAt(store, item.id, at);
+              } else {
+                createTextAt("note", at);
+              }
+            }
+          }
+        ]
+      ]),
+    [createTextAt, store]
+  );
+
+  const strokeStyle = useMemo(
+    () => ({
+      color: palette.error,
+      colorToken: "red",
+      width: INK_WIDTH
+    }),
+    [palette.error]
+  );
+
+  const port = useMemo<StagePort>(
+    () => ({
+      items: stageItems,
+      camera,
+      selectedIds,
+      editingId,
+      tool: toStageTool(tool),
+      editable: true,
+      limits: STAGE_LIMITS,
+      strokeStyle,
+      labels: STAGE_LABELS,
+      onCameraChange,
+      onSelectionChange,
+      onToolChange,
+      onDragUpdate,
+      onCommitMove,
+      onCommitResize,
+      onCommitStroke,
+      onCommitArrow,
+      onMeasure,
+      onPointerIntent,
+      onDrop: (dataTransfer, at) => handleDropData(dataTransfer, at),
+      pickTarget
+    }),
+    [
+      stageItems,
+      camera,
+      selectedIds,
+      editingId,
+      tool,
+      strokeStyle,
+      onCameraChange,
+      onSelectionChange,
+      onToolChange,
+      onDragUpdate,
+      onCommitMove,
+      onCommitResize,
+      onCommitStroke,
+      onCommitArrow,
+      onMeasure,
+      onPointerIntent,
+      handleDropData,
+      pickTarget
+    ]
+  );
+
+  const keyboard = useStageKeyboard({
+    port,
+    stage: stageRef,
+    bindings: {
+      focusNavigation: true,
+      toggleSelection: true,
+      nudgeAndResize: true
+    }
+  });
+
+  useEffect(() => () => cancelCanvasGenerations(store), [store]);
+
+  const dropPoint = useCallback((): { x: number; y: number } => {
+    if (lastPointer.current) {
+      return screenToCanvas(lastPointer.current);
+    }
+    const handle = stageRef.current;
+    const vp = handle ? handle.getCamera() : store.getState().viewport;
+    const size = handle ? handle.getSize() : store.getState().frame;
+    const w = size.width > 0 ? size.width : window.innerWidth;
+    const h = size.height > 0 ? size.height : window.innerHeight;
+    return { x: (-vp.x + w / 2) / vp.zoom - 180, y: (-vp.y + h / 2) / vp.zoom - 120 };
+  }, [screenToCanvas, store]);
 
   // The agent gets a picture of exactly this much canvas.
   useEffect(() => {
@@ -925,16 +1085,24 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     const id = store.getState().id;
     setCanvasAgentHandler(
       id,
-      withAgentPresence(store, createCanvasAgentHandler(store, {
-        fitToItems: (ids) => void fitView({ nodes: ids.map((nodeId) => ({ id: nodeId })), duration: 400, padding: 0.3 }),
-        viewportCenter: () => {
-          const vp = getViewport();
-          return { x: (-vp.x + window.innerWidth / 2) / vp.zoom, y: (-vp.y + window.innerHeight / 2) / vp.zoom };
-        }
-      }))
+      withAgentPresence(
+        store,
+        createCanvasAgentHandler(store, {
+          fitToItems: (ids) =>
+            stageRef.current?.fitView({ ids, duration: 400, padding: 0.3 }),
+          viewportCenter: () => {
+            const handle = stageRef.current;
+            const vp = handle ? handle.getCamera() : store.getState().viewport;
+            const size = handle ? handle.getSize() : store.getState().frame;
+            const w = size.width > 0 ? size.width : window.innerWidth;
+            const h = size.height > 0 ? size.height : window.innerHeight;
+            return { x: (-vp.x + w / 2) / vp.zoom, y: (-vp.y + h / 2) / vp.zoom };
+          }
+        })
+      )
     );
     return () => setCanvasAgentHandler(id, null);
-  }, [store, fitView, getViewport]);
+  }, [store]);
 
   // Paste images or text at the pointer.
   useEffect(() => {
@@ -1003,6 +1171,12 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       if (state.editingId) {
         return false;
       }
+      if (
+        isBlockingElement(event?.target ?? null) ||
+        isBlockingElement(document.activeElement)
+      ) {
+        return false;
+      }
       return !(
         isEditableTarget(event?.target ?? null) ||
         isEditableTarget(document.activeElement)
@@ -1044,6 +1218,34 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     [canRunModifierShortcut, store]
   );
 
+  const handleDeleteShortcut = useCallback(
+    (event?: KeyboardEvent) => {
+      if (!canRunModifierShortcut(event)) {
+        return;
+      }
+      const state = store.getState();
+      const deletableItemIds = state.selectedIds.filter((id) => {
+        const item = state.itemsById[id];
+        return item !== undefined && item.type !== "storyboard-shot";
+      });
+      const relationshipIds = selectedEdgeIds;
+      if (deletableItemIds.length === 0 && relationshipIds.length === 0) {
+        return;
+      }
+      event?.preventDefault();
+      for (const id of deletableItemIds) {
+        if (state.itemsById[id]?.type === "slot") {
+          state.slotJobs.cancel(id);
+        }
+      }
+      state.removeItemsAndRelationships(deletableItemIds, relationshipIds);
+      if (relationshipIds.length > 0) {
+        setSelectedEdgeIds([]);
+      }
+    },
+    [canRunModifierShortcut, selectedEdgeIds, store]
+  );
+
   const handleToggleAgentShortcut = useCallback(
     (event?: KeyboardEvent) => {
       if (!canRunModifierShortcut(event)) {
@@ -1072,12 +1274,16 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           )
           .map((item) => item.id)
       );
+      setSelectedEdgeIds([]);
     },
     [canRunModifierShortcut, store]
   );
 
   const handleEscapeShortcut = useCallback(
     (event?: KeyboardEvent) => {
+      if (event?.defaultPrevented) {
+        return;
+      }
       if (
         isBlockingElement(event?.target ?? null) ||
         isBlockingElement(document.activeElement)
@@ -1095,6 +1301,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         state.setTool("select");
       } else {
         state.setSelection([]);
+        setSelectedEdgeIds([]);
       }
     },
     [store]
@@ -1106,9 +1313,20 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
         return;
       }
       event?.preventDefault();
+      const focusedTile =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.hasAttribute("data-stage-item-id")
+          ? document.activeElement.dataset.stageItemId
+          : undefined;
+      if (focusedTile) {
+        const state = store.getState();
+        if (state.itemsById[focusedTile] && !state.selectedIds.includes(focusedTile)) {
+          state.setSelection([focusedTile]);
+        }
+      }
       openComposer();
     },
-    [canRunCanvasShortcut, openComposer]
+    [canRunCanvasShortcut, openComposer, store]
   );
 
   const handleToolShortcut = useCallback(
@@ -1160,9 +1378,9 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
       if (!canRunCanvasShortcut(event)) {
         return;
       }
-      void fitView({ duration: 300, padding: 0.15 });
+      stageRef.current?.fitView({ duration: 300, padding: 0.15 });
     },
-    [canRunCanvasShortcut, fitView]
+    [canRunCanvasShortcut]
   );
 
   useGlobalCombo("control+z", handleUndoShortcut, canvasComboOptions);
@@ -1171,6 +1389,8 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
   useGlobalCombo("meta+shift+z", handleRedoShortcut, canvasComboOptions);
   useGlobalCombo("control+y", handleRedoShortcut, canvasComboOptions);
   useGlobalCombo("meta+y", handleRedoShortcut, canvasComboOptions);
+  useGlobalCombo("delete", handleDeleteShortcut, canvasComboOptions);
+  useGlobalCombo("backspace", handleDeleteShortcut, canvasComboOptions);
   useGlobalCombo("control+j", handleToggleAgentShortcut, canvasComboOptions);
   useGlobalCombo("j+meta", handleToggleAgentShortcut, canvasComboOptions);
   useGlobalCombo("a+control", handleSelectAllShortcut, canvasComboOptions);
@@ -1195,40 +1415,19 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     setLoadingSample(true);
     try {
       await loadSampleBoard(store);
-      requestAnimationFrame(() => void fitView({ duration: 400, padding: 0.2 }));
+      requestAnimationFrame(() =>
+        stageRef.current?.fitView({ duration: 400, padding: 0.2 })
+      );
     } finally {
       setLoadingSample(false);
     }
   };
 
-  const cursor = tool === "text" || tool === "note" ? "text" : tool === "hand" ? "grab" : "default";
-  const flowStyle = useMemo(() => ({ cursor }), [cursor]);
-  const onNodeMouseEnter = useCallback(
-    (_event: React.MouseEvent, node: CanvasNode) => store.getState().setHoveredId(node.id),
-    [store]
-  );
-  const onNodeMouseLeave = useCallback(
-    () => store.getState().setHoveredId(null),
-    [store]
-  );
-  const onMoveStart = useCallback(
-    (event: MouseEvent | TouchEvent | null) => {
-      // Programmatic moves carry no event; a real one takes the camera back.
-      if (event) {
-        store.getState().setFollowAgent(false);
-      }
-    },
-    [store]
-  );
-  const onMoveEnd = useCallback(
-    (_event: MouseEvent | TouchEvent | null, next: CanvasDocument["viewport"]) =>
-      store.getState().setViewport(next),
-    [store]
-  );
   const onCloseComposer = useCallback(
     () => store.getState().setComposerOpen(false),
     [store]
   );
+
   const onAddImages = useCallback(
     (files: File[]) => {
       void addImageFiles(store, files, dropPoint()).catch((error: unknown) => {
@@ -1242,107 +1441,71 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     },
     [store, dropPoint]
   );
+
   const onGenerateImage = useCallback(() => openComposer(), [openComposer]);
+
   const onPointerMove = useCallback((event: React.PointerEvent) => {
     lastPointer.current = { x: event.clientX, y: event.clientY };
   }, []);
+
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
     setDragOver((prev) => (prev ? prev : true));
   }, []);
+
   const onDragLeave = useCallback((event: React.DragEvent) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setDragOver(false);
     }
   }, []);
 
-  return (
-    <Box
-      ref={boxRef}
-      data-workflow-editor="true"
-      sx={{
-        ...freshItemSx,
-        // A picture takes a pin under the note tool; elsewhere text starts.
-        ...(tool === "note" && { "& .react-flow__node": { cursor: "crosshair" } }),
-        position: "relative",
-        flex: 1,
-        minHeight: 0,
-        bgcolor: theme.vars.palette.background.default,
-        outline: dragOver ? `2px dashed ${theme.vars.palette.primary.main}` : "none",
-        outlineOffset: -4
-      }}
-      onPointerMove={onPointerMove}
-      onDoubleClick={onDoubleClick}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-    >
-      <ReactFlow<CanvasNode, CanvasEdge>
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={canvasNodeTypes}
-        edgeTypes={canvasEdgeTypes}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeDragStart={onNodeDragStart}
-        onNodeDrag={onNodeDrag}
-        onNodeDragStop={onNodeDragStop}
-        onNodeClick={onNodeClick}
-        onNodeDoubleClick={onNodeDoubleClick}
-        onNodeMouseEnter={onNodeMouseEnter}
-        onNodeMouseLeave={onNodeMouseLeave}
-        onPaneClick={onPaneClick}
-        onDelete={onDelete}
-        onMoveStart={onMoveStart}
-        onMoveEnd={onMoveEnd}
-        defaultViewport={initialViewport}
-        deleteKeyCode={["Backspace", "Delete"]}
-        multiSelectionKeyCode="Shift"
-        selectionKeyCode={null}
-        selectionOnDrag={tool === "select"}
-        panOnDrag={tool === "hand" ? true : [1, 2]}
-        panOnScroll
-        zoomOnScroll={false}
-        zoomOnPinch
-        zoomOnDoubleClick={false}
-        nodesConnectable={false}
-        elementsSelectable={tool === "select" || tool === "hand"}
-        minZoom={0.1}
-        maxZoom={4}
-        proOptions={{ hideAttribution: true }}
-        colorMode={isDarkMode ? "dark" : "light"}
-        style={flowStyle}
-      >
-        <Background
-          variant={BackgroundVariant.Dots}
-          gap={24}
-          size={1.2}
-          color={`rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.12)`}
-        />
-        <SelectionBar onOpenComposer={openComposer} />
-        <CanvasTagLayer />
-        <AgentPresenceLayer />
-        <PromptComposer prefill={prefill} onClose={onCloseComposer} />
-      </ReactFlow>
+  const handleSelectEdge = useCallback(
+    (edgeId: string) => {
+      store.getState().setSelection([]);
+      setSelectedEdgeIds([edgeId]);
+    },
+    [store]
+  );
 
-      <CanvasLinkedStoryboards boardIds={storyboardIds} />
-      <CanvasInkLayer />
-      <CanvasToolbar
-        onAddImages={onAddImages}
-        onGenerateImage={onGenerateImage}
+  const renderEdges = useCallback(
+    (slot: StageSlotContext) => (
+      <CanvasEdgesLayer
+        slot={slot}
+        relationships={relationships}
+        selectedEdgeIds={selectedEdgeIds}
+        laterResults={laterResults}
+        onSelectEdge={handleSelectEdge}
       />
-      <CanvasBottomComposer />
+    ),
+    [relationships, selectedEdgeIds, laterResults, handleSelectEdge]
+  );
 
-      {items.length === 0 && (
+  const renderOverlay = useCallback(
+    (slot: StageSlotContext) => (
+      <>
+        <CanvasTagLayer slot={slot} />
+        <AgentPresenceOverlay slot={slot} />
+      </>
+    ),
+    []
+  );
+
+  const renderScreenOverlay = useCallback(
+    (slot: StageSlotContext) => (
+      <>
+        <SelectionBar onOpenComposer={openComposer} slot={slot} />
+        <PromptComposer prefill={prefill} onClose={onCloseComposer} slot={slot} />
+        <AgentPresenceScreenChip slot={slot} />
+      </>
+    ),
+    [openComposer, prefill, onCloseComposer]
+  );
+
+  const emptyState = useMemo(
+    () =>
+      items.length === 0 ? (
         <FlexColumn
-          sx={{
-            position: "absolute",
-            inset: 0,
-            alignItems: "center",
-            justifyContent: "center",
-            gap: SPACING.lg,
-            pointerEvents: "none"
-          }}
+          className="nt-web-creative-canvas-47c32f-sx-1"
         >
           <Text size="big" weight={500}>
             Show NodeTool what you mean
@@ -1350,13 +1513,71 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           <Text size="normal" color="secondary">
             Drop or paste images, double-click to write, or press Enter to generate images.
           </Text>
-          <FlexRow sx={{ gap: SPACING.md, pointerEvents: "auto" }}>
+          <FlexRow className="nt-web-creative-canvas-47c32f-sx-2">
             <EditorButton onClick={() => void sample()} disabled={loadingSample}>
               {loadingSample ? "Loading…" : "Open the Midnight Laundry sample"}
             </EditorButton>
           </FlexRow>
         </FlexColumn>
-      )}
-    </Box>
+      ) : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items.length === 0, loadingSample]
+  );
+
+  useEffect(() => {
+    if (!dimmedPictureId || !boxRef.current) {
+      return;
+    }
+    const escaped = dimmedPictureId.replace(/["\\]/g, "\\$&");
+    const el = boxRef.current.querySelector(
+      `.nt-stage-tile[data-stage-item-id="${escaped}"]`
+    );
+    if (!el) {
+      return;
+    }
+    el.setAttribute("data-dimmed", "true");
+    return () => {
+      el.removeAttribute("data-dimmed");
+    };
+  }, [dimmedPictureId]);
+
+  return (
+    <CanvasStageHandleContext.Provider value={stageRef}>
+      <Box
+        ref={boxRef}
+        className="nt-canvas-theme nt-creative-canvas-stage"
+        data-workflow-editor="true"
+        data-drag-over={dragOver ? "true" : undefined}
+        onPointerMove={onPointerMove}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+      >
+        <CanvasStage
+          ref={stageRef}
+          port={port}
+          specs={specs}
+          tools={customTools}
+          interaction={STAGE_INTERACTION}
+          background="dots"
+          tabStop={keyboard.tabStop}
+          onKeyDown={keyboard.onKeyDown}
+          onFocus={keyboard.onFocus}
+          edges={renderEdges}
+          overlay={renderOverlay}
+          screenOverlay={renderScreenOverlay}
+          emptyState={emptyState}
+        />
+
+        <CanvasLinkedStoryboards
+          boardIds={storyboardIds}
+          stripIds={storyboardStripIds}
+        />
+        <CanvasToolbar
+          onAddImages={onAddImages}
+          onGenerateImage={onGenerateImage}
+        />
+        <CanvasBottomComposer />
+      </Box>
+    </CanvasStageHandleContext.Provider>
   );
 };

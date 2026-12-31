@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ChannelsBody — bespoke body for `nodetool.image.Channels`.
  *
@@ -9,15 +8,8 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING,
-  FlexColumn,
-  FlexRow,
-  ToggleGroup,
-  ToggleOption, BORDER_RADIUS } from "../../ui_primitives";
+import { SPACING, FlexColumn, FlexRow, ToggleGroup, ToggleOption } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -28,6 +20,7 @@ import type { NodeData } from "../../../stores/NodeData";
 import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import { CHANNELS_NODE_TYPE } from "../../../constants/nodeTypes";
+import "./ChannelsBody.css";
 
 type Channel = "red" | "green" | "blue" | "alpha" | "luminance";
 
@@ -40,52 +33,6 @@ const CHANNELS: ReadonlyArray<{ value: Channel; short: string; label: string }> 
 ];
 
 const CHANNEL_VALUES = new Set<Channel>(CHANNELS.map((c) => c.value));
-
-const styles = (theme: Theme) =>
-  css({
-    "&.channels-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".controls": {
-      flex: "0 0 auto",
-      paddingTop: theme.spacing(SPACING.micro)
-    },
-    ".channel-toggle": {
-      width: "100%"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface ChannelsBodyProps {
   id: string;
@@ -107,9 +54,6 @@ const ChannelsBodyInner: React.FC<ChannelsBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
     () => properties.filter((p) => p.name === "image"),
@@ -141,8 +85,8 @@ const ChannelsBodyInner: React.FC<ChannelsBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className="channels-body"
+     
+      className="channels-body nt-web-channels-body-11a59c-styles"
       data-bespoke-body="Channels"
     >
       <HandleColumn id={id} properties={imageProperty} />

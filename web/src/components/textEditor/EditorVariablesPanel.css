@@ -1,0 +1,181 @@
+@layer nt.editors {
+  .editor-variables-panel {
+    flex-shrink: 0;
+    max-height: 30%;
+    overflow-y: auto;
+    padding: var(--nt-space-md) var(--nt-space-xl) var(--nt-space-lg);
+    background-color: color-mix(in srgb, var(--nt-color-bg) 45%, transparent);
+    border-top: 1px solid var(--nt-color-overlay);
+  }
+
+  .editor-variables-panel .variables-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-md);
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .editor-variables-panel .variables-title {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .editor-variables-panel .variables-title svg {
+    --nt-icon-size: var(--nt-font-size-body);
+    opacity: 0.7;
+  }
+
+  .editor-variables-panel .variables-title .count {
+    color: var(--nt-color-text);
+    font-weight: var(--nt-font-weight-semibold);
+  }
+
+  .editor-variables-panel .variables-title .unbound {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    color: var(--nt-color-warning);
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .editor-variables-panel .variables-title .unbound::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-warning);
+  }
+
+  .editor-variables-panel .variables-hint {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    font-family: var(--nt-font-mono);
+    white-space: nowrap;
+  }
+
+  .editor-variables-panel .variables-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--nt-space-md);
+    align-items: center;
+  }
+
+  .editor-variables-panel .variable-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-lg);
+    border-radius: var(--nt-radius-lg);
+    cursor: pointer;
+    background-color: color-mix(in srgb, var(--nt-color-surface) 55%, transparent);
+    border: 1px solid var(--nt-color-divider);
+    transition: all var(--nt-motion-fast);
+  }
+
+  .editor-variables-panel .variable-chip:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .editor-variables-panel .variable-chip:hover {
+    border-color: color-mix(in srgb, var(--nt-color-primary) 50%, transparent);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 8%, transparent);
+  }
+
+  .editor-variables-panel .variable-chip .chip-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--nt-radius-circle);
+    flex-shrink: 0;
+    background-color: var(--nt-color-success);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--nt-color-success) 50%, transparent);
+  }
+
+  .editor-variables-panel .variable-chip.unset .chip-dot {
+    background-color: transparent;
+    box-shadow: none;
+    border: 1.5px solid var(--nt-color-text-disabled);
+  }
+
+  .editor-variables-panel .variable-chip .chip-name {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text);
+  }
+
+  .editor-variables-panel .variable-chip .chip-value {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .editor-variables-panel .variable-chip.unset .chip-value {
+    color: var(--nt-color-text-disabled);
+    font-style: italic;
+  }
+
+  .editor-variables-panel .variable-chip .chip-input {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--nt-color-primary);
+    outline: none;
+    width: 120px;
+    padding: 0;
+  }
+
+  .editor-variables-panel .variable-add {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-xs) var(--nt-space-lg);
+    border-radius: var(--nt-radius-lg);
+    cursor: pointer;
+    color: var(--nt-color-text-secondary);
+    background: transparent;
+    border: 1px dashed var(--nt-color-overlay-strong);
+    font-size: var(--nt-font-size-label);
+    transition: all var(--nt-motion-fast);
+  }
+
+  .editor-variables-panel .variable-add:hover {
+    color: var(--nt-color-primary);
+    border-color: color-mix(in srgb, var(--nt-color-primary) 60%, transparent);
+  }
+
+  .editor-variables-panel .variable-add svg {
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  .editor-variables-panel .variable-add .add-input {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+    background: transparent;
+    border: none;
+    outline: none;
+    width: 110px;
+    padding: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .editor-variables-panel .variable-chip,
+    .editor-variables-panel .variable-add {
+      transition: none;
+    }
+  }
+}

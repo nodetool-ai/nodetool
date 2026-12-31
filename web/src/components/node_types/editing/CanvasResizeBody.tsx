@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CanvasResizeBody — bespoke body for `nodetool.image.CanvasResize`.
  *
@@ -8,16 +7,8 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING,
-  FlexColumn,
-  FlexRow,
-  NodeSlider,
-  ToggleGroup,
-  ToggleOption, BORDER_RADIUS, MediaLabel } from "../../ui_primitives";
+import { SPACING, FlexColumn, FlexRow, NodeSlider, ToggleGroup, ToggleOption, MediaLabel } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -30,69 +21,10 @@ import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput, useUpstreamValue } from "../../../hooks/nodes/useNodeIO";
 import { asImageRef } from "../../../utils/imageRef";
 import { CANVAS_RESIZE_NODE_TYPE } from "../../../constants/nodeTypes";
+import "./CanvasResizeBody.css";
 
 type CanvasMode = "fixed" | "scale" | "padding";
 type PaddingUnit = "px" | "percent";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.canvas-resize-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& > .handle-column": {
-        top: 0,
-        bottom: 0,
-        left: `calc(${theme.spacing(0)})`
-      },
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      },
-      ".overlay-rect": {
-        position: "absolute",
-        boxSizing: "border-box",
-        border: `1px dashed ${theme.vars.palette.primary.main}`,
-        background: `color-mix(in srgb, ${theme.vars.palette.primary.main} 12%, transparent)`,
-        pointerEvents: "none"
-      }
-    },
-    ".mode-row": {
-      flex: "0 0 auto"
-    },
-    ".controls-row": {
-      flex: "0 0 auto",
-      display: "flex",
-      flexWrap: "wrap",
-      alignItems: "flex-end",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".field": {
-      flex: "1 1 45%",
-      minWidth: 72
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 function toPx(val: number, dim: number, unit: PaddingUnit): number {
   return unit === "percent"
@@ -160,8 +92,6 @@ const CanvasResizeBodyInner: React.FC<CanvasResizeBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
     () => properties.filter((p) => p.name === "image"),
@@ -234,7 +164,7 @@ const CanvasResizeBodyInner: React.FC<CanvasResizeBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="canvas-resize-body" data-bespoke-body="CanvasResize">
+    <div className="canvas-resize-body nt-web-canvas-resize-body-b55119-styles" data-bespoke-body="CanvasResize">
       <div className="preview-area">
         <ImagePreview value={previewValue ?? sourceValue} />
         {overlayRect && (

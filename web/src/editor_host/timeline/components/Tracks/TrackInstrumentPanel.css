@@ -1,0 +1,36 @@
+@layer nt.editors {
+  .nt-web-track-instrument-panel-59f9e5-sx-1 {
+    align-self: flex-start;
+    color: var(--nt-color-text-secondary);
+    background-color: transparent;
+  }
+
+  .nt-web-track-instrument-panel-59f9e5-sx-1[aria-pressed="true"] {
+    color: var(--nt-color-primary);
+    background-color: var(--nt-color-action-selected);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-track-instrument-panel-59f9e5-container-styles {
+    width: 100%;
+    height: 100%;
+    padding: var(--nt-space-xs);
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text);
+    box-sizing: border-box;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .nt-web-track-instrument-panel-59f9e5-inline-1 {
+    width: 100%;
+    align-self: flex-start;
+  }
+
+  .nt-web-track-instrument-panel-59f9e5-inline-2 {
+    width: 100%;
+    align-self: flex-start;
+  }
+}

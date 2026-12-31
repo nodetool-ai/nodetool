@@ -1,9 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot, ShotStatus } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Media sources resolve through TanStack Query; these suites render no
 // QueryClientProvider, so use the manual mock (resolution itself is covered
@@ -23,9 +24,9 @@ jest.mock("../../assets/AssetViewer", () => ({
 }));
 
 // The card reads the board only to time a shot against the linked script.
-jest.mock("../../../stores/storyboard/StoryboardStore", () => {
+jest.mock("../../../editor_host/storyboard/StoryboardStore", () => {
   const actual = jest.requireActual(
-    "../../../stores/storyboard/StoryboardStore"
+    "../../../editor_host/storyboard/StoryboardStore"
   );
   return {
     ...actual,
@@ -45,7 +46,7 @@ jest.mock("../../../trpc/client", () => ({
 
 // The card's cast chips read the entity library; the actions the card offers
 // are covered in ShotCardActions.test.tsx, so here it is simply empty.
-jest.mock("../ShotRenderDialog", () => ({
+jest.mock("../../../editor_host/storyboard/ShotRenderDialog", () => ({
   __esModule: true,
   default: ({ step }: { step: string }) => (
     <div data-testid="shot-render-dialog" data-step={step} />
@@ -64,7 +65,7 @@ const generateKeyframeMock = jest.fn(async () => undefined);
 const generateClipMock = jest.fn(async () => undefined);
 const generateRevisedClipMock = jest.fn(async () => undefined);
 const retryFailedRequestMock = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: generateKeyframeMock,
     generateClip: generateClipMock,
@@ -73,9 +74,9 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import ShotCard from "../ShotCard";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
-import { useStoryboardViewStore } from "../../../stores/storyboard/StoryboardViewStore";
+import ShotCard from "../../../editor_host/storyboard/ShotCard";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
+import { useStoryboardViewStore } from "../../../editor_host/storyboard/StoryboardViewStore";
 
 // The manual mock the card sees: reaching it by its own path would hand this
 // suite a second copy, whose state the card never reads.
@@ -100,9 +101,9 @@ const renderCard = (
   props: Partial<React.ComponentProps<typeof ShotCard>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotCard boardId="board-1" shot={shot} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ShotCard retry", () => {
@@ -496,9 +497,17 @@ describe("ShotCard still", () => {
 
     // SAFETY: getByText found the label, whose parent is always an element.
     const box = screen.getByText("No still yet").parentElement as HTMLElement;
-    expect(
-      getComputedStyle(box).getPropertyValue("aspect-ratio").replace(/ /g, "")
-    ).toBe(css);
+    expect(box).toHaveClass("nt-shot-card-media");
+    if (ratio === "9:16") {
+      expect(box.style.aspectRatio.replace(/ /g, "")).toBe(css);
+    } else {
+      expect(box.style.aspectRatio).toBe("");
+      const shotCardCss = fs.readFileSync(
+        path.resolve(__dirname, "../../../editor_host/storyboard/ShotCard.css"),
+        "utf8"
+      );
+      expect(shotCardCss).toMatch(/\.nt-shot-card-media\s*\{[^}]*aspect-ratio:\s*16\s*\/\s*9;/);
+    }
   });
 
   it("says so when the shot has no still", () => {
@@ -545,10 +554,13 @@ describe("ShotCard media viewer", () => {
     );
 
     const play = screen.getByRole("button", { name: "Play clip" });
-    expect(play).not.toBeVisible();
     // SAFETY: the matched .video-player element exists in the rendered card.
-    fireEvent.mouseEnter(play.closest(".video-player") as HTMLElement);
-    expect(play).toBeVisible();
+    const player = play.closest(".video-player") as HTMLElement;
+    expect(play).toHaveClass("nt-video-player__prominent-play--hover");
+    expect(player).toHaveClass("nt-video-player--hover-controls");
+    expect(player).not.toHaveClass("nt-video-player--controls-visible");
+    fireEvent.mouseEnter(player);
+    expect(player).toHaveClass("nt-video-player--controls-visible");
   });
 
   it("does not play a take a one take replaced on a covered shot", () => {
@@ -676,16 +688,14 @@ describe("ShotCard stills mode", () => {
     const video = container.querySelector("video");
     expect(video).toBeInTheDocument();
     expect(video?.closest(".video-player")).toBeInTheDocument();
-    const cssRules = Array.from(document.styleSheets).flatMap((sheet) =>
-      Array.from(sheet.cssRules).map((rule) => rule.cssText)
+    expect(video?.closest(".nt-shot-card-clip-wrapper")).toBeInTheDocument();
+    const shotCardCss = fs.readFileSync(
+      path.resolve(__dirname, "../../../editor_host/storyboard/ShotCard.css"),
+      "utf8"
     );
-    expect(
-      cssRules.some(
-        (rule) =>
-          rule.includes(".video-player video") &&
-          /object-fit:\s*cover/.test(rule)
-      )
-    ).toBe(true);
+    expect(shotCardCss).toMatch(
+      /\.nt-shot-card-clip-wrapper\s+\.video-player\s+video\s*\{[^}]*object-fit:\s*cover;/
+    );
   });
 
   it("shows the still instead of the clip in stills mode", () => {

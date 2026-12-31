@@ -1,6 +1,6 @@
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import Check from "@mui/icons-material/Check";
+import { CheckIcon as Check, DownloadIcon } from "@nodetool-ai/ui/icons";
 import {
   Chip,
   CopyButton,
@@ -10,7 +10,6 @@ import {
   LoadingSpinner,
   Tooltip
 } from "../../ui_primitives";
-import DownloadIcon from "@mui/icons-material/Download";
 
 import {
   HuggingFaceLink,
@@ -21,6 +20,7 @@ import { UnifiedModel } from "../../../stores/ApiTypes";
 import { isProduction } from "../../../lib/env";
 import { isElectron } from "../../../utils/browser";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../../config/constants";
+import "./ModelListItemActions.css";
 
 interface ModelListItemActionsProps {
   model: UnifiedModel;
@@ -121,10 +121,11 @@ export const ModelListItemActions: React.FC<ModelListItemActionsProps> = ({
             variant="outlined"
             size="small"
             icon={<Check fontSize="small" />}
-            sx={{
-              fontWeight: 600,
-              cursor: handleShowInExplorer ? "pointer" : "default"
-            }}
+            className={`nt-web-model-list-item-actions-06cf51-sx-1${
+              handleShowInExplorer
+                ? " nt-web-model-list-item-actions-06cf51-sx-1--clickable"
+                : ""
+            }`}
             onClick={handleShowInExplorer ? handleChipClick : undefined}
             clickable={!!handleShowInExplorer}
           />

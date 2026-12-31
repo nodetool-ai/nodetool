@@ -1,23 +1,22 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import { useSettingsStore } from "../../../stores/SettingsStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
-import { ToolToggle } from "../ToolToggle";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
+import { ToolToggle } from "@nodetool-ai/timeline-editor/tracks";
 
 const renderToggle = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <ToolToggle />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ToolToggle (T6 simplified tracks toolbar)", () => {

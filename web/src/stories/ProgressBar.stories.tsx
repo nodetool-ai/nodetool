@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ProgressBar } from "../components/ui_primitives/ProgressBar";
+import { ProgressBar } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Feedback/ProgressBar",

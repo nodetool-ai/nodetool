@@ -9,17 +9,14 @@
  */
 import React from "react";
 
-import {
-  FlexColumn,
-  LoadingSpinner,
-  BORDER_RADIUS
-} from "../../ui_primitives";
+import { FlexColumn, LoadingSpinner } from "../../ui_primitives";
 import { AppEvent } from "../types";
 import {
   clampPadSide,
   DEFAULT_PAD_HEIGHT,
   type SketchPadBackground
 } from "./sketchPadOptions";
+import "./SketchPadWidget.css";
 
 export interface SketchPadWidgetProps {
   id: string;
@@ -43,14 +40,7 @@ export const SketchPadWidget: React.FC<SketchPadWidgetProps> = (props) => (
         align="center"
         justify="center"
         fullWidth
-        sx={{
-          // The chrome the surface will fill, so loading it does not shift the
-          // widgets under the pad.
-          height: clampPadSide(props.height, DEFAULT_PAD_HEIGHT),
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: BORDER_RADIUS.md
-        }}
+        style={{ height: clampPadSide(props.height, DEFAULT_PAD_HEIGHT) }} className="nt-web-sketch-pad-widget-c1d88e-sx-1"
       >
         <LoadingSpinner size="small" text="Loading pad" />
       </FlexColumn>

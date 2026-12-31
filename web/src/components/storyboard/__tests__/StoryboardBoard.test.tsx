@@ -1,18 +1,17 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity, Scene, Shot } from "@nodetool-ai/protocol";
 import { isVersionStale } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
 /** Whether the board renders at phone width. */
 let mockCompact = false;
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
-  useMediaQuery: () => mockCompact
+jest.mock("@nodetool-ai/ui", () => ({
+  ...jest.requireActual("@nodetool-ai/ui"),
+  useBreakpointDown: () => mockCompact
 }));
 
 let mockShots: Shot[] = [];
@@ -52,7 +51,7 @@ const mockSetStylePreset = jest.fn();
 const mockSetImageModel = jest.fn();
 const mockSetSceneClip = jest.fn();
 const mockSetVideoModel = jest.fn();
-jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardStore", () => ({
   useBoard: () => ({
     title: "My film",
     brief: "A brief",
@@ -153,7 +152,7 @@ jest.mock("../../../trpc/client", () => ({
 
 // The script-link control reads the real store and a trpc query; it has its
 // own suite (ScriptLinkControl.test.tsx).
-jest.mock("../ScriptLinkControl", () => ({
+jest.mock("../../../editor_host/storyboard/ScriptLinkControl", () => ({
   __esModule: true,
   default: () => null,
   ScriptLinkNotices: () => null,
@@ -179,7 +178,7 @@ let mockImageSelection = {
   id: "fal-ai/flux/schnell",
   provider: "fal_ai"
 };
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: mockGenerateKeyframe,
     generateClip: mockGenerateClip
@@ -281,7 +280,7 @@ jest.mock("../../properties/VideoModelSelect", () => ({
 // keeps the contract the board drives — the shot id hook the keyboard
 // navigation focuses, selection on click, and the drag callbacks.
 const mockIsVersionStale = isVersionStale;
-jest.mock("../ShotCard", () => ({
+jest.mock("../../../editor_host/storyboard/ShotCard", () => ({
   __esModule: true,
   default: ({
     shot,
@@ -354,7 +353,7 @@ jest.mock("../ShotCard", () => ({
 }));
 // The editor has its own suite (ShotEditPanel.test.tsx); here only where the
 // board puts it, and which shot it is given, matter.
-jest.mock("../ShotEditPanel", () => ({
+jest.mock("../../../editor_host/storyboard/ShotEditPanel", () => ({
   __esModule: true,
   default: ({
     shotId,
@@ -376,21 +375,21 @@ jest.mock("../ShotEditPanel", () => ({
   )
 }));
 // The scene clip dialog has its own suite; here only what the board hands it matters.
-jest.mock("../SceneClipDialog", () => ({
+jest.mock("../../../editor_host/storyboard/SceneClipDialog", () => ({
   __esModule: true,
   default: ({ clip }: { clip: { shot_ids: string[] } }) => (
     <div data-testid="scene-clip-dialog">{clip.shot_ids.join(" ")}</div>
   )
 }));
 // The real preview mounts the timeline compositor — not viable under jsdom.
-jest.mock("../StoryboardPreview", () => stub("storyboard-preview"));
-jest.mock("../StoryboardSlideshow", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardPreview", () => stub("storyboard-preview"));
+jest.mock("../../../editor_host/storyboard/StoryboardSlideshow", () => ({
   __esModule: true,
   default: ({ startShotId }: { startShotId?: string | null }) => (
     <div data-testid="slideshow" data-start-shot-id={startShotId ?? ""} />
   )
 }));
-jest.mock("../StoryboardEntitiesField", () => stub("entities"));
+jest.mock("../../../editor_host/storyboard/StoryboardEntitiesField", () => stub("entities"));
 
 const mockExportStoryboardZip = jest.fn(
   async (_boardId: string, _name: string) => undefined
@@ -403,14 +402,14 @@ const mockFlushStoryboardSave = jest.fn(async (_boardId: string) => ({
   ok: true as const,
   updatedAt: "saved-revision"
 }));
-jest.mock("../../../hooks/storyboard/storyboardSaveRegistry", () => ({
+jest.mock("../../../editor_host/storyboard/storyboardSaveRegistry", () => ({
   flushStoryboardSave: (boardId: string) => mockFlushStoryboardSave(boardId)
 }));
 
-import StoryboardBoard from "../StoryboardBoard";
-import { __resetRenderBatchQueueForTests } from "../../../hooks/storyboard/renderBatchQueue";
+import StoryboardBoard from "../../../editor_host/storyboard/StoryboardBoard";
+import { __resetRenderBatchQueueForTests } from "../../../editor_host/storyboard/renderBatchQueue";
 import { StudioProvider } from "../../../studio/StudioContext";
-import { displayNumber } from "../../../lib/storyboard/sceneOrder";
+import { displayNumber } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import type { DocumentBarRender } from "../../ui_primitives";
 
 let nextIndex = 0;
@@ -457,18 +456,18 @@ beforeEach(() => {
 
 const renderBoard = (onDirect: (n: number) => void) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardBoard boardId="board-1" onDirect={onDirect} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const renderBoardInStudio = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StudioProvider>
         <StoryboardBoard boardId="board-1" onDirect={jest.fn()} />
       </StudioProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 // The board derives one `BoardRenderContext` and hands it to every card. It is
@@ -1041,9 +1040,9 @@ describe("StoryboardBoard add shot", () => {
   it("is hidden on a read-only board", () => {
     mockShots = [makeShot("s1")];
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.queryByRole("button", { name: "Add shot" })
@@ -1190,9 +1189,9 @@ describe("StoryboardBoard drag to reorder", () => {
 
   it("does not make cards draggable on a read-only board", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "s1" })).not.toHaveAttribute(
       "data-draggable"
@@ -1337,9 +1336,9 @@ describe("StoryboardBoard insert point", () => {
   it("is absent on a read-only board", () => {
     mockShots = [makeShot("s1")];
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -1425,9 +1424,9 @@ describe("StoryboardBoard next steps", () => {
       }
     ];
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" onAssemble={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -1445,9 +1444,9 @@ describe("StoryboardBoard next steps", () => {
     ];
     const onAssemble = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" onAssemble={onAssemble} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -1464,9 +1463,9 @@ describe("StoryboardBoard next steps", () => {
       }
     ];
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" onAssemble={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -1489,9 +1488,9 @@ describe("StoryboardBoard next steps", () => {
       { storyboardBoardId: "another-board" }
     ];
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" onAssemble={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await userEvent.click(
@@ -1509,9 +1508,9 @@ describe("StoryboardBoard next steps", () => {
 describe("StoryboardBoard linked timeline", () => {
   it("offers no Open timeline button without a linked timeline", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" onAssemble={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.queryByRole("button", { name: "Open timeline" })
@@ -1522,13 +1521,13 @@ describe("StoryboardBoard linked timeline", () => {
     mockTimelineId = "timeline-1";
     const onOpenTimeline = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard
           boardId="board-1"
           onAssemble={jest.fn()}
           onOpenTimeline={onOpenTimeline}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Open timeline" }));
@@ -1570,12 +1569,12 @@ describe("StoryboardBoard shot editing placement", () => {
   it("opens the requested shot editor when the queue has an unreviewed take", () => {
     mockShots = [makeShot("s1"), makeShot("s2")];
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard
           boardId="board-1"
           reviewRequest={{ shotId: "s2", requestId: "request-s2" }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("shot-edit-panel")).toHaveAttribute(
@@ -1592,9 +1591,9 @@ describe("StoryboardBoard shot editing placement", () => {
     await editCard("s1");
     mockShots = [makeShot("s2")];
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" onDirect={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await editCard("s2");
 
@@ -1633,9 +1632,9 @@ describe("StoryboardBoard shot editing placement", () => {
   it("offers no editor on a read-only board", () => {
     mockShots = [makeShot("s1")];
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard boardId="board-1" readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.queryByRole("button", { name: "Edit s1" })
@@ -1734,14 +1733,14 @@ describe("StoryboardBoard in the document bar", () => {
   );
   const renderInBar = () =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardBoard
           boardId="board-1"
           onDirect={jest.fn()}
           onAssemble={jest.fn()}
           documentBar={bar}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   it("moves the header into the bar, hides Clips|Stills without clips, and drops duplicate Title in Brief & style", async () => {

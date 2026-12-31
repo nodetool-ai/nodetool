@@ -5,9 +5,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { makeTrack, makeClip } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../TimelineStore";
-import { createTimelineUIStore } from "../TimelineUIStore";
-import { attachUiPruning } from "../TimelineInstance";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { createTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
+import { attachUiPruning } from "../../../editor_host/timeline/TimelineInstance";
 
 describe("attachUiPruning", () => {
   let doc: ReturnType<typeof createTimelineStore>;

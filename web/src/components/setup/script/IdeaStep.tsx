@@ -25,25 +25,11 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Dialog,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING,
-  SectionHeader,
-  Text,
-  TextArea
-} from "../../ui_primitives";
+import { AlertBanner, Box, Caption, Dialog, EditorButton, FlexColumn, FlexRow, GAP, PADDING, SectionHeader, Text, TextArea } from "../../ui_primitives";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import {
   readScriptSource,
   scriptSourcePatch,
@@ -59,6 +45,7 @@ import {
   SCRIPT_TEXT_ACCEPT,
   useScriptFileImport
 } from "./useScriptFileImport";
+import "./IdeaStep.css";
 
 /** The § 9.1 inspiration chips. */
 const INSPIRATION_KEYS = [
@@ -130,11 +117,7 @@ const SourcePanel: React.FC<SourcePanelProps> = ({
       padding={PADDING.comfortable}
       component="section"
       aria-label={t("pass3_9.idea.importedScript")}
-      sx={{
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: BORDER_RADIUS.md
-      }}
+      className="nt-web-idea-step-e0328c-sx-1"
     >
       <FlexColumn gap={GAP.micro}>
         <SectionHeader size="small" title={t("pass3_9.idea.keptWordForWord")} />
@@ -145,12 +128,7 @@ const SourcePanel: React.FC<SourcePanelProps> = ({
       <FlexColumn
         gap={GAP.micro}
         component="ul"
-        sx={{
-          margin: 0,
-          paddingLeft: 0,
-          listStyle: "none",
-          "& li": { listStyle: "none" }
-        }}
+        className="nt-web-idea-step-e0328c-sx-2"
       >
         {source.lines.slice(0, PREVIEW_LINES).map((line, index) => (
           <Caption key={`${index}-${line.text}`} component="li">
@@ -226,12 +204,7 @@ const CarriedContext: React.FC<{
         <FlexColumn
           gap={GAP.micro}
           component="ul"
-          sx={{
-            margin: 0,
-            paddingLeft: 0,
-            listStyle: "none",
-            "& li": { listStyle: "none" }
-          }}
+          className="nt-web-idea-step-e0328c-sx-2"
         >
           {attachments.map((attachment) => (
             <Caption key={attachment.uri} component="li">
@@ -276,7 +249,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   useEffect(() => () => onImportingChange?.(false), [onImportingChange]);
   const textInput = useRef<HTMLInputElement>(null);
   const subtitleInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
 
@@ -375,17 +348,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   );
 
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
-          xs: "1fr",
-          md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
-    >
+    <Box className="nt-web-idea-step-e0328c-sx-3">
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">

@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-web-history-tiles-panel-32b64a-sx-1 {
+    flex: 1;
+    padding-inline: var(--nt-space-md);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-history-tiles-panel-32b64a-styles.history-tiles {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0;
+    box-sizing: border-box;
+    min-height: 0;
+  }
+  .nt-web-history-tiles-panel-32b64a-styles .history-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+}

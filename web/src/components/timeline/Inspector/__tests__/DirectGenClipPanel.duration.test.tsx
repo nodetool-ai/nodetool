@@ -1,14 +1,14 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeClip, makeTrack, type TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { DirectGenClipPanel } from "../DirectGenClipPanel";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { DirectGenClipPanel } from "../../../../editor_host/timeline/components/Inspector/DirectGenClipPanel";
 
-jest.mock("../../../../hooks/timeline/useGenerateClip", () => ({
+jest.mock("../../../../editor_host/timeline/useGenerateClip", () => ({
   useGenerateClip: () => ({
     generateClip: jest.fn(),
     cancelClipGeneration: jest.fn(),
@@ -17,7 +17,7 @@ jest.mock("../../../../hooks/timeline/useGenerateClip", () => ({
     canGenerate: false
   })
 }));
-jest.mock("../../../../hooks/timeline/useClipCostEstimate", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useClipCostEstimate", () => ({
   useClipCostEstimate: () => null
 }));
 jest.mock("../../../../hooks/useModelsByProvider", () => ({
@@ -28,9 +28,8 @@ jest.mock("../../../properties/ImageModelSelect", () => () => null);
 jest.mock("../../../properties/MusicModelSelect", () => () => null);
 jest.mock("../../../properties/TTSModelSelect", () => () => null);
 jest.mock("../../../costs/CostEstimateLine", () => () => null);
-jest.mock("../ClipVersionHistory", () => ({ ClipVersionHistory: () => null }));
-jest.mock("../ClipAdjustments", () => ({ ClipAdjustments: () => null }));
-jest.mock("../GeneratedClipTopBar", () => ({ GeneratedClipTopBar: () => null }));
+jest.mock("../../../../editor_host/timeline/components/Inspector/ClipVersionHistory", () => ({ ClipVersionHistory: () => null }));
+jest.mock("../../../../editor_host/timeline/components/Inspector/GeneratedClipTopBar", () => ({ GeneratedClipTopBar: () => null }));
 jest.mock("../../../chat/composer/MediaSettingChips", () => ({
   MediaOptionChip: (props: {
     header: string;
@@ -93,7 +92,7 @@ const clipById = (id: string) =>
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -101,7 +100,7 @@ const renderPanel = () =>
       >
         <DirectGenClipPanel clipId="clip_gen" />
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

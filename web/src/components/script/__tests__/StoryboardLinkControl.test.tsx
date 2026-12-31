@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -9,7 +8,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../../../hooks/script/useDeriveStoryboard", () => ({
+jest.mock("../../../editor_host/useDeriveStoryboard", () => ({
   useDeriveStoryboard: () => ({
     derive: jest.fn().mockResolvedValue({}),
     deriving: false,
@@ -17,16 +16,16 @@ jest.mock("../../../hooks/script/useDeriveStoryboard", () => ({
   })
 }));
 
-import StoryboardLinkControl from "../StoryboardLinkControl";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import StoryboardLinkControl from "../../../editor_host/script/StoryboardLinkControl";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 
 const SCRIPT = "link-script";
 
 const renderControl = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardLinkControl scriptId={SCRIPT} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("StoryboardLinkControl", () => {

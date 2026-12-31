@@ -1,13 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, StatCard } from "../ui_primitives";
 import { useLocation } from "react-router-dom";
 import { Asset } from "../../stores/ApiTypes";
 import { formatFileSize } from "../../utils/formatUtils";
+import "./StorageAnalytics.css";
 
 interface StorageAnalyticsProps {
   assets: Asset[];
@@ -15,28 +12,9 @@ interface StorageAnalyticsProps {
 
 // Rendered in the manager hero's actions slot (right of the title), so it lays
 // out in flow as a compact summary row instead of floating over the toolbar.
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(3),
-      fontSize: theme.fontSizeSmaller,
-      whiteSpace: "nowrap"
-    },
-    ".storage-stats": {
-      display: "flex",
-      alignItems: "flex-end",
-      gap: theme.spacing(3)
-    }
-  });
-
 const StorageAnalytics: React.FC<StorageAnalyticsProps> = ({ assets }) => {
   const { t } = useTranslation(undefined, { keyPrefix: "i18n-next57" });
   const location = useLocation();
-  const theme = useTheme();
-  const analyticsStyles = useMemo(() => styles(theme), [theme]);
-
   const { totalSize, fileCount, folderCount } = useMemo(() => {
     let total = 0;
     let files = 0;
@@ -62,7 +40,7 @@ const StorageAnalytics: React.FC<StorageAnalyticsProps> = ({ assets }) => {
   }
 
   return (
-    <Box css={analyticsStyles} className="storage-analytics">
+    <Box className="storage-analytics nt-web-storage-analytics-b874a3-styles">
       <div className="storage-stats">
         <StatCard layout="plain" label={t("storage.totalSize")} value={formatFileSize(totalSize)} />
 

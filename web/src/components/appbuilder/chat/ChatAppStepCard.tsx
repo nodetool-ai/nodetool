@@ -30,6 +30,7 @@ import { pickStepItems } from "@nodetool-ai/app-runtime";
 
 import { useChatApp } from "./ChatAppContext";
 import { useCardRuntime } from "./useCardRuntime";
+import "./ChatAppStepCard.css";
 
 export const SHOW_STEP_TOOL = "ui_app_run_show_step";
 
@@ -71,7 +72,7 @@ export const ChatAppStepBody: React.FC<StepBodyProps> = ({ step, only }) => {
   if (!items) return null;
   return (
     <AppRuntimeContext.Provider value={runtime}>
-      <Box className="appbuilder-runtime chat-app-step" sx={{ containerType: "inline-size" }}>
+      <Box className="appbuilder-runtime chat-app-step nt-web-chat-app-step-card-0296e5-sx-1">
         <RenderStep config={config} data={data} />
       </Box>
     </AppRuntimeContext.Provider>
@@ -116,14 +117,14 @@ const ChatAppStepCard: React.FC<InlineToolWidgetProps> = ({
 
   if (!chat || !runtime || (appRunId && appRunId !== chat.appRunId) || !entry) {
     return (
-      <Caption color="secondary" sx={{ display: "block", py: SPACING.xs }}>
+      <Caption color="secondary" className="nt-web-chat-app-step-card-0296e5-sx-2">
         {t("i18n-next8.appBuilder.chatApp.stepShown", { step: entry?.title ?? step })}
       </Caption>
     );
   }
 
   return (
-    <FlexColumn gap={SPACING.sm} fullWidth sx={{ my: SPACING.sm }}>
+    <FlexColumn gap={SPACING.sm} fullWidth className="nt-web-chat-app-step-card-0296e5-sx-3">
       {note ? <Text>{note}</Text> : null}
       <Card
         variant="outlined"
@@ -152,7 +153,7 @@ const ChatAppStepCard: React.FC<InlineToolWidgetProps> = ({
           ) : null}
         </FlexRow>
         {open ? (
-          <Box sx={{ pt: SPACING.sm }}>
+          <Box className="nt-web-chat-app-step-card-0296e5-sx-4">
             <ChatAppStepBody step={step} only={only} />
           </Box>
         ) : null}

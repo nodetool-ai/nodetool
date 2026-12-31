@@ -1,0 +1,77 @@
+@layer nt.editors {
+  .nt-web-engine-guide-b7d5c3-sx-1 {
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-md);
+    height: 100%;
+  }
+
+  .nt-web-engine-guide-tagline {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-engine-guide-browser-note {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-2 {
+    opacity: 0.7;
+    line-height: 1.5;
+    flex: 1;
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-3 {
+    opacity: 0.55;
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-4 {
+    flex-wrap: wrap;
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-5 {
+    margin-top: var(--nt-space-micro);
+    font-size: var(--nt-font-size-label);
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-6 {
+    margin-left: var(--nt-space-micro);
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-7 {
+    padding: var(--nt-space-lg);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-8 {
+    min-width: 0;
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-9 {
+    opacity: 0.7;
+    line-height: 1.4;
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-10 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-11 {
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-success);
+  }
+
+  .nt-web-engine-guide-b7d5c3-sx-12 {
+    opacity: 0.7;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-engine-guide-b7d5c3-inline-1 {
+    display: grid;
+    gap: var(--nt-space-lg);
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+}

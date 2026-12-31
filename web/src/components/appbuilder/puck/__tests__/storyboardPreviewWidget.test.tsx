@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 let boundValue: unknown = null;
 const syncCalls: unknown[][] = [];
@@ -10,14 +9,14 @@ jest.mock("../useWidgetRuntime", () => ({
   useWidgetRuntime: () => ({ value: boundValue, designMode: false })
 }));
 
-jest.mock("../../../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboardServerSync", () => ({
   useStoryboardServerSync: (...args: unknown[]) => {
     syncCalls.push(args);
     return "ready";
   }
 }));
 
-jest.mock("../../../storyboard/StoryboardPreview", () => ({
+jest.mock("../../../../editor_host/storyboard/StoryboardPreview", () => ({
   __esModule: true,
   default: ({ boardId, height }: { boardId: string; height?: number }) => (
     <div data-testid="preview">{`${boardId}:${String(height)}`}</div>
@@ -28,13 +27,13 @@ import { StoryboardPreviewWidget } from "../StoryboardPreviewWidget";
 
 const renderWidget = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardPreviewWidget
         id="output-storyboardId"
         binding="var:storyboardId"
         height={320}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

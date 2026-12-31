@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach } from "@jest/globals";
 import { act } from "@testing-library/react";
-import { createTimelinePlaybackStore } from "../TimelinePlaybackStore";
-import type { TimelinePlaybackStoreApi } from "../TimelinePlaybackStore";
+import { createTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
+import type { TimelinePlaybackStoreApi } from "../../../editor_host/timeline/TimelinePlaybackStore";
 
 let store: TimelinePlaybackStoreApi;
 

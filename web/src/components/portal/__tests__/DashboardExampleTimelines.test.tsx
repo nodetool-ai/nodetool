@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import DashboardExampleTimelines from "../DashboardExampleTimelines";
 
 // The needs pill reads connected keys. These tests have no query client.
@@ -51,7 +50,7 @@ it("shows the film and opens an installed timeline in view mode", async () => {
   mutate.mockImplementation((_input, callbacks) => callbacks.onSuccess({
     id: "timeline-1", name: "Serein — The inbox that sorts itself", projectId: "project-1"
   }));
-  render(<MemoryRouter><ThemeProvider theme={mockTheme}><DashboardExampleTimelines /></ThemeProvider></MemoryRouter>);
+  render(<MemoryRouter><ThemeRoot><DashboardExampleTimelines /></ThemeRoot></MemoryRouter>);
   expect(screen.getByLabelText("Serein — The inbox that sorts itself preview")).toBeInTheDocument();
   expect(screen.getByText("26 seconds · 678 editable clips · 30 fps")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Install timeline" }));

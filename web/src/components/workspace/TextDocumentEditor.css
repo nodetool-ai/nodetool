@@ -1,0 +1,39 @@
+@layer nt.editors {
+  .nt-web-text-document-editor-a1edd2-sx-1 {
+    padding-inline: 0;
+    gap: 0;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-text-document-editor-a1edd2-styles {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text);
+  }
+  .nt-web-text-document-editor-a1edd2-styles .editor-toolbar-row .editor-toolbar {
+    flex: 1;
+    border-bottom: none;
+    background-color: transparent;
+  }
+  .nt-web-text-document-editor-a1edd2-styles .editor-host {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+  .nt-web-text-document-editor-a1edd2-styles .table-host {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .nt-web-text-document-editor-a1edd2-styles .table-host .datatable.nowheel {
+    height: 100%;
+  }
+  .nt-web-text-document-editor-a1edd2-styles .table-host .datatable.nowheel > .datatable {
+    flex: 1;
+    min-height: 0;
+  }
+}

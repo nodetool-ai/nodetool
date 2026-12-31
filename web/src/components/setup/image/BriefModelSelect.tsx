@@ -4,6 +4,7 @@ import { FormField } from "../../ui_primitives";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import { SetupFooterField } from "../SetupFooterField";
+import "./BriefModelSelect.css";
 
 function BriefModelPicker({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useTranslation();
@@ -41,7 +42,7 @@ export default function BriefModelSelect({
   return (
     <FormField
       label={t("pass3_7.imageSetup.briefModel.fieldLabel")}
-      sx={{ width: "100%", maxWidth: 320 }}
+      className="nt-web-brief-model-select-e31d88-sx-1"
     >
       <BriefModelPicker readOnly={readOnly} />
     </FormField>

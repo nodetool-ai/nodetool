@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import isEqual from "../../utils/isEqual";
@@ -8,16 +8,13 @@ import PropertyLabel from "../node/PropertyLabel";
 import type { PropertyProps } from "../node/PropertyInput.types";
 import EntityPickerDialog from "../entities/EntityPickerDialog";
 import {
-  getEntityChipSx,
-  getEntityKindDotSx
-} from "../entities/entityKind";
-import {
   Box,
   Chip,
   EditorButton,
   FlexRow,
   SPACING
 } from "../ui_primitives";
+import "./EntityProperty.css";
 
 /**
  * Pick entities from the library for an `entity` or `list[entity]` property.
@@ -80,8 +77,13 @@ const EntityProperty = (props: PropertyProps<Entity | Entity[] | null>) => {
             compact
             variant="outlined"
             label={entity.name || t("entity.untitled")}
-            icon={<Box sx={getEntityKindDotSx(entity.kind, true)} />}
-            sx={getEntityChipSx(true)}
+            icon={
+              <Box
+                className="nt-entity-property-dot"
+                data-kind={entity.kind}
+              />
+            }
+            className="nt-entity-property-chip"
             onDelete={() => handleRemove(entity.id)}
           />
         ))}

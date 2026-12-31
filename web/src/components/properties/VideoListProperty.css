@@ -1,0 +1,84 @@
+@layer nt.editors {
+  .video-list-property {
+    width: 100%;
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .video-list-property .property-label {
+    margin-bottom: var(--nt-space-sm);
+  }
+
+  .video-list-property .video-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: var(--nt-space-md);
+    margin-top: var(--nt-space-md);
+  }
+
+  .video-list-property .video-item {
+    position: relative;
+    width: 100%;
+    padding-top: 56.25%;
+    background-color: var(--nt-color-scrim-soft);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .video-list-property .video-item:hover {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .video-list-property .video-item:hover .remove-button {
+    opacity: 1;
+  }
+
+  .video-list-property .video-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .video-list-property .video-content video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .video-list-property .remove-button {
+    position: absolute;
+    top: var(--nt-space-micro);
+    right: var(--nt-space-micro);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    padding: var(--nt-space-micro);
+    width: 20px;
+    height: 20px;
+    z-index: var(--nt-z-raised);
+  }
+
+  .video-list-property .remove-button:hover {
+    background-color: var(--nt-color-error);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .video-list-property .remove-button .nt-icon {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .video-list-property .video-item,
+    .video-list-property .remove-button {
+      transition: none;
+    }
+  }
+}

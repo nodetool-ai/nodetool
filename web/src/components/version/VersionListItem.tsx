@@ -5,8 +5,7 @@
 
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import RestoreIcon from "@mui/icons-material/Restore";
-import CompareIcon from "@mui/icons-material/Compare";
+import { RestoreIcon, CompareIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
   Chip,
@@ -17,15 +16,14 @@ import {
   Text,
   Tooltip,
   ToolbarIconButton,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE
+  SPACING
 } from "../ui_primitives";
 import { SaveType } from "../../stores/VersionHistoryStore";
 import { relativeTime } from "../../utils/formatDateAndTime";
 import { formatDateTime } from "../../utils/formatUtils";
 import { WorkflowVersion } from "../../stores/ApiTypes";
 import { WorkflowMiniPreview } from "./WorkflowMiniPreview";
+import "./VersionListItem.css";
 
 interface VersionListItemProps {
   version: WorkflowVersion & { save_type: SaveType; size_bytes: number; is_pinned?: boolean };
@@ -109,13 +107,12 @@ const VersionListItem = React.memo(function VersionListItem({
       onClick={handleClick}
       selected={isSelected}
       secondary={isCompareTarget}
-      className="version-list-item"
+      className={`version-list-item${isRestoring ? " version-list-item--restoring" : ""}`}
       gap={SPACING.md}
       paddingX={SPACING.md}
       paddingY={SPACING.xs}
-      sx={{ opacity: isRestoring ? 0.6 : 1 }}
     >
-      <div style={{ flexShrink: 0 }}>
+      <div className="nt-version-list-item-thumb">
         <WorkflowMiniPreview
           workflow={version}
           width={60}
@@ -123,8 +120,8 @@ const VersionListItem = React.memo(function VersionListItem({
         />
       </div>
 
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: getSpacingPx(SPACING.sm) }}>
+      <div className="nt-version-list-item-body">
+        <div className="nt-version-list-item-title-row">
           <Text size="small">v{version.version}</Text>
           <Chip
             label={getSaveTypeLabel(version.save_type, t)}
@@ -132,7 +129,7 @@ const VersionListItem = React.memo(function VersionListItem({
             variant="outlined"
           />
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: getSpacingPx(SPACING.xs) }}>
+        <div className="nt-version-list-item-meta-row">
           <Tooltip title={fullDate}>
             <span>
               <Caption size="smaller" color="muted">{timeAgo}</Caption>
@@ -146,13 +143,7 @@ const VersionListItem = React.memo(function VersionListItem({
           <Caption
             size="smaller"
             color="muted"
-            sx={{
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              maxWidth: 180,
-              display: "block"
-            }}
+            className="nt-web-version-list-item-cf81ef-sx-1"
           >
             {version.description}
           </Caption>
@@ -169,8 +160,8 @@ const VersionListItem = React.memo(function VersionListItem({
             size="small"
             onClick={handleClick}
             tooltip={t("versionHistory.selectForComparison")}
-            icon={<CompareIcon sx={{ fontSize: ICON_SIZE.xs }} />}
-            sx={{ padding: getSpacingPx(SPACING.micro) }}
+            icon={<CompareIcon size="xs" />}
+            className="nt-web-version-list-item-cf81ef-sx-2"
             nodrag={false}
           />
         ) : isRestoring ? (
@@ -181,14 +172,14 @@ const VersionListItem = React.memo(function VersionListItem({
               size="small"
               onClick={handleRestore}
               tooltip={t("versionHistory.restore")}
-              icon={<RestoreIcon sx={{ fontSize: ICON_SIZE.xs }} />}
-              sx={{ padding: getSpacingPx(SPACING.micro) }}
+              icon={<RestoreIcon size="xs" />}
+              className="nt-web-version-list-item-cf81ef-sx-2"
               nodrag={false}
             />
             <DeleteButton
               onClick={handleDelete}
               tooltip={t("versionHistory.delete")}
-              sx={{ padding: getSpacingPx(SPACING.micro), "& .MuiSvgIcon-root": { fontSize: ICON_SIZE.xs } }}
+              className="nt-web-version-list-item-cf81ef-sx-3"
             />
           </>
         )}

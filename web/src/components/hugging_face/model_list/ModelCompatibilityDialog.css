@@ -1,0 +1,161 @@
+@layer nt.editors {
+  @keyframes nt-model-compatibility-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .nt-model-compatibility-dialog .compatibility-section {
+    margin-bottom: var(--nt-space-lg);
+    animation: nt-model-compatibility-fade-in var(--nt-motion-slow) forwards;
+  }
+
+  .nt-model-compatibility-dialog .section-header {
+    justify-content: space-between;
+    margin-bottom: var(--nt-space-sm);
+  }
+
+  .nt-model-compatibility-dialog .node-list {
+    max-height: 340px;
+    overflow-y: auto;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-xs);
+    background: var(--nt-color-action-hover);
+  }
+
+  .nt-model-compatibility-dialog .node-list::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .nt-model-compatibility-dialog .node-list::-webkit-scrollbar-thumb {
+    background: var(--nt-color-action-disabled-bg);
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-model-compatibility-dialog .node-list-item {
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    transition:
+      background-color var(--nt-motion-normal) ease,
+      border-color var(--nt-motion-normal) ease;
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-model-compatibility-dialog .node-list-item:last-child {
+    border-bottom: none;
+  }
+
+  .nt-model-compatibility-dialog .node-list-item:hover {
+    background: var(--nt-color-action-selected);
+  }
+
+  .nt-model-compatibility-dialog .node-list-item:hover .copy-button {
+    opacity: 1;
+  }
+
+  .nt-model-compatibility-dialog .recommended-item {
+    border-left: 3px solid var(--nt-color-primary);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--nt-color-primary) 7%, transparent) 0%,
+      transparent 100%
+    );
+  }
+
+  .nt-model-compatibility-dialog .node-row {
+    width: 100%;
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-model-compatibility-dialog .node-info {
+    flex: 1;
+    min-width: 0;
+    gap: var(--nt-space-micro);
+  }
+
+  .nt-model-compatibility-dialog .node-title-row {
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-model-compatibility-dialog .node-title {
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nt-model-compatibility-dialog .node-type {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    gap: var(--nt-space-micro);
+    opacity: 0.8;
+  }
+
+  .nt-model-compatibility-dialog .property-chip {
+    height: 20px;
+    font-size: var(--nt-font-size-caption);
+    background: var(--nt-color-action-hover);
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-model-compatibility-dialog .node-meta {
+    gap: var(--nt-space-xs);
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-model-compatibility-dialog .empty-state {
+    color: var(--nt-color-text-disabled);
+    text-align: center;
+    padding: var(--nt-space-xl) var(--nt-space-md);
+    font-style: italic;
+    background: var(--nt-color-action-hover);
+    border-radius: var(--nt-radius-md);
+    border: 1px dashed var(--nt-color-divider);
+  }
+
+  .nt-model-compatibility-dialog .copy-button {
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-model-compatibility-dialog-9a993b-sx-1 {
+    align-self: flex-start;
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-mono);
+    background: var(--nt-color-action-hover);
+    border: 1px solid var(--nt-color-divider);
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-web-model-compatibility-dialog-9a993b-sx-2 {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-model-compatibility-dialog-9a993b-sx-3 {
+    margin-bottom: 0;
+  }
+
+  .nt-web-model-compatibility-dialog-9a993b-sx-4 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-model-compatibility-dialog .compatibility-section {
+      animation: none;
+    }
+
+    .nt-model-compatibility-dialog .node-list-item,
+    .nt-model-compatibility-dialog .copy-button {
+      transition: none;
+    }
+  }
+}

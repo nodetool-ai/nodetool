@@ -24,13 +24,13 @@ import type { TimelineSetupStage } from "@nodetool-ai/timeline";
 import {
   useTimelineStore,
   useTimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   directedPlanBrief,
   usePlanBeats,
   videoPlanFingerprint,
   type PlanBeatsContext
-} from "../../../hooks/timeline/usePlanBeats";
+} from "../../../editor_host/timeline/hooks/usePlanBeats";
 import type {
   SetupFlowConfig,
   SetupOperationContext,

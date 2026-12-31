@@ -19,6 +19,7 @@ import {
   useMediaCostEstimate,
   type MediaCostEstimateOptions
 } from "./useMediaCostEstimate";
+import "./MediaCostEstimate.css";
 
 interface MediaCostEstimateProps extends MediaCostEstimateOptions {
   mode: MediaMode;
@@ -112,9 +113,9 @@ const MediaCostEstimateInternal: React.FC<MediaCostEstimateProps> = ({
         component="span"
         size="smaller"
         color="secondary"
-        className="media-cost-estimate"
+        className="media-cost-estimate nt-web-media-cost-estimate-cb29b1-sx-1"
         aria-label={t("i18n-next18.chat.composer.mediaCost.estimatedCostLabel", { amount: estimate.label })}
-        sx={{ whiteSpace: "nowrap", cursor: "default" }}
+       
       >
         ≈&nbsp;{estimate.label}
       </Text>

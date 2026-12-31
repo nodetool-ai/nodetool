@@ -1,8 +1,11 @@
 # @nodetool-ai/timeline
 
-Core timeline types and status models for the NodeTool timeline feature for [NodeTool](https://nodetool.ai).
-
-The canonical type layer plus pure editing math for NodeTool's video timeline: sequences, tracks, clips, markers, versions, and status values, along with framework-free helpers for splitting, trimming, snapping, placement, and staleness detection. Blend modes are re-exported from `@nodetool-ai/gpu` so the timeline preview compositor agrees with the sketch editor and Compositor node.
+Timeline editing, animation and rendering for [NodeTool](https://nodetool.ai).
+This package re-exports the document types, defaults and CPU helpers from
+[`@nodetool-ai/timeline-core`](../timeline-core/README.md). Use the core
+directly for storyboard assembly, subtitles or audio peak sampling.
+Both packages take blend mode names from `@nodetool-ai/protocol/blend-modes`,
+which also supplies the GPU compositor.
 
 ## Install
 
@@ -19,7 +22,7 @@ npm install @nodetool-ai/timeline
 | `TimelineClip` | interface | A clip placed on a track |
 | `TimelineMarker` | interface | A timeline marker |
 | `ClipStatus` | type | `draft`, `queued`, `generating`, `generated`, `stale`, … |
-| `BlendMode` | type | Re-exported from `@nodetool-ai/gpu` |
+| `BlendMode` | type | Shared blend mode name from the protocol |
 | `makeSequence` / `makeTrack` / `makeClip` / `makeMarker` | function | Factories for default sequence, track, clip, and marker |
 | `makeClipVersion` / `makeTrackEffect` | function | Factories for a clip version and a track effect |
 | `makeClipAudioEffect` / `clipAudioTailSec` | function | Factory for a clip's real-time audio effect, and how long a clip's effects ring after its sound stops |

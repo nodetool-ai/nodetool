@@ -1,53 +1,14 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useMemo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import isEqual from "../../utils/isEqual";
 
 import NodeOutput from "./NodeOutput";
 import { OutputSlot } from "../../stores/ApiTypes";
 import { useNodes } from "../../contexts/NodeContext";
 import { shallow } from "zustand/shallow";
-import { SPACING, Z_INDEX } from "../ui_primitives";
 import { inferredCodeOutputNames } from "../../utils/codeNodeHandles";
 import { ANY_TYPE } from "../../utils/dynamicSlots";
 import { isString } from "../../utils/typePredicates";
-
-const HANDLE_ROW_HEIGHT = 18;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.output-handle-column": {
-      position: "absolute",
-      // Same offset as the input column, so the first output faces the
-      // first input row.
-      top: theme.spacing(SPACING.xs),
-      right: 0,
-      width: 0,
-      pointerEvents: "none",
-      zIndex: Z_INDEX.raised,
-      display: "flex",
-      flexDirection: "column",
-      justifyContent: "flex-start",
-      gap: theme.spacing(0.5)
-    },
-    "& .output-handle-container": {
-      position: "relative",
-      top: "auto",
-      right: "auto",
-      bottom: "auto",
-      left: "auto",
-      width: "auto",
-      height: HANDLE_ROW_HEIGHT,
-      flex: "0 0 auto",
-      marginBottom: theme.spacing(2),
-      pointerEvents: "auto"
-    },
-    "& .output-handle-container:last-child": {
-      marginBottom: 0
-    }
-  });
+import "./NodeOutputs.css";
 
 interface NodeOutputsProps {
   id: string;
@@ -58,9 +19,6 @@ const NodeOutputsImpl: React.FC<NodeOutputsProps> = ({
   id,
   outputs
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const nodeSlice = useNodes(
     (state) => {
       const node = state.findNode(id);
@@ -102,7 +60,7 @@ const NodeOutputsImpl: React.FC<NodeOutputsProps> = ({
   }
 
   return (
-    <div css={cssStyles} className="output-handle-column">
+    <div className="output-handle-column">
       {allOutputs.map((output) => (
         <NodeOutput
           key={output.name}

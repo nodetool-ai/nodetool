@@ -1,0 +1,54 @@
+@layer nt.editors {
+  .nt-web-paste-body-baa03f-styles.paste-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro);
+    min-height: 0;
+  }
+  .nt-web-paste-body-baa03f-styles > .handle-column {
+    top: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    left: 0;
+  }
+  .nt-web-paste-body-baa03f-styles .preview-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 96px;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nt-web-paste-body-baa03f-styles .preview-area img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+  .nt-web-paste-body-baa03f-styles .preview-area .overlay-rect {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1px dashed var(--nt-color-primary);
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    pointer-events: none;
+  }
+  .nt-web-paste-body-baa03f-styles .controls-row {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-paste-body-baa03f-styles .coord-field {
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+  .nt-web-paste-body-baa03f-styles .outputs-row {
+    flex: 0 0 auto;
+  }
+}

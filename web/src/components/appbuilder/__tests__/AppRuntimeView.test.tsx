@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../test-utils/doubles";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Data } from "@puckeditor/core";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { ApplicationDocument } from "@nodetool-ai/app-runtime";
 import type { ServerAppInstance } from "../runtime/appInstanceApi";
 
@@ -63,9 +62,9 @@ const store = () => getAppRuntimeStore(instance);
 const renderView = (document?: ApplicationDocument) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AppRuntimeView workflow={workflow} data={data} document={document} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -158,14 +157,14 @@ describe("AppRuntimeView (Puck Render)", () => {
       const client = new QueryClient();
       const view = () => (
         <QueryClientProvider client={client}>
-          <ThemeProvider theme={mockTheme}>
+          <ThemeRoot>
             <AppRuntimeView
               workflow={inputWorkflow}
               data={ui}
               document={document}
               previewDraft
             />
-          </ThemeProvider>
+          </ThemeRoot>
         </QueryClientProvider>
       );
       const rendered = render(view());
@@ -255,14 +254,14 @@ describe("AppRuntimeView (Puck Render)", () => {
   it("waits for explicit workspace instance identity before mounting widgets", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AppRuntimeView
             workflow={workflow}
             data={data}
             application={{ id: "app" }}
             onInstanceReady={jest.fn()}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     expect(screen.getByText("Opening instance")).toBeInTheDocument();
@@ -332,7 +331,7 @@ describe("AppRuntimeView (Puck Render)", () => {
   });
 
   it("applies the theme the document selects", () => {
-    renderView({
+    const { container } = renderView({
       schemaVersion: 3,
       ui: data,
       operations: [],
@@ -341,11 +340,9 @@ describe("AppRuntimeView (Puck Render)", () => {
       theme: { id: "centered" }
     });
     // The "centered" theme caps the content column; the default does not.
-    const css = Array.from(document.querySelectorAll("style"))
-      .flatMap((el) => Array.from(el.sheet?.cssRules ?? []))
-      .map((rule) => rule.cssText)
-      .join("");
-    expect(css).toMatch(/max-width:\s*720px/);
+    const frame = container.querySelector(".nt-app-root-frame");
+    expect(frame).toHaveAttribute("data-centered", "true");
+    expect(frame).toHaveStyle({ maxWidth: "720px" });
   });
 
   it("surfaces the active invocation's error as a dismissible banner", async () => {
@@ -479,9 +476,9 @@ describe("AppRuntimeView input widgets", () => {
   it("renders an image list input without a graph editor around it", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AppRuntimeView workflow={listWorkflow} data={listData} />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

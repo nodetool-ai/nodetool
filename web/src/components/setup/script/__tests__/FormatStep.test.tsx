@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { FormatStep } from "../FormatStep";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 
 // The format cards carry stills, and the real resolver needs a QueryClient.
 jest.mock("../../../../hooks/useResolvedMediaUri");
@@ -17,9 +16,9 @@ it("offers the lengths as one choice, with the current one checked", () => {
     .getState()
     .setSetup("duration-radio", { stage: "format", length_seconds: 30 });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FormatStep scriptId="duration-radio" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   // Picking one length unpicks the rest, so the row is a radio group and not
@@ -49,9 +48,9 @@ it("offers the lengths as one choice, with the current one checked", () => {
 it("makes Custom exclusive even when its value equals a preset", () => {
   useScriptStore.getState().ensureScript("duration-test");
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FormatStep scriptId="duration-test" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByRole("radio", { name: "1 min" })).toBeChecked();
   expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
@@ -90,12 +89,12 @@ it("refuses a custom length that is not a whole number of seconds", () => {
   useScriptStore.getState().ensureScript("duration-fraction");
   const onValidationChange = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FormatStep
         scriptId="duration-fraction"
         onValidationChange={onValidationChange}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.click(screen.getByRole("radio", { name: "Custom" }));
   const custom = screen.getByRole("spinbutton");

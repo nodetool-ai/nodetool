@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { ClipReframe } from "../ClipReframe";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { ClipReframe } from "@nodetool-ai/timeline-editor/inspector";
 
 const clipA = makeClip({
   id: "clip_a",
@@ -33,11 +32,11 @@ function setup(playheadMs: number) {
     instance.playback.getState().seek(playheadMs);
   });
   const tree = (clip: typeof clipA) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <ClipReframe clip={clip} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const view = render(tree(clipA));
   fireEvent.click(screen.getByRole("button", { name: /smart reframe/i }));
@@ -45,6 +44,10 @@ function setup(playheadMs: number) {
 }
 
 describe("ClipReframe", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts each clip from neutral framing", () => {
     const { select } = setup(1500);
     const zoom = () => screen.getByRole("slider", { name: "Zoom" });

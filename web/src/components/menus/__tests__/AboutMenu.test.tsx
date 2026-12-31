@@ -8,21 +8,11 @@
  * - Component rendering
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AboutMenu from "../AboutMenu";
-
-// Mock MUI components
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
-  CircularProgress: () => <div data-testid="CircularProgress" />,
-  Typography: ({ children, ...props }: React.ComponentProps<"span">) => <span {...props}>{children}</span>,
-  Box: ({ children, ...props }: React.ComponentProps<"div">) => <div {...props}>{children}</div>,
-  Chip: ({ children, ...props }: React.ComponentProps<"span">) => <span data-testid="Chip" {...props}>{children}</span>,
-}));
 
 // Mock UI primitives
 jest.mock("../../ui_primitives", () => ({
@@ -97,7 +87,7 @@ jest.mock("../../../lib/env", () => ({
 }));
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 describe("AboutMenu", () => {
@@ -247,7 +237,7 @@ describe("AboutMenu", () => {
 
       expect(screen.getByText("Application")).toBeInTheDocument();
 
-      rerender(<ThemeProvider theme={mockTheme}><AboutMenu /></ThemeProvider>);
+      rerender(<ThemeRoot><AboutMenu /></ThemeRoot>);
 
       expect(screen.getByText("Application")).toBeInTheDocument();
       expect(screen.getByText("Operating system")).toBeInTheDocument();

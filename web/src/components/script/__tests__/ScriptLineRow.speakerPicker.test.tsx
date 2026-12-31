@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { ComponentProps } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import ScriptLineRow from "../ScriptLineRow";
+import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
 import {
   useScriptStore,
   type ScriptLine,
   type ScriptSpeaker
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 const SCRIPT_ID = "script-1";
 
@@ -37,7 +36,7 @@ const renderRow = (
   props: Partial<ComponentProps<typeof ScriptLineRow>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptLineRow
         scriptId={SCRIPT_ID}
         line={line()}
@@ -46,7 +45,7 @@ const renderRow = (
         readOnly={false}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const storedLine = () =>

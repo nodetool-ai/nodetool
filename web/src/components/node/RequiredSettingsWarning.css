@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-required-settings-warning-04f64d-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-required-settings-warning-04f64d-sx-2 {
+    width: 100%;
+    text-align: left;
+    text-transform: none;
+    color: var(--nt-color-warning);
+    overflow-wrap: anywhere;
+    margin-bottom: 0;
+  }
+
+  .nt-web-required-settings-warning-04f64d-sx-3 {
+    align-self: flex-start;
+  }
+}

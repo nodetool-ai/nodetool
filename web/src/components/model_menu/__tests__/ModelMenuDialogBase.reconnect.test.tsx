@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import ModelMenuDialogBase from "../shared/ModelMenuDialogBase";
 import { useImageModelMenuStore } from "../../../stores/ModelMenuStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
@@ -76,7 +75,7 @@ const renderPicker = (
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ModelMenuDialogBase<ImageModel>
             open
             onClose={jest.fn()}
@@ -92,7 +91,7 @@ const renderPicker = (
             modelType={overrides.modelType ?? "image_model"}
             selectedModel={overrides.selectedModel}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     </QueryClientProvider>
   );

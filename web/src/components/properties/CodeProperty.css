@@ -1,0 +1,72 @@
+@layer nt.editors {
+  .code-property .property-row {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+  }
+
+  .code-property .code-action-buttons {
+    position: absolute;
+    right: 0;
+    top: calc(-1 * var(--nt-space-micro));
+    opacity: 0.8;
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .code-property .code-action-buttons .nt-toolbar-icon-button,
+  .code-property .code-action-buttons .nt-icon-button {
+    margin: 0 0 0 var(--nt-space-sm);
+    padding: 0;
+  }
+
+  .code-property .code-action-buttons .nt-toolbar-icon-button svg,
+  .code-property .code-action-buttons .nt-icon-button svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .code-property .editor-wrapper {
+    position: relative;
+    height: 160px;
+    overflow: hidden;
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .code-property[data-inspector="true"] .editor-wrapper {
+    height: 320px;
+  }
+
+  .code-property .editor-wrapper:focus-within {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .code-property .editor-loading,
+  .code-property .editor-error,
+  .code-property .editor-placeholder {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .code-property .editor-placeholder {
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    font-family: var(--nt-font-mono);
+    white-space: pre-wrap;
+    overflow: hidden;
+    align-items: flex-start;
+    cursor: text;
+  }
+
+  .nt-code-inspector-action {
+    color: var(--nt-color-text);
+  }
+
+  .nt-code-inspector-action svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+}

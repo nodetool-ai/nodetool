@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Plays a storyboard an operation produced as one cut: clips in shot order,
  * held stills where a shot has no clip yet. The cards view is
@@ -15,7 +14,7 @@ import { getStoryboardId, ReadOnlyBoardLoader } from "./StoryboardWidget";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 
 const LazyStoryboardPreview = React.lazy(
-  () => import("../../storyboard/StoryboardPreview")
+  () => import("../../../editor_host/storyboard/StoryboardPreview")
 );
 
 interface StoryboardPreviewWidgetProps {

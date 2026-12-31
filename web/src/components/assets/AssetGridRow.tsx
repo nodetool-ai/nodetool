@@ -7,23 +7,12 @@ import {
 import AssetItem from "./AssetItem";
 import { colorForType } from "../../config/data_types";
 import { Asset } from "../../stores/ApiTypes";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import {
-  Box,
-  Caption,
-  EYEBROW,
-  FlexRow,
-  MOTION,
-  SPACING,
-  Text,
-  ICON_SIZE,
-  getSpacingPx,
-  snapSpacing
-} from "../ui_primitives";
+import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
+import { Box, Caption, FlexRow, SPACING, Text, getSpacingPx, snapSpacing } from "../ui_primitives";
 import useContextMenuStore from "../../stores/ContextMenuStore";
-import { useTheme } from "@mui/material/styles";
 import { assetTypeLabel } from "./assetTypeLabels";
 import { AssetGroupIcon } from "./assetGroupIcons";
+import "./AssetGridRow.css";
 
 interface AssetGridRowProps {
   index: number;
@@ -53,7 +42,6 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
     toggleGroup
   } = data;
 
-  const theme = useTheme();
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
@@ -150,21 +138,16 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
         }}
       >
         <ExpandMoreIcon
-          className="group-chevron"
-          sx={{
-            fontSize: ICON_SIZE.sm,
-            color: theme.vars.palette.text.secondary,
-            transform: isExpanded ? "none" : "rotate(-90deg)",
-            transition: MOTION.transform
-          }}
+          className={`group-chevron nt-web-asset-grid-row-9bd339-sx-1${isExpanded ? "" : " is-collapsed"}`}
         />
         <AssetGroupIcon
           group={divider.type}
-          sx={{ fontSize: ICON_SIZE.sm, color: colorForType(divider.type) }}
+          style={{ color: colorForType(divider.type) }}
+          className="nt-web-asset-grid-row-9bd339-sx-2"
         />
         <Text
           component="span"
-          sx={{ ...EYEBROW, color: theme.vars.palette.text.secondary, whiteSpace: "nowrap" }}
+          className="nt-web-asset-grid-row-9bd339-sx-3"
         >
           {t(`types.${divider.type}`, {
             defaultValue: assetTypeLabel(divider.type)
@@ -173,10 +156,7 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
         <Caption component="span" color="muted">
           {divider.count}
         </Caption>
-        <Box
-          className="divider"
-          sx={{ flex: 1, height: "1px", backgroundColor: theme.vars.palette.divider }}
-        />
+        <Box className="divider nt-web-asset-grid-row-9bd339-sx-4" />
       </FlexRow>
     );
   }

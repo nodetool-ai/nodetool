@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@emotion/react";
-import mockTheme from "../../__mocks__/themeMock";
 import Login from "../Login";
 
 let mockSso = false;
@@ -33,9 +32,9 @@ jest.mock("../../lib/runtimeConfig", () => ({
 
 const renderLogin = () =>
   render(
-    <ThemeProvider theme={mockTheme as never}>
+    <ThemeRoot>
       <Login />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("Login", () => {

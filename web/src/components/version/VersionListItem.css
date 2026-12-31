@@ -1,0 +1,43 @@
+@layer nt.editors {
+  .version-list-item--restoring {
+    opacity: 0.6;
+  }
+
+  .nt-web-version-list-item-cf81ef-sx-1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 180px;
+    display: block;
+  }
+
+  .nt-web-version-list-item-cf81ef-sx-2 {
+    padding: var(--nt-space-micro);
+  }
+
+  .nt-web-version-list-item-cf81ef-sx-3 {
+    padding: var(--nt-space-micro);
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-version-list-item-thumb {
+    flex-shrink: 0;
+  }
+
+  .nt-version-list-item-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-version-list-item-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-version-list-item-meta-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+  }
+}

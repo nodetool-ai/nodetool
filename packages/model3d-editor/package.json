@@ -1,0 +1,141 @@
+{
+  "name": "@nodetool-ai/model3d-editor",
+  "version": "0.8.21",
+  "private": true,
+  "description": "3D scene, mesh and model editing for React",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "nodetool": {
+    "layer": "F3"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    "./session": {
+      "nodetool-dev": "./src/session.ts",
+      "types": "./dist/session.d.ts",
+      "import": "./dist/session.js",
+      "default": "./dist/session.js"
+    },
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./Model3DEditor": {
+      "nodetool-dev": "./src/Model3DEditor.tsx",
+      "types": "./dist/Model3DEditor.d.ts",
+      "import": "./dist/Model3DEditor.js",
+      "default": "./dist/Model3DEditor.js"
+    },
+    "./objectFactory": {
+      "nodetool-dev": "./src/objectFactory.ts",
+      "types": "./dist/objectFactory.d.ts",
+      "import": "./dist/objectFactory.js",
+      "default": "./dist/objectFactory.js"
+    },
+    "./exportGltf": {
+      "nodetool-dev": "./src/exportGltf.ts",
+      "types": "./dist/exportGltf.d.ts",
+      "import": "./dist/exportGltf.js",
+      "default": "./dist/exportGltf.js"
+    },
+    "./isEditableModel3D": {
+      "nodetool-dev": "./src/isEditableModel3D.ts",
+      "types": "./dist/isEditableModel3D.d.ts",
+      "import": "./dist/isEditableModel3D.js",
+      "default": "./dist/isEditableModel3D.js"
+    },
+    "./ShortcutsDialog": {
+      "nodetool-dev": "./src/ShortcutsDialog.tsx",
+      "types": "./dist/ShortcutsDialog.d.ts",
+      "import": "./dist/ShortcutsDialog.js",
+      "default": "./dist/ShortcutsDialog.js"
+    },
+    "./aiRender": {
+      "nodetool-dev": "./src/aiRender.ts",
+      "types": "./dist/aiRender.d.ts",
+      "import": "./dist/aiRender.js",
+      "default": "./dist/aiRender.js"
+    },
+    "./blenderRender": {
+      "nodetool-dev": "./src/blenderRender.ts",
+      "types": "./dist/blenderRender.d.ts",
+      "import": "./dist/blenderRender.js",
+      "default": "./dist/blenderRender.js"
+    },
+    "./PropertiesPanel": {
+      "nodetool-dev": "./src/PropertiesPanel.tsx",
+      "types": "./dist/PropertiesPanel.d.ts",
+      "import": "./dist/PropertiesPanel.js",
+      "default": "./dist/PropertiesPanel.js"
+    },
+    "./ViewportHelpers": {
+      "nodetool-dev": "./src/ViewportHelpers.tsx",
+      "types": "./dist/ViewportHelpers.d.ts",
+      "import": "./dist/ViewportHelpers.js",
+      "default": "./dist/ViewportHelpers.js"
+    },
+    "./model3DToolBridge": {
+      "nodetool-dev": "./src/model3DToolBridge.ts",
+      "types": "./dist/model3DToolBridge.d.ts",
+      "import": "./dist/model3DToolBridge.js",
+      "default": "./dist/model3DToolBridge.js"
+    },
+    "./styles.css": {
+      "nodetool-dev": "./src/styles.css",
+      "types": "./dist/styles.css.d.ts",
+      "default": "./dist/styles.css"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs && node ../../scripts/build-package-css.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/model3d": "*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0",
+    "three": "^0.185.1",
+    "@react-three/fiber": "^9.6.1",
+    "@react-three/drei": "^10.7.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "@nodetool-ai/editor-host-memory": "*",
+    "@types/three": "^0.185.0",
+    "jsdom": "^26.1.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    }
+  }
+}

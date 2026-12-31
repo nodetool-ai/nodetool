@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   makeTestRuntime,
   INPUT_KEY,
@@ -37,7 +36,7 @@ const renderInput = (
   });
   const Wrapper = runtime.wrapper;
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>
         <TextInputWidget
           id="prompt"
@@ -48,7 +47,7 @@ const renderInput = (
           cameraPresets={cameraPresets}
         />
       </Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return runtime;
 };
@@ -150,7 +149,7 @@ it("writes placeholders into the shared prompt variable used by test and batch r
   );
   const Wrapper = runtime.wrapper;
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>
         <TextInputWidget
           id="prompt"
@@ -160,7 +159,7 @@ it("writes placeholders into the shared prompt variable used by test and batch r
           placeholderFieldsBinding="result"
         />
       </Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   await userEvent.click(
     screen.getByRole("button", { name: "Insert {{title}}" })

@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useChatDraftStore } from "../../../../stores/ChatDraftStore";
 
 const mockOpenProviderOnboarding = jest.fn();
@@ -112,7 +111,7 @@ describe("AssistantChatPanel", () => {
   it("shows a Connect a provider state instead of starter cards when zero language-model providers are configured", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssistantChatPanel
           chatSource="entity_assistant"
           headerTitle="Reference assistant"
@@ -121,7 +120,7 @@ describe("AssistantChatPanel", () => {
           hideWelcomeTitle
           starterPrompts={STARTERS}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("chat-panel-header")).toHaveTextContent(
@@ -150,7 +149,7 @@ describe("AssistantChatPanel", () => {
     mockProviders = [{ provider: "openai", capabilities: ["generate_message"] }];
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssistantChatPanel
           chatSource="entity_assistant"
           headerTitle="Reference assistant"
@@ -159,7 +158,7 @@ describe("AssistantChatPanel", () => {
           hideWelcomeTitle
           starterPrompts={STARTERS}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getAllByText("Reference assistant")).toHaveLength(1);

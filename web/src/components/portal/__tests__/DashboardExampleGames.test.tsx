@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import DashboardExampleGames from "../DashboardExampleGames";
 import useOnboardingStore from "../../../stores/OnboardingStore";
 
@@ -53,7 +52,7 @@ it("shows the game and opens an installed copy in play mode", async () => {
   mutate.mockImplementation((_input, callbacks) => callbacks.onSuccess({
     game: { id: "game-1", name: "Kindle", projectId: "project-1" }
   }));
-  render(<MemoryRouter><ThemeProvider theme={mockTheme}><DashboardExampleGames /></ThemeProvider></MemoryRouter>);
+  render(<MemoryRouter><ThemeRoot><DashboardExampleGames /></ThemeRoot></MemoryRouter>);
   expect(screen.getByAltText("Kindle gameplay")).toBeInTheDocument();
   expect(screen.getByText("Arrows to run · Space to jump")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Install game" }));
@@ -65,7 +64,7 @@ it("shows the game and opens an installed copy in play mode", async () => {
 });
 
 it("shows a loading skeleton while a poster loads, not a black card", () => {
-  render(<MemoryRouter><ThemeProvider theme={mockTheme}><DashboardExampleGames /></ThemeProvider></MemoryRouter>);
+  render(<MemoryRouter><ThemeRoot><DashboardExampleGames /></ThemeRoot></MemoryRouter>);
   expect(screen.getByAltText("Kindle gameplay")).toHaveAttribute("data-skeleton", "true");
 });
 
@@ -73,7 +72,7 @@ it("opens a shipped game full page in a new tab without installing it", async ()
   mutate.mockClear();
   useOnboardingStore.setState({ completedSteps: [] });
   const open = jest.spyOn(window, "open").mockReturnValue(null);
-  render(<MemoryRouter><ThemeProvider theme={mockTheme}><DashboardExampleGames /></ThemeProvider></MemoryRouter>);
+  render(<MemoryRouter><ThemeRoot><DashboardExampleGames /></ThemeRoot></MemoryRouter>);
   await userEvent.click(screen.getByRole("button", { name: "Play" }));
   expect(open).toHaveBeenCalledWith("/game/example/kindle", "_blank", "noopener,noreferrer");
   open.mockRestore();
@@ -88,10 +87,10 @@ it("opens a shipped game full page in a new tab without installing it", async ()
 
 it("offers Make a game only where the host passes the game flow", async () => {
   const onMakeGame = jest.fn();
-  const { unmount } = render(<MemoryRouter><ThemeProvider theme={mockTheme}><DashboardExampleGames /></ThemeProvider></MemoryRouter>);
+  const { unmount } = render(<MemoryRouter><ThemeRoot><DashboardExampleGames /></ThemeRoot></MemoryRouter>);
   expect(screen.queryByRole("button", { name: "Make a game" })).not.toBeInTheDocument();
   unmount();
-  render(<MemoryRouter><ThemeProvider theme={mockTheme}><DashboardExampleGames onMakeGame={onMakeGame} /></ThemeProvider></MemoryRouter>);
+  render(<MemoryRouter><ThemeRoot><DashboardExampleGames onMakeGame={onMakeGame} /></ThemeRoot></MemoryRouter>);
   await userEvent.click(screen.getByRole("button", { name: "Make a game" }));
   expect(onMakeGame).toHaveBeenCalledTimes(1);
 });

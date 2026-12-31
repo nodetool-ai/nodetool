@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 /**
  * ExecutionTree — Agent plan/execution timeline.
@@ -10,27 +9,15 @@ import { useTranslation } from "react-i18next";
  */
 
 import React, { memo, useMemo, useState, useCallback } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
+import { CheckRoundedIcon, CloseOutlinedIcon, ExpandMoreIcon, AccessTimeRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
-  BORDER_RADIUS,
   Box,
   CodeBlock,
   FlexColumn,
   FlexRow,
   LoadingSpinner,
-  MOTION,
   ProgressBar,
-  reducedMotion,
-  SPACING,
-  StatusDot,
-  Z_INDEX,
-  EYEBROW
+  StatusDot
 } from "../ui_primitives";
 import type {
   ExecutionTreeState,
@@ -41,322 +28,9 @@ import type {
 } from "../../hooks/useExecutionTreeState";
 import { formatJavaScriptForDisplay } from "../../utils/formatJavaScript";
 import { isString } from "../../utils/typePredicates";
+import "./ExecutionTree.css";
 
 type NodeStatus = "waiting" | "running" | "completed" | "failed";
-
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
-
-const treeStyles = (theme: Theme) =>
-  css({
-    fontFamily: theme.fontFamily1,
-    fontSize: "var(--fontSizeSmall)",
-    lineHeight: 1.5,
-    userSelect: "text",
-
-    ".plan-card": {
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.lg,
-      overflow: "hidden",
-      background: "transparent"
-    },
-
-    ".plan-header": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(2),
-      padding: theme.spacing(1.25, 2),
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-
-    ".plan-title": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "nowrap"
-    },
-
-    ".plan-count": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      fontVariantNumeric: "tabular-nums",
-      whiteSpace: "nowrap"
-    },
-
-    ".plan-dots": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(1.5)
-    },
-
-    ".plan-dot": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(0.5),
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "nowrap"
-    },
-
-    ".plan-body": {
-      padding: theme.spacing(2)
-    },
-
-    // ── Timeline nodes ─────────────────────────────────────────────────────
-    ".tl-item": {
-      display: "flex",
-      gap: theme.spacing(1.5),
-      position: "relative"
-    },
-
-    ".tl-rail": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      flexShrink: 0
-    },
-
-    ".tl-badge": {
-      width: 24,
-      height: 24,
-      borderRadius: BORDER_RADIUS.circle,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      flexShrink: 0,
-      zIndex: Z_INDEX.raised,
-      transition: MOTION.all,
-      ...reducedMotion({ transition: MOTION.none }),
-      "& svg": { fontSize: 14 }
-    },
-
-    ".tl-badge.completed": {
-      background: theme.vars.palette.success.main,
-      color: theme.vars.palette.success.contrastText
-    },
-
-    ".tl-badge.failed": {
-      background: theme.vars.palette.error.main,
-      color: theme.vars.palette.error.contrastText
-    },
-
-    ".tl-badge.running": {
-      background: theme.vars.palette.info.main,
-      color: theme.vars.palette.info.contrastText,
-      boxShadow: `0 0 0 4px rgb(${theme.vars.palette.info.mainChannel} / 0.2)`
-    },
-
-    ".tl-badge.waiting": {
-      background: theme.vars.palette.action.hover,
-      color: theme.vars.palette.text.disabled,
-      "&::after": {
-        content: '""',
-        width: 8,
-        height: 8,
-        borderRadius: BORDER_RADIUS.circle,
-        border: `2px solid currentColor`
-      }
-    },
-
-    ".tl-connector": {
-      width: 2,
-      flex: 1,
-      minHeight: theme.spacing(1.5),
-      background: theme.vars.palette.divider
-    },
-
-    ".tl-connector.completed": {
-      background: `rgb(${theme.vars.palette.success.mainChannel} / 0.4)`
-    },
-    ".tl-connector.running": {
-      background: `rgb(${theme.vars.palette.info.mainChannel} / 0.4)`
-    },
-    ".tl-connector.failed": {
-      background: `rgb(${theme.vars.palette.error.mainChannel} / 0.4)`
-    },
-
-    ".tl-content": {
-      flex: 1,
-      minWidth: 0,
-      paddingBottom: theme.spacing(SPACING.lg)
-    },
-
-    ".tl-item.last > .tl-content": {
-      paddingBottom: 0
-    },
-
-    ".tl-row": {
-      display: "flex",
-      alignItems: "flex-start",
-      gap: theme.spacing(1),
-      minHeight: 24
-    },
-
-    ".tl-row-main": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(1),
-      flex: 1,
-      minWidth: 0,
-      textAlign: "left"
-    },
-
-    ".tl-row-main.clickable": {
-      cursor: "pointer",
-      "&:hover .tl-name": {
-        textDecoration: "underline",
-        textDecorationColor: theme.vars.palette.text.secondary,
-        textUnderlineOffset: "2px"
-      },
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: 2,
-        borderRadius: BORDER_RADIUS.xs
-      }
-    },
-
-    ".tl-name": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-
-    ".tl-name.running": {
-      color: theme.vars.palette.text.primary,
-      fontWeight: 500
-    },
-
-    ".tl-name.waiting": {
-      color: theme.vars.palette.text.disabled
-    },
-
-    ".tl-name.failed": {
-      color: theme.vars.palette.error.main
-    },
-
-    ".tl-chevron": {
-      fontSize: 14,
-      color: theme.vars.palette.text.disabled,
-      flexShrink: 0,
-      transition: MOTION.transform,
-      ...reducedMotion({ transition: MOTION.none }),
-      "&.collapsed": { transform: "rotate(-90deg)" }
-    },
-
-    ".tl-meta": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(0.5),
-      flexShrink: 0,
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      fontVariantNumeric: "tabular-nums",
-      whiteSpace: "nowrap",
-      "& svg": { fontSize: 11 }
-    },
-
-    ".tl-meta.running": {
-      fontFamily: theme.fontFamily1,
-      color: theme.vars.palette.info.main
-    },
-
-    ".tl-meta.waiting": {
-      fontFamily: theme.fontFamily1,
-      color: theme.vars.palette.text.disabled
-    },
-
-    ".tl-detail": {
-      marginTop: theme.spacing(SPACING.micro),
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      lineHeight: 1.6,
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word"
-    },
-
-    ".tl-detail.error": {
-      color: theme.vars.palette.error.main
-    },
-
-    ".tl-children": {
-      marginTop: theme.spacing(1.5)
-    },
-
-    // ── Planning trace ─────────────────────────────────────────────────────
-    ".planning-log": {
-      display: "flex",
-      flexDirection: "column",
-      marginBottom: theme.spacing(1)
-    },
-
-    ".planning-phase": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      textTransform: "capitalize",
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "nowrap"
-    },
-
-    ".planning-content": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-
-    // ── Step inspector ─────────────────────────────────────────────────────
-    ".tl-inspector": {
-      marginTop: theme.spacing(1),
-      padding: theme.spacing(1, 1.5),
-      borderLeft: `2px solid ${theme.vars.palette.divider}`,
-      background: `${theme.vars.palette.action.hover}`,
-      borderRadius: `0 ${BORDER_RADIUS.sm} ${BORDER_RADIUS.sm} 0`,
-      fontSize: "var(--fontSizeSmall)",
-      lineHeight: 1.5,
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(1)
-    },
-
-    ".tl-inspector-section": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro)
-    },
-
-    ".tl-inspector-label": {
-      color: theme.vars.palette.text.secondary,
-      ...EYEBROW,
-    },
-
-    ".tl-inspector-body": {
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word",
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmall)"
-    },
-
-    ".tl-inspector-tool": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(0.5, 0),
-      borderTop: `1px dashed ${theme.vars.palette.divider}`,
-      "&:first-of-type": { borderTop: "none" }
-    },
-
-    ".tl-inspector-error": {
-      color: theme.vars.palette.error.main
-    }
-  });
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -771,8 +445,6 @@ interface ExecutionTreeProps {
 
 const ExecutionTree: React.FC<ExecutionTreeProps> = ({ state, onToggleTask }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const rootStyles = useMemo(() => treeStyles(theme), [theme]);
 
   const counts = useMemo(() => {
     const c = { completed: 0, running: 0, waiting: 0, failed: 0 };
@@ -787,7 +459,7 @@ const ExecutionTree: React.FC<ExecutionTreeProps> = ({ state, onToggleTask }) =>
   const progressPct = total > 0 ? (counts.completed / total) * 100 : 0;
 
   return (
-    <div css={rootStyles}>
+    <div className="nt-execution-tree">
       {/* Planning trace is a live indicator — only keep it on screen while
           planning is still running. Once planning is complete, the plan
           timeline below is the durable representation. */}
@@ -798,7 +470,7 @@ const ExecutionTree: React.FC<ExecutionTreeProps> = ({ state, onToggleTask }) =>
         <div className="plan-card">
           <FlexRow className="plan-header" align="center" gap={2}>
             <span className="plan-title">{t("screen_editor.executionPlan")}</span>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box className="nt-web-execution-tree-f2a1d9-sx-1">
               <ProgressBar
                 value={progressPct}
                 showValue={false}
@@ -829,7 +501,7 @@ const ExecutionTree: React.FC<ExecutionTreeProps> = ({ state, onToggleTask }) =>
               )}
               {counts.waiting > 0 && (
                 <span className="plan-dot">
-                  <StatusDot sx={{ bgcolor: "action.disabled" }} />
+                  <StatusDot className="nt-web-execution-tree-f2a1d9-sx-2" />
                   {counts.waiting}
                 </span>
               )}

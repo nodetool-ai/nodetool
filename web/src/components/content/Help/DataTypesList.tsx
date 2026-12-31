@@ -1,7 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import { useMemo, type SyntheticEvent } from "react";
+import { type SyntheticEvent } from "react";
 
 import {
   Caption,
@@ -14,6 +11,7 @@ import {
 } from "../../ui_primitives";
 import { DataType } from "../../../config/data_types";
 import { IconForType } from "../../../config/IconForType";
+import "./DataTypesList.css";
 
 interface DataTypesListProps {
   title: string;
@@ -28,26 +26,8 @@ const DataTypesList = ({
   expanded,
   onChange
 }: DataTypesListProps) => {
-  const theme = useTheme();
-
-  const cssStyles = useMemo(() => css({
-    "&": {
-      padding: `0 ${getSpacingPx(SPACING.md)} 0 0`,
-      backgroundColor: "transparent"
-    },
-    ".datatype-list": {
-      padding: getSpacingPx(SPACING.xl),
-      height: "500px",
-      overflowY: "auto"
-    },
-    ".help-item": {
-      padding: `${getSpacingPx(SPACING.md)} 0`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    }
-  }), [theme]);
-
   return (
-    <div className="datatypes" css={cssStyles}>
+    <div className="datatypes nt-web-data-types-list-9d24e9-css-styles">
       <CollapsibleSection
         title={
           <Text size="small" color="secondary">
@@ -60,7 +40,7 @@ const DataTypesList = ({
         }}
         compact
       >
-        <FlexColumn className="datatype-list" sx={{ height: "100%", overflowY: "auto" }}>
+        <FlexColumn className="datatype-list nt-web-data-types-list-9d24e9-sx-1">
           {dataTypes.map((type) => (
             <FlexRow
               key={type.value}
@@ -86,27 +66,20 @@ const DataTypesList = ({
               />
               <FlexColumn
                 gap={0}
-                sx={{
-                  minWidth: "180px",
-                  wordBreak: "break-word",
-                  color: theme.vars.palette.text.primary
-                }}
+                className="nt-web-data-types-list-9d24e9-sx-2"
               >
                 {type.namespace && (
-                  <Caption color="secondary" sx={{ width: "100%" }}>
+                  <Caption color="secondary" className="nt-web-data-types-list-9d24e9-sx-3">
                     {type.namespace}
                   </Caption>
                 )}
-                <Text size="small" sx={{ width: "100%" }}>
+                <Text size="small" className="nt-web-data-types-list-9d24e9-sx-3">
                   {type.name}
                 </Text>
               </FlexColumn>
               <Text
                 size="small"
-                sx={{
-                  color: theme.vars.palette.text.secondary,
-                  flex: 1
-                }}
+                className="nt-web-data-types-list-9d24e9-sx-4"
               >
                 {type.description}
               </Text>

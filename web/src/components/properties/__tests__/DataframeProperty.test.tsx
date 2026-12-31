@@ -1,17 +1,6 @@
 import { render, screen } from "@testing-library/react";
 
 // Mocks
-jest.mock("../../themes/ThemeNodetool", () => ({
-  __esModule: true,
-  default: {
-    palette: {},
-    fontSizeNormal: "",
-    fontFamily1: "",
-    fontFamily2: "",
-    fontSizeSmall: "",
-    fontSizeSmaller: ""
-  }
-}));
 jest.mock("../../../config/data_types", () => ({}));
 jest.mock("../../../contexts/NodeContext", () => ({
   useNodes: jest.fn((selector) => {
@@ -35,72 +24,6 @@ jest.mock("../../node/ColumnsManager", () => ({
 jest.mock("../DataframeEditorModal", () => ({
   __esModule: true,
   default: () => <div data-testid="dataframe-editor-modal" />
-}));
-
-// Mock the MUI theme hook
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => ({
-    palette: {
-      mode: "dark",
-      common: {
-        white: "#fff",
-        black: "#000"
-      },
-      grey: {
-        0: "#ffffff",
-        100: "#f5f5f5",
-        400: "#bdbdbd",
-        500: "#9e9e9e",
-        600: "#757575",
-        800: "#424242",
-        900: "#212121"
-      }
-    },
-    vars: {
-      palette: {
-        grey: {
-          0: "#ffffff",
-          100: "#f5f5f5",
-          400: "#bdbdbd",
-          500: "#9e9e9e",
-          600: "#757575",
-          800: "#424242",
-          900: "#212121"
-        },
-        primary: {
-          main: "#1976d2",
-          light: "#42a5f5",
-          mainChannel: "25, 118, 210"
-        },
-        action: {
-          hover: "rgba(0, 0, 0, 0.04)",
-          selected: "rgba(0, 0, 0, 0.08)"
-        },
-        divider: "rgba(255, 255, 255, 0.12)",
-        error: { main: "#f44336" },
-        Paper: { overlay: "rgba(0, 0, 0, 0.2)" },
-        text: {
-          primary: "#fff",
-          secondary: "#bdbdbd"
-        },
-        common: {
-          white: "#fff",
-          black: "#000"
-        },
-        background: {
-          paper: "#424242",
-          default: "#303030"
-        }
-      }
-    },
-    fontFamily1: "Arial",
-    fontFamily2: "Arial",
-    fontSizeSmaller: "var(--fontSizeSmaller)",
-    fontSizeNormal: "14px",
-    fontSizeSmall: "12px",
-    spacing: (value: number) => `${value * 8}px`
-  })
 }));
 
 import DataframeProperty from "../DataframeProperty";

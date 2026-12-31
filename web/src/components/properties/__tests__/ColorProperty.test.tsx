@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../inputs/ColorPicker", () => ({
   __esModule: true,
@@ -11,7 +10,7 @@ import ColorProperty from "../ColorProperty";
 
 const renderColor = (value: unknown) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ColorProperty
         property={
           {
@@ -25,7 +24,7 @@ const renderColor = (value: unknown) =>
         nodeId="node1"
         nodeType="test.node"
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ColorProperty", () => {

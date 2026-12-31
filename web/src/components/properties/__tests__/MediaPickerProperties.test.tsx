@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockVideoConstraints = jest.fn();
 const mockImageConstraints = jest.fn();
@@ -34,7 +33,7 @@ const props = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const renderIn = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 /** Open the chip popover and read back the options it offers. */
 const openMenu = () => {

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { useState, type ComponentProps } from "react";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameEditorShell from "../GameEditorShell";
 import { createGamePanelRegistry } from "../panelRegistry";
 import { createGamePanelLayoutStore } from "../../../../stores/game/GamePanelLayoutStore";
@@ -19,9 +18,9 @@ function Shell(props: Omit<ComponentProps<typeof GameEditorShell>, "layoutStore"
     result.register({ id: "viewport", title: "Viewport", icon: null, dimensions: ["2d", "3d"], defaultRegion: "viewport" });
     return result;
   });
-  return <ThemeProvider theme={mockTheme}><GameEditorShell {...props} layoutStore={store} registry={registry}
+  return <ThemeRoot><GameEditorShell {...props} layoutStore={store} registry={registry}
     status={{ tick: 0, score: 0, won: false, backend: "Test" }}
-    panels={[{ id: "viewport", keyboardScope: true, node: <button>Editor canvas</button> }]} /></ThemeProvider>;
+    panels={[{ id: "viewport", keyboardScope: true, node: <button>Editor canvas</button> }]} /></ThemeRoot>;
 }
 
 function toolbar(playSession = false): ComponentProps<typeof GameEditorShell>["toolbar"] {

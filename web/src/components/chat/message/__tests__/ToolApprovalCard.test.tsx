@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AccountSpendNotice } from "@nodetool-ai/protocol";
 import ToolApprovalCard from "../ToolApprovalCard";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const onResolve = jest.fn();
 
@@ -22,7 +21,7 @@ interface CardProps {
 
 const renderCard = (overrides: CardProps = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ToolApprovalCard
         approvalId="appr_1"
         toolName={overrides.toolName ?? "execute_code"}
@@ -40,7 +39,7 @@ const renderCard = (overrides: CardProps = {}) =>
         accountSpendNotice={overrides.accountSpendNotice}
         onResolve={onResolve}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

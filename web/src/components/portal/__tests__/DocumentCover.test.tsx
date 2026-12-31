@@ -3,11 +3,10 @@
  * so nothing starts before the card is on screen, and a file that cannot be
  * drawn leaves its type's icon.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useAssetStore } from "../../../stores/AssetStore";
 import type { ProjectDocument } from "../../projects/projectStatus";
 import DocumentCover, { type CoverSource } from "../DocumentCover";
@@ -43,9 +42,9 @@ const renderCover = (source: CoverSource) =>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentCover source={source} icon={<svg data-testid="type-icon" />} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

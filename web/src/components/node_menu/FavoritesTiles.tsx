@@ -1,14 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ConfirmDialog, EmptyState, Tooltip, Text, ToolbarIconButton, thinScrollbarStyles, Box, MOTION, BORDER_RADIUS, FONT_WEIGHT, SPACING, getSpacingPx } from "../ui_primitives";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import ClearIcon from "@mui/icons-material/Clear";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { ConfirmDialog, EmptyState, Tooltip, Text, ToolbarIconButton, Box } from "../ui_primitives";
+import { CloseOutlinedIcon as CloseIcon, ClearIcon } from "@nodetool-ai/ui/icons";
 import { NOTIFICATION_TIMEOUT_MEDIUM, NOTIFICATION_TIMEOUT_SHORT } from "../../config/constants";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import useMetadataStore from "../../stores/MetadataStore";
@@ -16,119 +11,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import usePendingNodeCreateStore from "../../stores/PendingNodeCreateStore";
 import { useNodeTileDrag } from "../../hooks/nodes/useNodeTileDrag";
 import { useFavoriteNodesStore } from "../../stores/FavoriteNodesStore";
-
-const tooltipHintStyle: CSSProperties = {
-  fontSize: "var(--fontSizeSmaller)",
-  opacity: 0.75,
-  marginTop: getSpacingPx(SPACING.xs)
-};
-
-const tileStyles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      width: "100%",
-      height: "fit-content",
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.md)}`,
-      boxSizing: "border-box"
-    },
-    ".tiles-header": {
-      marginBottom: getSpacingPx(SPACING.xs),
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: `0 ${getSpacingPx(SPACING.xs)}`
-    },
-    ".tiles-container": {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(116px, 1fr))",
-      gridAutoRows: "1fr",
-      gap: getSpacingPx(SPACING.sm),
-      alignContent: "start",
-      overflowY: "auto",
-      padding: getSpacingPx(SPACING.micro),
-      ...thinScrollbarStyles(theme),
-    },
-    ".favorite-tile": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.sm)}`,
-      borderRadius: BORDER_RADIUS.md,
-      cursor: "pointer",
-      position: "relative",
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: `${MOTION.background}, ${MOTION.border}`,
-      minHeight: "30px",
-      background: theme.vars.palette.background.paper,
-      "&::before": {
-        content: '""',
-        position: "absolute",
-        inset: 0,
-        borderRadius: "inherit",
-        background: `linear-gradient(180deg, ${theme.vars.palette.action.hover}, transparent 80%)`,
-        opacity: 0,
-        transition: `opacity ${MOTION.slow}`,
-        pointerEvents: "none"
-      },
-      "&:hover": {
-        borderColor: theme.vars.palette.primary.main,
-        background: theme.vars.palette.action.hover
-      },
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: -2
-      }
-    },
-    ".tile-label": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: FONT_WEIGHT.semibold,
-      textAlign: "center",
-      lineHeight: 1.3,
-      color: theme.vars.palette.text.primary,
-      opacity: 0.8,
-      transition: `opacity ${MOTION.slow}`,
-      maxWidth: "100%",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical"
-    },
-    ".clear-button": {
-      padding: getSpacingPx(SPACING.xs),
-      minWidth: 0,
-      color: theme.vars.palette.text.secondary,
-      "&:hover": {
-        color: theme.vars.palette.text.primary,
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    },
-    ".unfavorite-btn": {
-      position: "absolute",
-      top: "4px",
-      right: "4px",
-      padding: getSpacingPx(SPACING.micro),
-      minWidth: 0,
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`,
-      color: theme.vars.palette.text.secondary,
-      "&:hover": {
-        color: theme.vars.palette.warning.main,
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    },
-    ".favorite-tile:hover .unfavorite-btn": {
-      opacity: 1
-    },
-    // Touch devices have no hover; keep the unfavorite button reachable.
-    "@media (pointer: coarse)": {
-      ".unfavorite-btn": { opacity: 1 }
-    }
-  });
+import "./FavoritesTiles.css";
 
 interface FavoritesTilesProps {
   /**
@@ -146,8 +29,6 @@ const FavoritesTiles = memo(function FavoritesTiles({
   hideHeader = false
 }: FavoritesTilesProps = {}) {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const memoizedStyles = useMemo(() => tileStyles(theme), [theme]);
 
   const { favorites, removeFavorite, clearFavorites } = useFavoriteNodesStore(
     useShallow((state) => ({
@@ -254,7 +135,7 @@ const FavoritesTiles = memo(function FavoritesTiles({
       return null;
     }
     return (
-      <Box css={memoizedStyles}>
+      <Box className="nt-favorites-tiles">
         {!hideHeader && (
           <div className="tiles-header">
             <Text size="normal" weight={600}>
@@ -272,7 +153,7 @@ const FavoritesTiles = memo(function FavoritesTiles({
   }
 
   return (
-    <Box css={memoizedStyles}>
+    <Box className="nt-favorites-tiles">
       {!hideHeader && (
         <div className="tiles-header">
           <Text size="normal" weight={600}>
@@ -300,7 +181,7 @@ const FavoritesTiles = memo(function FavoritesTiles({
               title={
                 <div>
                   <div>{displayName}</div>
-                  <div style={tooltipHintStyle}>
+                  <div className="nt-favorites-tiles-tooltip-hint">
                     {t("i18n-next50-node-menu.common.placeHint")}
                   </div>
                 </div>

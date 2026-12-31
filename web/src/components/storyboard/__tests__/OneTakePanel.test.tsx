@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { OneTakeDirection, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
@@ -13,7 +12,7 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 jest.mock(
-  "../OneTakeRenderDialog",
+  "../../../editor_host/storyboard/OneTakeRenderDialog",
   () => ({
     __esModule: true,
     default: ({ open, boardId }: { open: boolean; boardId: string }) =>
@@ -60,9 +59,9 @@ jest.mock("../../properties/VideoModelSelect", () => ({
   )
 }));
 
-import OneTakePanel from "../OneTakePanel";
+import OneTakePanel from "../../../editor_host/storyboard/OneTakePanel";
 import { useLastModelStore } from "../../../stores/lastModelStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-one-take";
 
@@ -129,9 +128,9 @@ const stored = (): OneTakeDirection | undefined =>
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OneTakePanel boardId={BOARD} onClose={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const compiled = () =>

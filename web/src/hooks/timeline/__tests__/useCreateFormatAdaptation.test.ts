@@ -15,16 +15,16 @@ jest.mock("../../../trpc/client", () => ({
 jest.mock("../../../stores/WorkspaceTabsStore", () => ({
   useWorkspaceTabsStore: { getState: () => ({ openTab: jest.fn() }) }
 }));
-jest.mock("../../../stores/storyboard/timelineSync", () => ({
+jest.mock("../../../hooks/useTimelineSequence", () => ({
   invalidateTimelineGetQuery: jest.fn()
 }));
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
   useTimelineStoreApi: jest.fn()
 }));
 
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
-import { persistFormatAdaptationsDetailed } from "../useCreateFormatAdaptation";
+import { persistFormatAdaptationsDetailed } from "../../../editor_host/timeline/hooks/useCreateFormatAdaptation";
 
 const track = makeTrack({ id: "t1", name: "V", index: 0 });
 const clip = makeClip({

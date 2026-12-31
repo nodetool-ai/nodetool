@@ -1,9 +1,7 @@
+import { ThemeRoot, ToolbarIconButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import { ToolbarIconButton } from "../ToolbarIconButton";
-import mockTheme from "../../../__mocks__/themeMock";
 
-import SaveIcon from "@mui/icons-material/Save";
+import { SaveIcon } from "@nodetool-ai/ui/icons";
 
 describe("ToolbarIconButton", () => {
   const mockOnClick = jest.fn();
@@ -14,13 +12,13 @@ describe("ToolbarIconButton", () => {
 
   it("renders with icon and tooltip", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("SaveIcon")).toBeInTheDocument();
@@ -29,13 +27,13 @@ describe("ToolbarIconButton", () => {
 
   it("calls onClick when clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -44,13 +42,13 @@ describe("ToolbarIconButton", () => {
 
   it("applies nodrag class by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("nodrag");
@@ -58,14 +56,14 @@ describe("ToolbarIconButton", () => {
 
   it("does not apply nodrag class when nodrag is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           onClick={mockOnClick}
           nodrag={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).not.toHaveClass("nodrag");
@@ -73,14 +71,14 @@ describe("ToolbarIconButton", () => {
 
   it("applies active class when active is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           onClick={mockOnClick}
           active={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("active");
@@ -88,26 +86,26 @@ describe("ToolbarIconButton", () => {
 
   it("reports an on/off toggle with aria-pressed", () => {
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton icon={<SaveIcon />} tooltip="Wrap" active={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveAttribute("aria-pressed", "false");
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton icon={<SaveIcon />} tooltip="Wrap" active />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("leaves aria-pressed off a plain command or a button that opens something", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton icon={<SaveIcon />} tooltip="Save" />
         <ToolbarIconButton icon={<SaveIcon />} tooltip="More" active aria-expanded />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     for (const button of screen.getAllByRole("button")) {
       expect(button).not.toHaveAttribute("aria-pressed");
@@ -116,14 +114,14 @@ describe("ToolbarIconButton", () => {
 
   it("is disabled when disabled prop is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           onClick={mockOnClick}
           disabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toBeDisabled();
@@ -131,14 +129,14 @@ describe("ToolbarIconButton", () => {
 
   it("applies custom className", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           onClick={mockOnClick}
           className="custom-class"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("custom-class");
@@ -146,7 +144,7 @@ describe("ToolbarIconButton", () => {
 
   it("keeps its name when a shortcut tooltip opens", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
@@ -154,7 +152,7 @@ describe("ToolbarIconButton", () => {
           delay={0}
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.mouseOver(screen.getByRole("button"));
@@ -163,9 +161,9 @@ describe("ToolbarIconButton", () => {
   });
   it("shows its tooltip on hover while disabled", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton icon={<SaveIcon />} tooltip="Save" delay={0} disabled />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button", { name: "Save" });
@@ -176,7 +174,7 @@ describe("ToolbarIconButton", () => {
 
   it("shows disabledReason instead of the tooltip while disabled", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
@@ -184,7 +182,7 @@ describe("ToolbarIconButton", () => {
           disabled
           disabledReason="No unsaved changes"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button", { name: "Save" });
@@ -196,14 +194,14 @@ describe("ToolbarIconButton", () => {
 
   it("ignores disabledReason while enabled", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           delay={0}
           disabledReason="No unsaved changes"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.mouseOver(screen.getByRole("button", { name: "Save" }));
@@ -211,19 +209,19 @@ describe("ToolbarIconButton", () => {
   });
   it("shows the button spinner in place of the icon while loading", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<SaveIcon />}
           tooltip="Save"
           loading
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button", { name: "Save" });
     expect(screen.queryByTestId("SaveIcon")).not.toBeInTheDocument();
-    expect(button.querySelector(".MuiCircularProgress-root")).not.toBeNull();
+    expect(button).toContainElement(screen.getByRole("progressbar"));
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
   });

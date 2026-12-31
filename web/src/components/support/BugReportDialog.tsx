@@ -11,22 +11,7 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { MAX_BUG_REPORT_BUNDLE_BYTES } from "@nodetool-ai/protocol/api-schemas/bug-reports.js";
-import {
-  AlertBanner,
-  Caption,
-  Checkbox,
-  Dialog,
-  EditorButton,
-  ExternalLink,
-  FlexColumn,
-  FlexRow,
-  SectionHeader,
-  Text,
-  TextInput,
-  UploadButton,
-  BORDER_RADIUS,
-  SPACING
-} from "../ui_primitives";
+import { AlertBanner, Caption, Checkbox, Dialog, EditorButton, ExternalLink, FlexColumn, FlexRow, SectionHeader, Text, TextInput, UploadButton, SPACING } from "../ui_primitives";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import useLogsStore from "../../stores/LogStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -55,6 +40,7 @@ import {
   type BundleFile,
   type BundleSection
 } from "../../utils/bugReportBundle";
+import "./BugReportDialog.css";
 
 const GITHUB_ISSUE_URL = "https://github.com/nodetool-ai/nodetool/issues/new";
 
@@ -544,12 +530,7 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
                 <FlexColumn
                   key={section.id}
                   gap={SPACING.xs}
-                  sx={{
-                    border: "1px solid",
-                    borderColor: "divider",
-                    borderRadius: BORDER_RADIUS.md,
-                    p: SPACING.md
-                  }}
+                  className="nt-web-bug-report-dialog-4093e5-sx-1"
                 >
                   <FlexRow
                     align="center"
@@ -603,16 +584,7 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
                       component="pre"
                       size="small"
                       family="secondary"
-                      sx={{
-                        m: 0,
-                        p: SPACING.xs,
-                        maxHeight: 220,
-                        overflow: "auto",
-                        whiteSpace: "pre-wrap",
-                        wordBreak: "break-word",
-                        bgcolor: "background.default",
-                        borderRadius: BORDER_RADIUS.sm
-                      }}
+                      className="nt-web-bug-report-dialog-4093e5-sx-2"
                     >
                       {section.content}
                     </Text>
@@ -635,7 +607,7 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
             iconVariant="file"
             nodrag={false}
             onFileSelect={handleAttach}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-bug-report-dialog-4093e5-sx-3"
           />
           {attachments.map(({ id, file }) => (
             <FlexRow key={id} align="center" gap={SPACING.sm}>

@@ -14,13 +14,14 @@ try {
   // Use the same web render entry and instrument exclusions as P1's DSP oracle.
   const entry = path.join(work, 'web-render.mjs');
   await build({
-    entryPoints: [path.join(repo, 'web/src/components/timeline/render/renderAudio.ts')],
+    entryPoints: [path.join(repo, 'packages/timeline-editor/src/components/render/renderAudio.ts')],
     outfile: entry, bundle: true, platform: 'node', format: 'esm',
     alias: { '@nodetool-ai/timeline': path.join(repo, 'packages/timeline/src/index.ts') },
     plugins: [{ name: 'no-instruments', setup(b) {
-      b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|liveDevice)$/ }, args =>
+      b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|fablesynthDevices|liveDevice)(?:\.js)?$/ }, args =>
         ({ path: args.path, namespace: 'out-of-scope' }));
       b.onLoad({ filter: /.*/, namespace: 'out-of-scope' }, () => ({ contents: `
+        export const fablesynthDevices = {};
         export const liveDeviceFactory = () => undefined;
         export const usesFableFx = () => false;
         export const preloadFableFx = async () => {};
@@ -34,14 +35,19 @@ try {
   const { renderTimelineAudio } = await import(pathToFileURL(entry));
   const document = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   const sources = new Map(document.clips.map(clip => [clip.id, clip.audioPath || clip.mediaPath]));
-  globalThis.fetch = async url => {
-    assert.ok(sources.has(url), `Unexpected audio fetch: ${url}`);
-    return new Response(fs.readFileSync(sources.get(url)));
+  const media = {
+    async readBytes(source) {
+      const url = typeof source === 'string' ? source : source.uri;
+      assert.ok(sources.has(url), `Unexpected audio read: ${url}`);
+      const bytes = fs.readFileSync(sources.get(url));
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    }
   };
   const reference = await renderTimelineAudio({
     ...document, sampleRate: 48000,
     clips: document.clips.map(clip => ({ ...clip, currentAssetId: clip.id })),
-    resolveUrl: async id => id
+    resolveUrl: async id => id,
+    media
   });
   assert.ok(reference, 'web must render audio');
   const output = path.join(work, 'native.f32');

@@ -6,12 +6,12 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeClip, makeTrack, parseClipFadeShape } from '../../../../../packages/timeline/src/index';
-import { createTimelineStore, useTimelineStore } from '../../../../../web/src/stores/timeline/TimelineStore';
-import { createTimelineInstance, TimelineProvider } from '../../../../../web/src/stores/timeline/TimelineInstance';
-import { maxFadeMs, useClipFade } from '../../../../../web/src/components/timeline/Tracks/useClipFade';
-import { CLIP_FADE_SHAPE_LABELS, CLIP_FADE_SHAPE_HINTS, CLIP_FADE_SHAPE_OPTIONS } from '../../../../../web/src/components/timeline/fadeShapes';
-import { CLIP_AUDIO_EFFECT_TYPES, CLIP_AUDIO_KNOBS, formatKnob } from '../../../../../web/src/components/timeline/Inspector/clipAudioEffectKnobs';
-import { parseSeconds } from '../../../../../web/src/components/timeline/Inspector/InspectorPrimitives.helpers';
+import { createTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineStore';
+import { createTimelineInstance, TimelineProvider, useTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineInstance';
+import { maxFadeMs, useClipFade } from '../../../../../packages/timeline-editor/src/components/Tracks/useClipFade';
+import { CLIP_FADE_SHAPE_LABELS, CLIP_FADE_SHAPE_HINTS, CLIP_FADE_SHAPE_OPTIONS } from '../../../../../packages/timeline-editor/src/components/fadeShapes';
+import { CLIP_AUDIO_EFFECT_TYPES, CLIP_AUDIO_KNOBS, formatKnob } from '../../../../../packages/timeline-editor/src/components/Inspector/clipAudioEffectKnobs';
+import { parseSeconds } from '../../../../../packages/timeline-editor/src/components/Inspector/InspectorPrimitives.helpers';
 
 function native(requests: readonly unknown[]): unknown[] {
   const binary = process.env.NT_CLIP_AUDIO;
@@ -91,8 +91,8 @@ describe('clip audio against the web editor', () => {
   });
 
   it('matches JSON written by the real ClipAudioEffects controls', async () => {
-    const { ClipAudioEffects } = await import('../../../../../web/src/components/timeline/Inspector/ClipAudioEffects');
-    const { openPersistedFold } = await import('../../../../../web/src/components/timeline/Inspector/usePersistedFold');
+    const { ClipAudioEffects } = await import('../../../../../packages/timeline-editor/src/components/Inspector/ClipAudioEffects');
+    const { openPersistedFold } = await import('../../../../../packages/timeline-editor/src/components/Inspector/usePersistedFold');
     const { ThemeProvider } = await import('@mui/material/styles');
     const { default: theme } = await import('../../../../../web/src/__mocks__/themeMock');
     const { default: i18next } = await import('i18next');

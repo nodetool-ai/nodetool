@@ -7,7 +7,7 @@ import {
   formatPan,
   panValueText,
   parseDb
-} from "../faderTaper";
+} from "@nodetool-ai/timeline-editor/daw";
 
 describe("fader taper", () => {
   it("maps the ends and unity", () => {

@@ -1,3 +1,4 @@
+@layer app {
 /*
  * Styles for the custom on-screen keyboard (OnScreenKeyboard.tsx). The class
  * names (.hg-theme-default, .hg-row, .hg-button, data-skbtn, hg-pressed) keep
@@ -6,8 +7,8 @@
  */
 .hg-theme-default {
   background: var(--palette-grey-900);
-  padding: var(--spacing-sm);
-  border-radius: var(--rounded-lg);
+  padding: var(--nt-space-sm);
+  border-radius: var(--nt-radius-lg);
   box-sizing: border-box;
   width: 100%;
   user-select: none;
@@ -18,11 +19,11 @@
 }
 
 .hg-theme-default .hg-row:not(:last-child) {
-  margin-bottom: var(--spacing-sm);
+  margin-bottom: var(--nt-space-sm);
 }
 
 .hg-theme-default .hg-row .hg-button:not(:last-child) {
-  margin-right: var(--spacing-sm);
+  margin-right: var(--nt-space-sm);
 }
 
 .hg-theme-default .hg-button {
@@ -31,21 +32,21 @@
   justify-content: center;
   flex-grow: 1;
   box-sizing: border-box;
-  border-radius: var(--rounded-sm);
+  border-radius: var(--nt-radius-sm);
   cursor: pointer;
 }
 
 .keyboard-view {
-  /* background-color: var(--palette-background-default); */
+  /* background-color: var(--nt-color-bg); */
   background-color: transparent;
   padding: .5em;
-  border-radius: var(--rounded-lg);
+  border-radius: var(--nt-radius-lg);
   box-shadow: 0 0 10px 0 rgba(0, 0, 0, 0.1);
 }
 .keyboard-view .hg-button {
   min-width: 32px;
   height: 42px;
-  font-size: var(--fontSizeNormal);
+  font-size: var(--nt-font-size-body);
 }
 
 .keyboard-view .hg-row {
@@ -63,10 +64,10 @@
   border: 0;
 }
 .hg-theme-default .hg-button span {
-  font-size: var(--fontSizeBig);
+  font-size: var(--nt-font-size-title);
 }
 .hg-theme-default .has-shortcut.hg-pressed {
-  color: var(--palette-grey-0) !important;
+  color: var(--palette-grey-0);
 }
 .hg-theme-default .hg-button.has-shortcut-inactive {
   background: var(--palette-grey-700);
@@ -76,7 +77,7 @@
 }
 
 .hg-theme-default .hg-button.has-shortcut {
-  background-color: var(--palette-primary-main);
+  background-color: var(--nt-color-primary);
   color: var(--palette-grey-900);
   pointer-events: all;
   opacity: 1;
@@ -87,9 +88,9 @@
 }
 .hg-theme-default .hg-button.hg-activeButton.has-shortcut {
   color: var(--palette-grey-1000);
-  background: var(--palette-primary-main);
-  /* color: var(--palette-text-primary); */
-  border: 2px solid var(--palette-primary-main);
+  background: var(--nt-color-primary);
+  /* color: var(--nt-color-text); */
+  border: 2px solid var(--nt-color-primary);
   box-shadow: 0 0 3px var(--palette-grey-900);
 }
 .hg-theme-default .hg-button.has-shortcut:hover {
@@ -104,7 +105,7 @@
   pointer-events: none;
 }
 .hg-theme-default .hg-button.never-shortcut.hg-pressed {
-  color: var(--palette-grey-900) !important;  
+  color: var(--palette-grey-900);
 }
 /* Modifier key widths */
 .keyboard-view .hg-button[data-skbtn="control"],
@@ -118,4 +119,4 @@
   flex: 1 0 320px;
   max-width: none;
 }
-
+}

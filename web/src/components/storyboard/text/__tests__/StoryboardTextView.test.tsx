@@ -1,6 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { $createParagraphNode, $createRangeSelection, $createTextNode, $getRoot, $isElementNode, $setSelection, ParagraphNode, type LexicalEditor } from "lexical";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
@@ -9,11 +9,10 @@ import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import type { Entity, Screenplay } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
-import StoryboardTextView from "../StoryboardTextView";
-import { StoryboardTextPlugin } from "../StoryboardTextPlugin";
-import { StoryboardLineNode, StoryboardTokenNode } from "../storyboardTextNodes";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
+import StoryboardTextView from "../../../../editor_host/storyboard/text/StoryboardTextView";
+import { StoryboardTextPlugin } from "../../../../editor_host/storyboard/text/StoryboardTextPlugin";
+import { StoryboardLineNode, StoryboardTokenNode } from "../../../../editor_host/storyboard/text/storyboardTextNodes";
 
 const mockEntities: Entity[] = [
   { type: "entity", id: "e0000000000000000000000000000001", kind: "character", name: "Nova", descriptor: "A young astronaut" }
@@ -75,9 +74,9 @@ const renderView = () =>
   render(
     <React.StrictMode>
       <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <StoryboardTextView boardId={BOARD} />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     </React.StrictMode>
   );
@@ -103,7 +102,7 @@ describe("StoryboardTextView", () => {
       return null;
     };
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LexicalComposer
           initialConfig={{
             namespace: "test",
@@ -117,7 +116,7 @@ describe("StoryboardTextView", () => {
           <EarlyUpdate />
           <StoryboardTextPlugin boardId={BOARD} entities={new Map()} readOnly={false} onResult={() => undefined} />
         </LexicalComposer>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await waitFor(() => expect(textOf()).toContain("### First light {#s1}"));
     expect(useStoryboardStore.getState().boards[BOARD]?.shots).toHaveLength(2);

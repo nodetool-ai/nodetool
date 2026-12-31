@@ -2,12 +2,12 @@ import { makeClip } from "@nodetool-ai/timeline";
 import {
   createTimelineStore,
   timelineTemporalOf
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   applyAcceptedTimelineConflict,
   rebaseTimelineSnapshots,
   timelineMergeDocumentOf
-} from "../timelineExternalMerge";
+} from "@nodetool-ai/timeline-editor/hooks";
 
 it("keeps server setup changes when undoing a local clip trim", () => {
   const store = createTimelineStore();

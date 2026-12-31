@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const mockSketchGet = jest.fn();
 const mockTimelineGet = jest.fn();
@@ -28,12 +27,12 @@ jest.mock("../../../../trpc/client", () => ({
   }
 }));
 
-jest.mock("../../../sketch/SketchRenderer", () => ({
+jest.mock("../../../../editor_host/sketch/components/SketchRenderer", () => ({
   __esModule: true,
   default: () => <div data-testid="sketch-renderer" />
 }));
 
-jest.mock("../../../timeline/TimelineRenderer", () => ({
+jest.mock("../../../../editor_host/timeline/components/TimelineRenderer", () => ({
   __esModule: true,
   default: () => <div data-testid="timeline-renderer" />
 }));
@@ -92,9 +91,9 @@ const TIMELINE_SEQUENCE = {
 
 const renderMarkdown = (content: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ChatMarkdown content={content} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ChatMarkdown inline document previews", () => {

@@ -16,15 +16,15 @@ import { trpc } from "../../../trpc/client";
 import {
   useTimelineStore,
   useTimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
+} from "../../../editor_host/timeline/TimelineStore";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import {
   useLoadTimelineIntoStore,
-  type WireSequence
-} from "../../../hooks/timeline/useLoadTimelineIntoStore";
-import { useTimelineAutosave } from "../../../hooks/timeline/useTimelineAutosave";
-import { useTimelineAgentBridge } from "../../../hooks/timeline/useTimelineAgentBridge";
-import { buildTimelineDocumentPayload } from "../../../hooks/timeline/timelineDocumentPayload";
+  type WireSequence,
+  useTimelineAutosave,
+  buildTimelineDocumentPayload
+} from "@nodetool-ai/timeline-editor/hooks";
+import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
 import DocumentLoadStatus from "../../workspace/DocumentLoadStatus";
 import { FlexColumn, PADDING, ThinkingIndicator } from "../../ui_primitives";
 import { SetupFlow } from "../SetupFlow";
@@ -143,7 +143,7 @@ const VideoSetupBody = ({
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ padding: PADDING.section }}
+        padding={PADDING.section}
       >
         <ThinkingIndicator
           label={

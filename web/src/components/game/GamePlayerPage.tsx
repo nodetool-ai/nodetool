@@ -8,6 +8,7 @@ import { Box, Caption, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpi
 import ErrorBanner from "../support/ErrorBanner";
 import { useGamePlaySession } from "./useGamePlaySession";
 import { gamePlayStatus } from "./gamePlayStatus";
+import "./GamePlayerPage.css";
 
 interface GamePlayerProps {
   gameId: string;
@@ -55,7 +56,7 @@ export function GamePlayer({ gameId, name, document, active = true, setsDocument
     }
   };
 
-  return <FlexColumn gap={SPACING.sm} sx={{ height: "100%", minHeight: 0, p: SPACING.md }}>
+  return <FlexColumn gap={SPACING.sm} className="nt-web-game-player-page-bf2a32-sx-1">
     <FlexRow align="center" gap={SPACING.sm} wrap>
       <Text size="big">{name}</Text>
       <EditorButton onClick={beginPlay} disabled={backend === "Initializing"}>
@@ -65,13 +66,13 @@ export function GamePlayer({ gameId, name, document, active = true, setsDocument
       <Caption>{t("screen_game.player.score", { score: numberFormat.format(playState.score) })} · {status} · {backend}</Caption>
     </FlexRow>
     {error && <ErrorBanner report={{ source: "panel-crash", summary: t("screen_game.player.failed"), errorText: error }}>{error}</ErrorBanner>}
-    <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, bgcolor: "common.black" }}>
+    <Box className="nt-web-game-player-page-bf2a32-sx-2">
       <Box component="canvas" ref={canvasRef} width={512} height={288} aria-label={t("screen_game.player.gameCanvas", { name })} tabIndex={0}
         onKeyDown={onKeyDown}
         onKeyUp={(event) => inputRef.current.keyUp(event.code)}
         onBlur={() => inputRef.current.release()}
         onPointerDown={() => canvasRef.current?.focus()}
-        sx={{ width: "100%", height: "100%", objectFit: "contain" }} />
+        className="nt-web-game-player-page-bf2a32-sx-3" />
     </Box>
   </FlexColumn>;
 }

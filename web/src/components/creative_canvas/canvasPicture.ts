@@ -16,14 +16,14 @@ export const drawCanvasPicture = async (
   const [
     { loadServerCanvas },
     { boardRegion, captureBoard, toJpeg },
-    { useStoryboardStore },
+    { getCanvasStoryboardStore },
     { responseToBoard },
     { trpcClient }
   ] = await Promise.all([
     import("./canvasPersistence"),
     import("./canvasCapture"),
-    import("../../stores/storyboard/StoryboardStore"),
-    import("../../hooks/storyboard/useStoryboardServerSync"),
+    import("./creativeCanvasHost"),
+    import("@nodetool-ai/storyboard-editor/sync"),
     import("../../trpc/client")
   ]);
   const { doc } = await loadServerCanvas(id);
@@ -47,13 +47,13 @@ export const drawCanvasPicture = async (
   }
   await Promise.all(
     [...boardIds].map(async (boardId) => {
-      if (useStoryboardStore.getState().boards[boardId]) {
+      if (getCanvasStoryboardStore().getState().boards[boardId]) {
         return;
       }
       const response = await trpcClient.storyboards.get
         .query({ id: boardId })
         .catch(() => null);
-      const store = useStoryboardStore.getState();
+      const store = getCanvasStoryboardStore().getState();
       if (response && !store.boards[boardId]) {
         const serverBoard = responseToBoard(response);
         store.loadBoard(boardId, serverBoard);
@@ -72,6 +72,7 @@ export const drawCanvasPicture = async (
     {
       items: doc.items,
       relationships: doc.relationships,
+      requests: doc.requests,
       tags: {},
       selectedIds: [],
       frame: { width: 0, height: 0, dark }

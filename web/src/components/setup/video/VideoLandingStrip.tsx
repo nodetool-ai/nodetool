@@ -31,14 +31,15 @@ import {
 import {
   useTimelineStore,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
-import { useRetryFailedClips } from "../../../hooks/timeline/useRetryFailedClips";
+} from "../../../editor_host/timeline/TimelineStore";
+import { useRetryFailedClips } from "../../../editor_host/timeline/hooks/useRetryFailedClips";
 import {
   durationBucketKey,
   measuredDurationMs,
   useDirectGenPendingStore
-} from "../../../hooks/timeline/directGenPending";
+} from "../../../editor_host/timeline/hooks/directGenPending";
 import { formatSeconds } from "./ReviewStep";
+import "./VideoLandingStrip.css";
 
 export interface VideoLandingStripProps {
   /** Renders the finished cut. The editor already owns the action. */
@@ -172,7 +173,7 @@ const VideoLandingStripInternal: React.FC<VideoLandingStripProps> = ({
         <CloseButton
           onClick={handleDismiss}
           tooltip={t("pass3_13.video.landing.accessibility.hideNextSteps")}
-          sx={{ marginLeft: "auto" }}
+          className="nt-web-video-landing-strip-d23cfe-sx-1"
         />
       )}
     </FlexRow>

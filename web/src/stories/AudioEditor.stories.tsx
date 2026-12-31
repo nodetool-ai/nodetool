@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import AudioSampleEditor from "../components/audio_editor/AudioSampleEditor";
-import { encodeWav } from "../components/audio_editor/audioSample";
+import AudioSampleEditor from "../editor_host/AudioSampleEditor";
+import { encodeWav } from "@nodetool-ai/editor-kit/audioSample";
+import { Box, CONTROL } from "../components/ui_primitives";
 import AudioPlayer from "../components/audio/AudioPlayer";
 import AudioViewer from "../components/asset_viewer/AudioViewer";
 import type { Asset } from "../stores/ApiTypes";
@@ -53,57 +54,61 @@ type Story = StoryObj<typeof meta>;
 
 export const SampleEditor: Story = {
   render: () => (
-    <div style={{ width: 1180, height: 460 }}>
+    <Box style={{ maxWidth: 1200, height: "100dvh" }}>
       <AudioSampleEditor asset={DEMO_ASSET} onClose={() => undefined} />
-    </div>
+    </Box>
   )
 };
 
 export const SampleEditorWithSelection: Story = {
   render: () => (
-    <div style={{ width: 1180, height: 460 }}>
+    <Box style={{ maxWidth: 1200, height: "100dvh" }}>
       <AudioSampleEditor
         asset={DEMO_ASSET}
         onClose={() => undefined}
         initialSelection={{ start: 3, end: 6.5 }}
       />
-    </div>
+    </Box>
   )
 };
 
 export const SampleEditorNarrow: Story = {
   render: () => (
-    <div style={{ width: 640, height: 420 }}>
+    <Box style={{ maxWidth: 600, height: "100dvh" }}>
       <AudioSampleEditor asset={DEMO_ASSET} onClose={() => undefined} />
-    </div>
+    </Box>
   )
 };
 
 export const PlayerCompact: Story = {
   render: () => (
-    <div style={{ width: 280 }}>
-      <AudioPlayer source={DEMO_URL} height={80} waveformHeight={80} />
-    </div>
+    <Box style={{ maxWidth: 444 }}>
+      <AudioPlayer
+        source={DEMO_URL}
+        height={CONTROL.height.lg * 2}
+        waveformHeight={CONTROL.height.lg * 2}
+      />
+    </Box>
   )
 };
 
 export const PlayerWithFilename: Story = {
   render: () => (
-    <div style={{ width: 420 }}>
+    <Box style={{ maxWidth: 600 }}>
       <AudioPlayer
         source={DEMO_URL}
         filename="Demo phrase.wav"
-        height={60}
-        waveformHeight={60}
+        height={CONTROL.height.md * 2}
+        waveformHeight={CONTROL.height.md * 2}
       />
-    </div>
+    </Box>
   )
 };
 
 export const Viewer: Story = {
   render: () => (
-    <div style={{ width: 1180, height: 560 }}>
+    <Box style={{ maxWidth: 1200, height: "100dvh" }}>
       <AudioViewer asset={DEMO_ASSET} />
-    </div>
+    </Box>
   )
 };

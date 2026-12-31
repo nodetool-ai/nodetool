@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-
 import { useState, useMemo, useRef, useCallback, useEffect, memo } from "react";
 import {
   TabulatorFull as Tabulator,
@@ -9,15 +7,13 @@ import {
   StandardValidatorType,
   RowComponent
 } from "tabulator-tables";
-import "tabulator-tables/dist/css/tabulator.min.css";
-import "tabulator-tables/dist/css/tabulator_midnight.css";
+import "../../../styles/vendor/tabulator.css";
 import { integerEditor, floatEditor, datetimeEditor } from "./DataTableEditors";
-import { tableStyles } from "../../../styles/TableStyles";
 import { SELECT_COLUMN } from "./selectColumn";
 import TableActions from "./TableActions";
-import { useTheme } from "@mui/material/styles";
 import isEqual from "../../../utils/isEqual";
 import type { TableData } from "./TableActions";
+import "./DataTable.css";
 
 export type ListDataType = "int" | "string" | "datetime" | "float";
 
@@ -179,10 +175,8 @@ const ListTable: React.FC<ListTableProps> = ({
     };
   }, [tabulatorData, columns, onCellEdited, data_type]);
 
-  const theme = useTheme();
-  const memoizedTableStyles = useMemo(() => tableStyles(theme), [theme]);
   return (
-    <div className="listtable nowheel nodrag" css={memoizedTableStyles}>
+    <div className="nt-data-table listtable nowheel nodrag">
       <TableActions
         tabulator={tabulator}
         data={data}

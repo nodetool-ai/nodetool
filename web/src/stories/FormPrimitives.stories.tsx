@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { FormSection } from "../components/ui_primitives/FormSection";
-import { FormGrid } from "../components/ui_primitives/FormGrid";
-import { Panel } from "../components/ui_primitives/Panel";
-import { TextInput } from "../components/ui_primitives/TextInput";
-import { SelectField } from "../components/ui_primitives/SelectField";
+import {
+  FormSection,
+  FormGrid,
+  Panel,
+  TextInput,
+  SelectField
+} from "@nodetool-ai/ui";
 
 const aspectOptions = [
   { value: "16:9", label: "16:9 Landscape" },
@@ -34,7 +36,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Section: Story = {
   render: (args) => (
-    <FormSection {...args} sx={{ maxWidth: 320 }}>
+    <FormSection {...args} style={{ maxWidth: 320 }}>
       <TextInput label="Model" defaultValue="claude-sonnet-4-6" size="small" />
       <TextInput label="Seed" defaultValue="42" size="small" />
       <TextInput label="Duration (s)" defaultValue="8" size="small" />
@@ -45,7 +47,7 @@ export const Section: Story = {
 const GridExample = () => {
   const [aspect, setAspect] = useState("16:9");
   return (
-    <FormGrid sx={{ maxWidth: 900 }}>
+    <FormGrid style={{ maxWidth: 900 }}>
       <TextInput
         label="Script"
         multiline
@@ -78,7 +80,7 @@ const SettingsFormExample = () => {
     <Panel
       title="Board settings"
       subtitle="Script and run configuration"
-      sx={{ maxWidth: 960 }}
+      style={{ maxWidth: 960 }}
     >
       <FormGrid>
         <FormSection label="Script">

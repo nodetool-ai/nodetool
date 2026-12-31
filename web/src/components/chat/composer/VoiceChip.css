@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-voice-chip-28800c-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+  }
+}

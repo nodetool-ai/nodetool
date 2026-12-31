@@ -4,17 +4,17 @@
  * moves it. Runs the real library ops against an in-memory library.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { normalizePattern } from "@nodetool-ai/timeline";
 import { applyTimelineOp, createMemoryStepPatternLibrary, type TimelineOp, type TimelineOpResult } from "@nodetool-ai/timeline/ops";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import "../../../../i18n/i18n";
-import { StepPatternBrowser, STEP_PATTERN_DRAG_TYPE } from "../StepPatternBrowser";
+import { StepPatternBrowser, STEP_PATTERN_DRAG_TYPE } from "@nodetool-ai/timeline-editor/midi";
 
 const ROOT = "Step Patterns/Patterns";
 const PATTERN_ID = "0000000aa0a000000000000000000000";
@@ -49,9 +49,9 @@ function setup() {
   });
   const onError = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StepPatternBrowser clipId="c" patternName="Beat" run={run} onError={onError} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { library, run, onError };
 }

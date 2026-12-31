@@ -10,31 +10,41 @@ const addNotificationMock = jest.fn();
 
 const storeState: Record<string, unknown> = {};
 
-jest.mock("../../../components/timeline/render/TimelineRenderer", () => ({
-  renderTimeline: (options: unknown) => renderTimelineMock(options)
-}));
+jest.mock(
+  "@nodetool-ai/timeline-editor/components/render/TimelineRenderer",
+  () => ({
+    renderTimeline: (options: unknown) => renderTimelineMock(options)
+  })
+);
 
-jest.mock("../../../components/timeline/render/encodeAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/encodeAudio", () => ({
   renderTimelineAudioFile: (options: unknown) =>
     renderTimelineAudioFileMock(options)
 }));
 
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
-  useTimelineStoreApi: () => ({ getState: () => storeState })
+const mockResolve = jest.fn();
+const mockRelease = jest.fn();
+const mockUpload = jest.fn();
+const mockServices: Record<string, unknown> = {};
+const mockHost = {
+  media: { resolve: mockResolve, release: mockRelease, upload: mockUpload },
+  notify: { notify: addNotificationMock },
+  projectId: "project" as string | undefined,
+  readOnly: false
+};
+
+jest.mock("@nodetool-ai/timeline-editor/instance", () => ({
+  useTimelineInstance: () => ({
+    doc: { getState: () => storeState },
+    services: mockServices
+  })
 }));
 
-jest.mock("../../../stores/AssetStore", () => ({
-  useAssetStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ get: jest.fn(), createAsset: jest.fn(), update: jest.fn() })
+jest.mock("@nodetool-ai/editor-kit/host", () => ({
+  useHost: () => mockHost
 }));
 
-jest.mock("../../../stores/NotificationStore", () => ({
-  useNotificationStore: {
-    getState: () => ({ addNotification: addNotificationMock })
-  }
-}));
-
-import { useTimelineExport } from "../useTimelineExport";
+import { useTimelineExport } from "@nodetool-ai/timeline-editor/hooks/useTimelineExport";
 
 const RESULT = {
   bytes: new Uint8Array([1]),
@@ -61,14 +71,29 @@ function setClips(
 }
 
 beforeAll(() => {
+  jest
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => undefined);
   URL.createObjectURL = jest.fn(() => "blob:export");
   URL.revokeObjectURL = jest.fn();
+});
+
+afterAll(() => {
+  jest.restoreAllMocks();
 });
 
 beforeEach(() => {
   renderTimelineMock.mockReset();
   renderTimelineAudioFileMock.mockReset();
   addNotificationMock.mockReset();
+  mockUpload.mockReset();
+  mockResolve.mockReset();
+  mockRelease.mockReset();
+  mockHost.readOnly = false;
+  mockHost.projectId = "project";
+  storeState.sequenceProjectId = "origin-project";
+  delete mockServices.saveExport;
+  delete mockServices.onExport;
 });
 
 describe("useTimelineExport duration", () => {
@@ -107,8 +132,8 @@ describe("useTimelineExport success message", () => {
       await result.current.exportVideo("Aurora Promo (Studio)");
     });
     expect(addNotificationMock).toHaveBeenCalledWith({
-      type: "success",
-      content: "Exported Aurora_Promo_Studio.mp4."
+      severity: "success",
+      message: "Exported Aurora_Promo_Studio.mp4."
     });
   });
 
@@ -141,8 +166,8 @@ describe("useTimelineExport MP3", () => {
       durationMs: 4000
     });
     expect(addNotificationMock).toHaveBeenCalledWith({
-      type: "success",
-      content: "Exported Theme.mp3."
+      severity: "success",
+      message: "Exported Theme.mp3."
     });
     expect(result.current.isExporting).toBe(false);
   });
@@ -163,8 +188,154 @@ describe("useTimelineExport MP3", () => {
       format: "wav"
     });
     expect(addNotificationMock).toHaveBeenCalledWith({
-      type: "success",
-      content: "Exported Theme.wav."
+      severity: "success",
+      message: "Exported Theme.wav."
     });
+  });
+});
+
+describe("timeline host export", () => {
+  beforeEach(() => {
+    storeState.sequenceId = "origin";
+    setClips([{ startMs: 0, durationMs: 4000 }], 4000);
+  });
+
+  it("uses the host media port and releases each render URL on failure", async () => {
+    mockResolve.mockResolvedValue("blob:lease");
+    renderTimelineMock.mockImplementation(async ({ resolveUrl }) => {
+      expect(await resolveUrl("picture")).toBe("blob:lease");
+      throw new Error("Cannot encode");
+    });
+    const { result } = renderHook(() => useTimelineExport());
+    await act(async () => {
+      await result.current.exportVideo("cut");
+    });
+    expect(result.current.error).toBe("Cannot encode");
+    expect(mockResolve).toHaveBeenCalledWith(
+      { asset_id: "picture" },
+      { signal: expect.any(AbortSignal) }
+    );
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith("blob:lease");
+  });
+
+  it("uploads a portable export in the host project and chosen folder", async () => {
+    renderTimelineMock.mockResolvedValue(RESULT);
+    const { result } = renderHook(() => useTimelineExport());
+    await act(async () => {
+      await result.current.saveAsAsset("folder", "Cut");
+    });
+    expect(mockUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Cut.mp4", type: "video/mp4" }),
+      { name: "Cut.mp4", parentId: "folder", projectId: "project" },
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("uses the loaded sequence project when the host omits a project", async () => {
+    mockHost.projectId = undefined;
+    renderTimelineMock.mockImplementation(async () => {
+      storeState.sequenceProjectId = "later-project";
+      return RESULT;
+    });
+    const { result } = renderHook(() => useTimelineExport());
+    await act(async () => {
+      await result.current.saveAsAsset(null, "Cut");
+    });
+    expect(mockUpload).toHaveBeenCalledWith(
+      expect.any(File),
+      expect.objectContaining({ projectId: "origin-project" }),
+      expect.any(AbortSignal)
+    );
+  });
+
+  it("releases a late URL after the renderer has already failed", async () => {
+    const lease = Promise.withResolvers<string>();
+    mockResolve.mockReturnValue(lease.promise);
+    let resolved: Promise<string | undefined> | undefined;
+    renderTimelineMock.mockImplementation(async ({ resolveUrl }) => {
+      resolved = resolveUrl("picture");
+      throw new Error("Cannot encode");
+    });
+    const { result } = renderHook(() => useTimelineExport());
+    await act(async () => {
+      await result.current.exportVideo("Cut");
+    });
+    expect(result.current.error).toBe("Cannot encode");
+    expect(mockRelease).not.toHaveBeenCalled();
+    lease.resolve("blob:late");
+    expect(await resolved).toBeUndefined();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith("blob:late");
+  });
+
+  it("ignores an upload acknowledgment after cancellation", async () => {
+    const uploaded = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    mockServices.onExport = jest.fn();
+    const saveExport = jest.fn(() => {
+      started.resolve();
+      return uploaded.promise;
+    });
+    mockServices.saveExport = saveExport;
+    renderTimelineMock.mockResolvedValue(RESULT);
+    const { result } = renderHook(() => useTimelineExport());
+    let saving: Promise<void> | undefined;
+    await act(async () => {
+      saving = result.current.saveAsAsset(null, "Cut");
+      await started.promise;
+    });
+    act(() => result.current.cancel());
+    expect(saveExport).toHaveBeenCalledWith(
+      expect.any(File),
+      null,
+      "origin",
+      expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) })
+    );
+    expect(renderTimelineMock.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(result.current.isExporting).toBe(true);
+    await act(async () => {
+      uploaded.resolve();
+      await saving;
+    });
+    expect(result.current.isExporting).toBe(false);
+    expect(mockServices.onExport).not.toHaveBeenCalled();
+    expect(addNotificationMock).not.toHaveBeenCalled();
+  });
+
+  it("pins the project and source sequence at the moment export starts", async () => {
+    const saveExport = jest.fn();
+    mockServices.saveExport = saveExport;
+    renderTimelineMock.mockImplementation(async () => {
+      storeState.sequenceId = "next";
+      mockHost.projectId = "next-project";
+      return RESULT;
+    });
+    const { result } = renderHook(() => useTimelineExport());
+    mockHost.projectId = "project-at-click";
+    await act(async () => {
+      await result.current.saveAsAsset(null, "Cut");
+    });
+    expect(saveExport).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Cut.mp4" }),
+      null,
+      "origin",
+      {
+        projectId: "project-at-click",
+        signal: renderTimelineMock.mock.calls[0][0].signal
+      }
+    );
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it("prevents a read-only host from creating an asset", async () => {
+    mockHost.readOnly = true;
+    const { result } = renderHook(() => useTimelineExport());
+    await act(async () => {
+      await result.current.saveAsAsset(null, "Cut");
+    });
+    expect(result.current.error).toMatch(/read-only/i);
+    expect(renderTimelineMock).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
   });
 });

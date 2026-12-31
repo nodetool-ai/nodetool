@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { stub } from "../../../../test-utils/doubles";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ExtractVideoFrameBody } from "../ExtractVideoFrameBody";
-import mockTheme from "../../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 
 const mockSetProperty = jest.fn();
@@ -55,7 +54,7 @@ jest.mock("../../../node/NodeProgress", () => ({
 }));
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 const makeProps = (overrides: Record<string, unknown> = {}) => ({
   id: "node-1",

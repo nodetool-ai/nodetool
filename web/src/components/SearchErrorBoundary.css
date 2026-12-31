@@ -1,0 +1,39 @@
+@layer nt.editors {
+  .search-error-boundary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 200px;
+    text-align: center;
+    background: var(--palette-c_gray0, var(--nt-color-bg));
+    border: 1px solid var(--nt-color-gray-1);
+    border-radius: var(--nt-radius-lg);
+    margin: var(--nt-space-xl);
+    padding: var(--nt-space-xxxl);
+  }
+
+  .search-error-boundary .error-title {
+    color: var(--nt-color-error);
+    margin-bottom: var(--nt-space-xs);
+    font-size: var(--nt-font-size-body);
+  }
+
+  .search-error-boundary .error-message {
+    max-width: 400px;
+    margin-bottom: var(--nt-space-md);
+    color: var(--nt-color-gray-4);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .search-error-boundary .retry-button {
+    background-color: var(--nt-color-primary, var(--nt-color-primary));
+    color: var(--palette-grey-1000, var(--nt-color-primary-contrast));
+    text-transform: none;
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .search-error-boundary .retry-button:hover {
+    background-color: var(--palette-c_hl2, var(--nt-color-primary));
+  }
+}

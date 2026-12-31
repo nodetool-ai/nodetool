@@ -6,10 +6,8 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { AddOutlinedIcon as AddIcon, ArrowBackIcon } from "@nodetool-ai/ui/icons";
 import type { Entity, EntityKind } from "@nodetool-ai/protocol";
 import {
   EmptyState,
@@ -22,10 +20,7 @@ import {
   ToggleGroup,
   ToggleOption
 } from "../ui_primitives";
-import {
-  PROJECT_PAGE_CONTAINER_SX,
-  ProjectPageHeader
-} from "../pages/ProjectPageHeader";
+import { ProjectPageHeader } from "../pages/ProjectPageHeader";
 import {
   useEntities,
   useDeleteEntity
@@ -42,6 +37,7 @@ import { useAuth } from "../../stores/useAuth";
 import { useEntityLibraryStore } from "../../stores/EntityLibraryStore";
 import ReferenceTile from "../simple_mode/ReferenceTile";
 import { ENTITY_KIND_COLOR } from "./entityKind";
+import "./EntityLibrary.css";
 
 /** The kinds, in the order the filter lists them. */
 const ENTITY_KINDS = Object.keys(ENTITY_KIND_COLOR) as EntityKind[];
@@ -50,8 +46,7 @@ const TILE_MIN_WIDTH = 180;
 
 const EntityLibraryInternal: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery("(max-width: 599.95px)");
   const activeProjectId = useWorkspaceTabsStore(
     (state) => state.activeProjectId
   );
@@ -163,7 +158,7 @@ const EntityLibraryInternal: React.FC = () => {
   const content = useMemo(() => {
     if (isLoading) {
       return (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.xl }}>
+        <FlexRow align="center" justify="center" padding={SPACING.xl}>
           <LoadingSpinner text={t("screens4_22.entities.loadingEntities")} />
         </FlexRow>
       );
@@ -185,13 +180,7 @@ const EntityLibraryInternal: React.FC = () => {
         gap={SPACING.lg}
         // Two columns on a phone, as Home shows takes, instead of one
         // full-width picture per screen.
-        sx={(tTheme) => ({
-          width: "100%",
-          [tTheme.breakpoints.down("sm")]: {
-            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            gap: tTheme.spacing(SPACING.md)
-          }
-        })}
+        className="nt-web-entity-library-c97f0b-sx-1"
       >
         {(shown ?? []).map((entity) => (
           <ReferenceTile
@@ -213,7 +202,7 @@ const EntityLibraryInternal: React.FC = () => {
           startIcon={<ArrowBackIcon />}
           onClick={handleBack}
           disabled={setupBusy}
-          sx={{ alignSelf: "flex-start", ml: SPACING.xl, mt: SPACING.md }}
+          className="nt-web-entity-library-c97f0b-sx-2"
         >
           {t("screens4_22.entities.backToEntities")}
         </EditorButton>
@@ -232,7 +221,7 @@ const EntityLibraryInternal: React.FC = () => {
   }
 
   return (
-    <FlexColumn gap={isMobile ? SPACING.lg : SPACING.xl} sx={PROJECT_PAGE_CONTAINER_SX}>
+    <FlexColumn gap={isMobile ? SPACING.lg : SPACING.xl} className="nt-entity-library-container">
       <ProjectPageHeader
         kicker={projectName}
         title={t("screens4_22.entities.entitiesLabel")}
@@ -251,7 +240,7 @@ const EntityLibraryInternal: React.FC = () => {
       />
 
       {entities && entities.length > 0 && (
-        <FlexRow sx={{ minWidth: 0 }}>
+        <FlexRow className="nt-web-entity-library-c97f0b-sx-3">
           <ToggleGroup
             segmented
             exclusive
@@ -260,13 +249,7 @@ const EntityLibraryInternal: React.FC = () => {
             onChange={handleKindFilter}
             aria-label={t("simple_entry.filter.label")}
             // Five kinds can pass a narrow phone: the switch scrolls sideways.
-            sx={{
-              maxWidth: "100%",
-              overflowX: "auto",
-              scrollbarWidth: "none",
-              "&::-webkit-scrollbar": { display: "none" },
-              "& > *": { flexShrink: 0, whiteSpace: "nowrap" }
-            }}
+            className="nt-web-entity-library-c97f0b-sx-4"
           >
             <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
             {ENTITY_KINDS.map((kind) => (

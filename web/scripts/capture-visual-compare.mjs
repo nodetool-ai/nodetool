@@ -73,7 +73,7 @@ try {
         }
         throw new Error('Layout did not stabilize');
       });
-      const targetControl = definition.id === 'inspector-field' ? wrapper.locator('.MuiOutlinedInput-root') : wrapper;
+      const targetControl = definition.id === 'inspector-field' ? wrapper.locator('.MuiOutlinedInput-root, [data-nt-part="field"]') : wrapper;
       const metrics = await targetControl.evaluate(wrapper => {
         const root = wrapper.matches("[data-case]") ? wrapper.firstElementChild : wrapper;
         if (!root) throw new Error('Missing production component');

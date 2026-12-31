@@ -1,21 +1,12 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { CheckCircleRoundedIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Text,
-  ICON_SIZE,
-  SPACING
-} from "../ui_primitives";
+import { Caption, EditorButton, FlexColumn, FlexRow, Text, SPACING } from "../ui_primitives";
 import { useExtensionStatus } from "../../serverState/useExtensionStatus";
 import geminiColorIcon from "../../icons/providers/gemini-color.svg";
 import ProviderIconFrame from "./ProviderIconFrame";
+import "./GeminiPlanRow.css";
 
 interface GeminiPlanRowProps {
   /** Opens the dialog's extension page. */
@@ -31,7 +22,6 @@ const GeminiPlanRow: React.FC<GeminiPlanRowProps> = ({ onSetUp }) => {
   const { t } = useTranslation();
   const { status } = useExtensionStatus();
   const extensionConnected = status?.connected ?? false;
-  const theme = useTheme();
   const name = t("batch2_7.providerOnboarding.gemini");
   return (
     <FlexRow
@@ -40,20 +30,20 @@ const GeminiPlanRow: React.FC<GeminiPlanRowProps> = ({ onSetUp }) => {
       align="center"
       gap={SPACING.lg}
       wrap
-      sx={{ p: SPACING.xl, backgroundColor: theme.vars.palette.background.paper }}
+      className="nt-web-gemini-plan-row-2c4d00-sx-1"
     >
       <ProviderIconFrame name={name} icon={geminiColorIcon} />
-      <FlexColumn sx={{ flex: "1 1 180px", minWidth: 0 }} gap={SPACING.micro}>
+      <FlexColumn className="nt-web-gemini-plan-row-2c4d00-sx-2" gap={SPACING.micro}>
         <Text>{name}</Text>
         <Caption size="small">
           {t("batch2_7.providerOnboarding.geminiTagline")}
         </Caption>
       </FlexColumn>
-      <FlexRow align="center" gap={SPACING.sm} sx={{ marginLeft: "auto" }}>
+      <FlexRow align="center" gap={SPACING.sm} className="nt-web-gemini-plan-row-2c4d00-sx-3">
         {extensionConnected ? (
           <>
             <FlexRow align="center" gap={SPACING.micro}>
-              <CheckCircleRoundedIcon sx={{ fontSize: ICON_SIZE.md, color: theme.vars.palette.success.main }} />
+              <CheckCircleRoundedIcon className="nt-web-gemini-plan-row-2c4d00-sx-4" />
               <Caption size="small">{t("batch2_7.providerOnboarding.extensionConnected")}</Caption>
             </FlexRow>
             <EditorButton

@@ -1,0 +1,178 @@
+@layer nt.editors {
+  @keyframes nt-node-info-slide-in {
+    0% {
+      opacity: 0;
+      transform: translateX(20px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  .nt-web-node-info-panel-9d191c-sx-1 {
+    font-size: var(--nt-font-size-label);
+    font-weight: 500;
+  }
+
+  .nt-web-node-info-panel-9d191c-sx-2 {
+    display: block;
+  }
+
+  .node-info-panel {
+    position: fixed;
+    width: 320px;
+    z-index: calc(var(--nt-z-modal) + 3);
+    display: flex;
+    flex-direction: column;
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-xl);
+    box-shadow: var(--nt-shadow-lg);
+    border: 1px solid var(--nt-color-divider);
+    overflow: hidden;
+    animation: nt-node-info-slide-in var(--nt-motion-normal) forwards;
+  }
+
+  .node-info-panel .panel-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--nt-space-lg);
+  }
+
+  .node-info-panel .node-description {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    line-height: 1.5;
+    margin-top: var(--nt-space-md);
+  }
+
+  .node-info-panel .node-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--nt-space-xs);
+    margin-top: var(--nt-space-md);
+  }
+
+  .node-info-panel .node-tags span {
+    font-weight: 500;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-hover);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    text-transform: uppercase;
+    display: inline-block;
+    cursor: pointer;
+    transition: background-color var(--nt-motion-normal);
+  }
+
+  .node-info-panel .node-tags span:hover {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-primary);
+  }
+
+  .node-info-panel .node-use-cases {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    line-height: 1.5;
+    margin-top: var(--nt-space-md);
+  }
+
+  .node-info-panel .node-use-cases h5 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: 600;
+    color: var(--nt-color-text);
+    margin-bottom: var(--nt-space-xs);
+    text-transform: uppercase;
+  }
+
+  .node-info-panel .node-use-cases ul {
+    margin: 0;
+    padding-left: var(--nt-space-xl);
+  }
+
+  .node-info-panel .node-use-cases ul li {
+    margin-bottom: var(--nt-space-micro);
+  }
+
+  .node-info-panel .error-message {
+    margin-top: var(--nt-space-md);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    background-color: color-mix(in srgb, var(--nt-color-error) 15%, transparent);
+    border-radius: var(--nt-radius-lg);
+    border-left: 3px solid var(--nt-color-error);
+  }
+
+  .node-info-panel .error-text {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-error);
+    line-height: 1.4;
+  }
+
+  .node-info-panel .position-text {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    font-family: var(--nt-font-mono);
+    margin-top: var(--nt-space-md);
+  }
+
+  .node-info-panel .namespace-button {
+    display: block;
+    margin: 0 calc(-1 * var(--nt-space-xs));
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-caption);
+    text-transform: uppercase;
+    text-align: left;
+    flex-grow: 1;
+    overflow: hidden;
+    letter-spacing: 0.05em;
+    font-weight: 500;
+    min-width: 0;
+  }
+
+  .node-info-panel .namespace-button .pretty-namespace {
+    display: inline-block;
+  }
+
+  .node-info-panel .namespace-button .namespace-part {
+    font-weight: 400;
+    color: inherit;
+  }
+
+  .node-info-panel .namespace-button .namespace-part-last {
+    font-weight: 500;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .node-info-panel .namespace-button:hover {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-primary);
+  }
+
+  .node-info-panel .namespace-button:hover .pretty-namespace span {
+    color: var(--nt-color-primary);
+  }
+
+  .node-info-panel .action-button {
+    flex: 1;
+    min-width: 80px;
+    font-size: var(--nt-font-size-label);
+    padding: var(--nt-space-sm) var(--nt-space-lg);
+    border-radius: var(--nt-radius-md);
+    margin-top: var(--nt-space-lg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .node-info-panel {
+      animation: none;
+    }
+
+    .node-info-panel .node-tags span {
+      transition: none;
+    }
+  }
+}

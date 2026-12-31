@@ -1,10 +1,11 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, EditorButton, SPACING, getSpacingPx } from "../ui_primitives";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
+import { Tooltip, EditorButton } from "../ui_primitives";
+import { FolderOutlinedIcon as FolderIcon } from "@nodetool-ai/ui/icons";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../config/constants";
 import { resolveStaticMediaUri } from "../../utils/resolveMediaUri";
 import huggingfaceColorIcon from "../../icons/providers/huggingface-color.svg";
+import "./ModelActionsCommon.css";
 
 export const ModelShowInExplorerButton: React.FC<{
   onClick: () => void;
@@ -18,12 +19,12 @@ export const ModelShowInExplorerButton: React.FC<{
     >
       <span>
         <EditorButton
-          className="show-in-explorer-button"
+          className="show-in-explorer-button nt-web-model-actions-common-4ef23b-sx-1"
           density="compact"
           onClick={onClick}
           disabled={disabled}
           aria-label={t("screen_models.huggingFace.showInFileExplorer")}
-          sx={{ minWidth: "auto", padding: getSpacingPx(SPACING.sm) }}
+         
         >
           <FolderIcon />
         </EditorButton>
@@ -53,10 +54,7 @@ export const HuggingFaceLink: React.FC<{
           <img
             src={huggingfaceColorIcon}
             alt={t("screen_models.huggingFace.huggingFaceLogoAlt")}
-            style={{
-              width: "1.25em",
-              height: "auto"
-            }}
+            className="model-external-link-img"
           />
         </EditorButton>
       </Tooltip>
@@ -84,11 +82,7 @@ export const OllamaLink: React.FC<{
         <img
           src={resolveStaticMediaUri("/ollama.png") ?? undefined}
           alt={t("screen_models.huggingFace.ollamaLogoAlt")}
-          style={{
-            width: "1.25em",
-            height: "auto",
-            filter: "none"
-          }}
+          className="model-external-link-img model-external-link-img--no-filter"
         />
       </EditorButton>
     </Tooltip>

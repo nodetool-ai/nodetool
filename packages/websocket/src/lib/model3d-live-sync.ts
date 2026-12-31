@@ -37,7 +37,9 @@ import {
   Model3DParseError,
   PRIMITIVE_KINDS,
   applyOperation,
+  buildModel3dSceneFromGltf,
   createModel3DFile,
+  type Model3dSceneMetadata,
   listScene,
   parseModel3D,
   parseOperation,
@@ -68,24 +70,7 @@ const MAX_MODEL3D_SNAPSHOT_HYDRATE_RETRIES = 4;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const PRIMITIVE_KIND_SET: ReadonlySet<string> = new Set(PRIMITIVE_KINDS);
 
-export interface Model3dSceneObjectRecord extends Record<string, unknown> {
-  readonly id: string;
-  readonly uuid: string;
-  readonly name: string;
-  readonly kind: string;
-  readonly type: string;
-  readonly visible: boolean;
-  readonly position: [number, number, number];
-  readonly rotation: [number, number, number];
-  readonly scale: [number, number, number];
-  readonly parentUuid: string | null;
-}
-
-export interface Model3dSceneMetadata extends Record<string, unknown> {
-  readonly version: 1;
-  readonly objects: Model3dSceneObjectRecord[];
-  readonly selectedTarget: string | null;
-}
+export { buildModel3dSceneFromGltf, type Model3dSceneObjectRecord, type Model3dSceneMetadata } from "@nodetool-ai/model3d";
 
 interface StoredModel3dReplay {
   readonly requestHash: string;
@@ -340,22 +325,6 @@ export function isModel3dAssetPayload(
     normalized === "model/gltf+json" ||
     normalized.startsWith("model/gltf")
   );
-}
-
-/** Convert a parsed glTF 2.0 JSON document into the canonical `metadata.scene` envelope. */
-export function buildModel3dSceneFromGltf(json: GltfJson): Model3dSceneMetadata {
-  const objects: Model3dSceneObjectRecord[] = listScene(json).map((obj) => ({
-    ...obj,
-    id: obj.uuid,
-    uuid: obj.uuid,
-    kind: obj.type,
-    ...(obj.materialColor !== undefined && { color: obj.materialColor })
-  }));
-  return {
-    version: 1,
-    objects,
-    selectedTarget: selectedId(json)
-  };
 }
 
 /**

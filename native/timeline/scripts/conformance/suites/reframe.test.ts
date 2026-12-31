@@ -6,8 +6,8 @@ import { expect, it } from 'vitest';
 import { hasCrop, isCropUsable, cropRectPx, sampleReframeAt, resolveReframeCrop,
   addReframeKeyframe, clearReframe, isReframeStale, renderableReframe, mediaTrackCanDriveReframe,
   type ClipCrop, type ClipReframe, type TimelineClip, type MediaTrack } from '@nodetool-ai/timeline';
-import { createTimelineStore } from '../../../../../web/src/stores/timeline/TimelineStore';
-import { sourcePointToReframeViewport, reframeViewportPointToSource } from '../../../../../web/src/components/timeline/preview/ReframeFocusOverlay';
+import { createTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineStore';
+import { sourcePointToReframeViewport, reframeViewportPointToSource } from '../../../../../packages/timeline-editor/src/components/preview/ReframeFocusOverlay';
 
 type Request = Record<string, unknown>;
 function native(requests: Request[]): unknown[] {

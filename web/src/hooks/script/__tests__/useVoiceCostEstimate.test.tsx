@@ -13,13 +13,13 @@ jest.mock("../../../utils/modelUnitPricing", () => ({
   getModelUnitPrice: (...args: unknown[]) => mockPrice(...args)
 }));
 
-jest.mock("../../../stores/script/timelineSync", () => ({
+jest.mock("../../../editor_host/scriptTimelineSync", () => ({
   syncLineClipToTimeline: jest.fn(async () => undefined)
 }));
 
-import { useVoiceCostEstimate } from "../useVoiceCostEstimate";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import type { ScriptDraft, ScriptLine } from "../../../stores/script/ScriptStore";
+import { useVoiceCostEstimate } from "../../../editor_host/script/useVoiceCostEstimate";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import type { ScriptDraft, ScriptLine } from "../../../editor_host/script/ScriptStore";
 
 const SCRIPT = "sc-cost";
 

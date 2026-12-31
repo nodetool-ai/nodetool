@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import ThreadList from "../ThreadList";
 import { Popover } from "../../../ui_primitives";
 import type { ThreadInfo } from "../../types/thread.types";
@@ -35,7 +34,7 @@ const renderList = (threads: Record<string, ThreadInfo>) => {
   const onDeleteThread = jest.fn();
   const onSelectThread = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ThreadList
         threads={threads}
         currentThreadId={null}
@@ -44,7 +43,7 @@ const renderList = (threads: Record<string, ThreadInfo>) => {
         onDeleteThread={onDeleteThread}
         getThreadPreview={(id) => threads[id]?.title ?? "Empty conversation"}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onDeleteThread, onSelectThread };
 };
@@ -55,7 +54,7 @@ const rowDeleteButtons = () =>
 /** The conversations list as the chat header shows it: inside a popover. */
 const renderListInPopover = (threads: Record<string, ThreadInfo>) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Popover open anchorEl={document.body}>
         <ThreadList
           threads={threads}
@@ -66,7 +65,7 @@ const renderListInPopover = (threads: Record<string, ThreadInfo>) => {
           getThreadPreview={(id) => threads[id]?.title ?? "Empty conversation"}
         />
       </Popover>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
@@ -133,8 +132,8 @@ describe("ThreadList", () => {
     // The popover keeps a full-viewport invisible backdrop while it is open.
     // Below that backdrop the dialog's buttons take keyboard activation but no
     // clicks, which is how deleting a conversation by mouse silently no-opped.
-    expect(layerOf(".MuiDialog-root")).toBeGreaterThan(
-      layerOf(".MuiPopover-root")
+    expect(layerOf(".nt-dialog")).toBeGreaterThan(
+      layerOf(".nt-popover-positioner")
     );
   });
 

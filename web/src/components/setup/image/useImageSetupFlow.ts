@@ -15,13 +15,13 @@ import {
   type SketchSetupStage
 } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 
-import { useSketchStore } from "../../sketch/state/useSketchStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
 import {
   REFINE_BRIEF_MAX_TOKENS,
   briefInputSignature,
   useRefineBrief
-} from "../../../hooks/sketch/useRefineBrief";
-import { useUploadFirstLayer } from "../../../hooks/sketch/useUploadFirstLayer";
+} from "../../../editor_host/sketch/hooks/useRefineBrief";
+import { useUploadFirstLayer } from "../../../editor_host/sketch/hooks/useUploadFirstLayer";
 import type { GenerationSummaryProps } from "../GenerationSummary";
 import { IMAGE_INPUT_TOKENS } from "../generationEstimate";
 import type {

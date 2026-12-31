@@ -2,11 +2,10 @@
  * The app bar holds only app-scope controls. Document controls (View/Edit and
  * the rest) live in each document's own bar.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTabType
@@ -16,13 +15,11 @@ import { SUPPORTS_BOTH_MODES } from "../WorkspaceDocumentBar";
 
 let mockIsMobile = false;
 
-jest.mock("@mui/material", () => {
-  const actual = jest.requireActual("@mui/material");
-  return {
-    ...actual,
-    useMediaQuery: () => mockIsMobile
-  };
-});
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => mockIsMobile,
+  useMediaQuery: () => mockIsMobile
+}));
 
 jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManagerStore: () => ({ getState: () => ({ openWorkflows: [] }) })
@@ -72,7 +69,7 @@ jest.mock("../../panels/MobileRailLauncher", () => ({
   __esModule: true,
   default: () => <button type="button">Browse</button>
 }));
-jest.mock("../../timeline/ActivityIndicator", () => ({
+jest.mock("../../../editor_host/timeline/components/ActivityIndicator", () => ({
   ActivityIndicator: () => null
 }));
 
@@ -101,9 +98,9 @@ describe("WorkspaceTabBar", () => {
     });
 
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceTabBar />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByRole("button", { name: "View" })).toBeNull();
@@ -133,14 +130,14 @@ describe("WorkspaceTabBar", () => {
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceTabBar />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const newTab = screen.getByRole("button", { name: "Open or create a tab" });
     expect(newTab).toHaveTextContent("New");
-    expect(newTab).toHaveClass("MuiButton-outlined");
+    expect(newTab).toHaveClass("nt-editor-button--outlined");
     expect(newTab).toHaveAttribute("aria-expanded", "false");
     const lastTab = screen.getAllByRole("tab").at(-1) as HTMLElement;
     expect(
@@ -170,9 +167,9 @@ describe("WorkspaceTabBar", () => {
         activeProjectId: null
       });
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
       scrollIntoView.mockClear();
 
@@ -214,9 +211,9 @@ describe("WorkspaceTabBar", () => {
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceTabBar />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Vary Image")).toBeInTheDocument();
@@ -243,9 +240,9 @@ describe("WorkspaceTabBar", () => {
       });
 
       const { container } = render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(container.querySelectorAll(".mobile-row")).toHaveLength(1);
@@ -279,9 +276,9 @@ describe("WorkspaceTabBar", () => {
       });
 
       const { container } = render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(screen.getByText("Marta")).toBeInTheDocument();
@@ -297,9 +294,9 @@ describe("WorkspaceTabBar", () => {
       });
 
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(screen.getByText("Home")).toBeInTheDocument();

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, act, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
-import mockTheme from "../../../__mocks__/themeMock";
 import WorkflowDeleteDialog from "../WorkflowDeleteDialog";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 
@@ -20,9 +19,9 @@ const workflow = {
   created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z"
 };
 const wrap = (child: React.ReactNode) => render(
-  <ThemeProvider theme={mockTheme}><QueryClientProvider client={new QueryClient()}>
+  <ThemeRoot><QueryClientProvider client={new QueryClient()}>
     <MemoryRouter>{child}</MemoryRouter>
-  </QueryClientProvider></ThemeProvider>
+  </QueryClientProvider></ThemeRoot>
 );
 
 beforeEach(() => {

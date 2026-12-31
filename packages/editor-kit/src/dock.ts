@@ -1,0 +1,12 @@
+export * from "./dock/DockLayout.js";
+export type { DockPanelRegistration as DockPanelDefinition } from "./dock/DockLayout.js";
+export * from "./dock/DockLayoutStore.js";
+export * from "./dock/AdoptedNodeSlot.js";
+export * from "./dock/DockCanvas.js";
+export * from "./dock/DockGroup.js";
+export * from "./dock/DockLayoutMenu.js";
+export { default as DockPanelHeader } from "./dock/DockPanelHeader.js";
+export * from "./dock/StablePanelHost.js";
+export * from "./dock/dockTargets.js";
+export { createDockPanelRegistry, type DockPanelRegistry, type DockPanelRegistration } from "./dock/panelRegistry.js";
+export * from "./dock/useDockPresentation.js";

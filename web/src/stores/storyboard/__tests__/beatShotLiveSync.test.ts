@@ -1,4 +1,4 @@
-import { useStoryboardStore } from "../StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD_ID = "board-live-sync";
 

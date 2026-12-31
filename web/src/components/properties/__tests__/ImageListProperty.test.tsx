@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import { screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ImageListProperty from "../ImageListProperty";
 import useMetadataStore from "../../../stores/MetadataStore";
 import { NodeMetadata } from "../../../stores/ApiTypes";
@@ -28,12 +27,16 @@ jest.mock("../../../hooks/nodes/useNodeIO", () => ({
 
 // Mock dependencies
 jest.mock("../../../config/data_types", () => ({}));
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = {
     uploadAsset: jest.fn(),
     isUploading: false
-  })
-}));
+  };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 jest.mock("../../../serverState/useAsset", () => ({
   useAsset: ({ image }: { image?: { uri?: string } }) => ({
     uri: image?.uri
@@ -66,9 +69,9 @@ describe("ImageListProperty", () => {
     mockUpstreamValue = { type: "image", uri: "/api/storage/abc.png" };
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageListProperty {...defaultProps} isConnected workflowId="wf1" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const images = screen.getAllByRole("img");
@@ -88,9 +91,9 @@ describe("ImageListProperty", () => {
     };
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageListProperty {...defaultProps} isConnected workflowId="wf1" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("img")).toHaveAttribute(
@@ -130,14 +133,14 @@ describe("ImageListProperty", () => {
       // Both must show the combined list and keep the static images editable.
       for (const isConnected of [false, true]) {
         const { unmount } = renderConnected(
-          <ThemeProvider theme={mockTheme}>
+          <ThemeRoot>
             <ImageListProperty
               {...defaultProps}
               isConnected={isConnected}
               workflowId="wf1"
               value={[{ type: "image", uri: "http://example.com/own.jpg" }]}
             />
-          </ThemeProvider>
+          </ThemeRoot>
         );
 
         expect(
@@ -160,9 +163,9 @@ describe("ImageListProperty", () => {
 
   it("renders property label and empty dropzone", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Images")).toBeInTheDocument();
@@ -176,9 +179,9 @@ describe("ImageListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageListProperty {...defaultProps} value={imagesValue} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     const images = screen.getAllByRole("img");
@@ -195,13 +198,13 @@ describe("ImageListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageListProperty 
           {...defaultProps} 
           value={imagesValue} 
           onChange={onChange} 
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     // Find the first remove button by tooltip
@@ -215,9 +218,9 @@ describe("ImageListProperty", () => {
 
   it("handles empty value gracefully", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageListProperty {...defaultProps} value={null} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Click or drop images here")).toBeInTheDocument();
@@ -225,9 +228,9 @@ describe("ImageListProperty", () => {
 
   it("handles drag over and drag leave events", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     const dropzone = container.querySelector(".dropzone");

@@ -7,24 +7,23 @@
  * mount and pushes it active, so static getState() only reaches that instance
  * once the provider is rendered.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, afterEach } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** Two video tracks and one audio track; returns their ids in order. */
@@ -48,7 +47,7 @@ function openMenu(trackId: string): HTMLElement {
     clientX: 40,
     clientY: 20
   });
-  return screen.getByTestId(`track-context-menu-${trackId}`);
+  return screen.getByRole("menu");
 }
 
 const MENU_LABELS = [
@@ -219,9 +218,7 @@ describe("TrackHeader context menu", () => {
 
     fireEvent.contextMenu(screen.getByTestId(`track-header-${v1}`));
 
-    expect(
-      screen.queryByTestId(`track-context-menu-${v1}`)
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("a touch hold on the header opens the same menu", () => {
@@ -243,7 +240,7 @@ describe("TrackHeader context menu", () => {
       jest.advanceTimersByTime(600);
     });
 
-    expect(screen.getByTestId(`track-context-menu-${v1}`)).toBeInTheDocument();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 
   it("a touch hold on the resize handle does not open the menu", () => {
@@ -266,8 +263,6 @@ describe("TrackHeader context menu", () => {
       jest.advanceTimersByTime(600);
     });
 
-    expect(
-      screen.queryByTestId(`track-context-menu-${v1}`)
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });

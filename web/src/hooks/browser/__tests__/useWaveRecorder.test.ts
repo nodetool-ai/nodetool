@@ -12,9 +12,10 @@ const mockUploadAsset = jest.fn();
 const mockRecordHandlers = new Map<string, (blob: Blob) => void>();
 
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
-    uploadAsset: mockUploadAsset
-  })
+  useAssetUpload: (selector?: (state: { uploadAsset: typeof mockUploadAsset }) => unknown) => {
+    const state = { uploadAsset: mockUploadAsset };
+    return selector ? selector(state) : state;
+  }
 }));
 
 // `__esModule` matters: without it the default-import interop hands the hook

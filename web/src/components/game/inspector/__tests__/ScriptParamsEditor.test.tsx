@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument, gameDocument3D, type GameDocument, type GameDocument3D } from "@nodetool-ai/protocol";
 import { applyGameOps, applyGameOps3D, type GameDocumentOp, type GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameInspector from "../../panels/inspector/GameInspector";
 import GameInspector3D from "../../panels/inspector/GameInspector3D";
 import ScriptParamsEditor, { scriptParamEdit } from "../editors/ScriptParamsEditor";
@@ -39,8 +38,8 @@ function Fixture({ onDocument, onOps }: { onDocument: (document: GameDocument) =
     setDocument(next);
     onDocument(next);
   };
-  return <ThemeProvider theme={mockTheme}><GameInspector document={document} activeSceneId="main" selectedIds={["hero"]} onOps={apply}
-    onSceneChange={() => undefined} onEditScript={() => undefined} /></ThemeProvider>;
+  return <ThemeRoot><GameInspector document={document} activeSceneId="main" selectedIds={["hero"]} onOps={apply}
+    onSceneChange={() => undefined} onEditScript={() => undefined} /></ThemeRoot>;
 }
 
 describe("script parameters in the inspector", () => {
@@ -84,8 +83,8 @@ describe("script parameters in the inspector", () => {
     const received: GameDocumentOp3D[][] = [];
     function Fixture3D() {
       const [document, setDocument] = useState<GameDocument3D>(document3D);
-      return <ThemeProvider theme={mockTheme}><GameInspector3D document={document} sceneId="scene" entityId="mover" onOperationError={() => undefined}
-        onScript={() => undefined} onOps={(ops) => { received.push(ops); setDocument(applyGameOps3D(document, ops)); }} /></ThemeProvider>;
+      return <ThemeRoot><GameInspector3D document={document} sceneId="scene" entityId="mover" onOperationError={() => undefined}
+        onScript={() => undefined} onOps={(ops) => { received.push(ops); setDocument(applyGameOps3D(document, ops)); }} /></ThemeRoot>;
     }
     render(<Fixture3D />);
     const speed = screen.getByRole("textbox", { name: "Speed" });
@@ -97,10 +96,10 @@ describe("script parameters in the inspector", () => {
   it("renders reference params as selects in the editor and clears them to null", async () => {
     const user = userEvent.setup();
     const onValues = jest.fn();
-    render(<ThemeProvider theme={mockTheme}><ScriptParamsEditor params={PARAMS} values={{ target: "goal", hit: "hit" }} assets={initial.assets}
+    render(<ThemeRoot><ScriptParamsEditor params={PARAMS} values={{ target: "goal", hit: "hit" }} assets={initial.assets}
       entities={[{ id: "hero", name: "Hero" }, { id: "goal", name: "Goal" }]} onValues={onValues}
       issuePath={["scenes", 0, "entities", 0, "behaviors", 0]}
-      issues={[{ path: ["scenes", 0, "entities", 0, "behaviors", 0, "values", "hit"], message: "Script parameter hit references missing asset hit" }]} /></ThemeProvider>);
+      issues={[{ path: ["scenes", 0, "entities", 0, "behaviors", 0, "values", "hit"], message: "Script parameter hit references missing asset hit" }]} /></ThemeRoot>);
     expect(screen.getByText("Script parameter hit references missing asset hit")).toBeTruthy();
     await user.click(screen.getByRole("combobox", { name: "Target" }));
     expect(screen.getByRole("option", { name: "Hero" })).toBeTruthy();
@@ -119,8 +118,8 @@ describe("script parameters in the inspector", () => {
         { id: "camera", transform3d: {}, camera3d: { projection: { kind: "perspective" } } },
         { id: "mover", transform3d: {}, behaviors: [{ kind: "script", source: SOURCE, params: { target: PARAMS.target }, values: { target: "ghost" } }] }
       ] }] });
-    render(<ThemeProvider theme={mockTheme}><GameInspector3D document={document3D} sceneId="scene" entityId="mover" onOperationError={() => undefined}
-      onScript={() => undefined} onOps={() => undefined} /></ThemeProvider>);
+    render(<ThemeRoot><GameInspector3D document={document3D} sceneId="scene" entityId="mover" onOperationError={() => undefined}
+      onScript={() => undefined} onOps={() => undefined} /></ThemeRoot>);
     expect(screen.getByText("Script parameter target references missing entity ghost")).toBeTruthy();
   });
 

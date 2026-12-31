@@ -1,8 +1,9 @@
-import { act, renderHook } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { renderHook } from "../../../../test-utils/renderTimeline";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { getTimelineTemporal } from "../../../../stores/timeline/TimelineInstance";
-import { planSlip, slipSourceWindow, useClipSourceSlip } from "../useClipSourceSlip";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { getTimelineTemporal } from "../../../../editor_host/timeline/TimelineInstance";
+import { planSlip, slipSourceWindow, useClipSourceSlip } from "@nodetool-ai/timeline-editor/tracks";
 
 describe("slipSourceWindow", () => {
   const clip = {

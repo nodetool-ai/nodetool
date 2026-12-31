@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { createTopDownRoomGame, validateGame, type GameDocumentOp } from "@nodetool-ai/game-runtime";
-import mockTheme from "../../../__mocks__/themeMock";
 import GameInspector from "../panels/inspector/GameInspector";
 
 it("reads and edits the selected scene's entity when another scene has the same local ID (E1)", () => {
@@ -19,10 +18,10 @@ it("reads and edits the selected scene's entity when another scene has the same 
   document.scenes.push(second);
   expect(validateGame(document).valid).toBe(true);
   const onOps = jest.fn<void, [GameDocumentOp[]]>();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <GameInspector document={document} activeSceneId="scene-b" selectedIds={["player"]}
       onOps={onOps} onSceneChange={() => undefined} onEditScript={() => undefined} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   const name = screen.getByRole("textbox", { name: "Name" });
   expect(name).toHaveValue("Player B");
   fireEvent.change(name, { target: { value: "Edited B" } });
@@ -47,10 +46,10 @@ it("opens the selected scene's script rather than the first same-ID entity's scr
   document.scenes.push(second);
   expect(validateGame(document).valid).toBe(true);
   const onEditScript = jest.fn();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <GameInspector document={document} activeSceneId="scene-b" selectedIds={["player"]}
       onOps={() => undefined} onSceneChange={() => undefined} onEditScript={onEditScript} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   fireEvent.click(screen.getByRole("button", { name: "Edit script" }));
   expect(onEditScript).toHaveBeenCalledWith("scene-b", "player", 0);
 });

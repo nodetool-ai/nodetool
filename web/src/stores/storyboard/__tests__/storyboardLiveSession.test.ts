@@ -11,6 +11,7 @@
  * - `checkpoint` flushing pending edits
  * - idempotent `dispose()` across React StrictMode remounts
  */
+import { webDocumentFeed, publishResourceChange } from "../../../editor_host/documentFeed";
 import {
   type ApplyDocumentBatchRequest,
   type ApplyDocumentOpRequest,
@@ -27,18 +28,16 @@ import type { DocumentBackend } from "@nodetool-ai/document-services/backend";
 import { loadStoryboardWasmCore } from "@nodetool-ai/document-cores-wasm";
 import type { ResourceChangeUpdate } from "../../ApiTypes";
 import { handleResourceChange } from "../../resourceChangeHandler";
-import { useStoryboardStore } from "../StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import {
   WasmStoryboardOptimisticHandle,
   applyStoryboardDeltaToBoard,
   createStoryboardLiveSession,
-  dispatchStoryboardLiveResourceChange,
-  getStoryboardLiveSession,
   resourceChangeToStoryboardChangeEvent,
   storyboardBoardToLiveDocument,
   type StoryboardLiveDocument,
   type StoryboardLiveSession
-} from "../storyboardLiveSession";
+} from "../../../editor_host/storyboard/storyboardLiveSession";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -625,7 +624,7 @@ describe("storyboardLiveSession + StoryboardStore (real storyboard.wasm)", () =>
     session.dispose();
     expect(session.isDisposed()).toBe(true);
 
-    const handled = dispatchStoryboardLiveResourceChange({
+    const handled = publishResourceChange({
       type: "resource_change",
       event: "updated",
       resource_type: "storyboard",
@@ -699,12 +698,12 @@ describe("storyboardLiveSession + StoryboardStore (real storyboard.wasm)", () =>
     failed.applyOp({ op: "setBoardMeta", brief: "Buffered brief" });
     await expect(failed.ready).rejects.toThrow("Storyboard WASM failed");
     expect(failed.isDisposed()).toBe(true);
-    expect(getStoryboardLiveSession(BOARD_ID)).toBeUndefined();
+    expect(webDocumentFeed.has("storyboard", BOARD_ID)).toBe(false);
     expect(onInitError).toHaveBeenCalledTimes(1);
     expect(onInitError.mock.calls[0]?.[1]).toHaveLength(1);
 
     const retried = await mountLiveStoryboard(backend);
-    expect(getStoryboardLiveSession(BOARD_ID)).toBe(retried);
+    expect(webDocumentFeed.has("storyboard", BOARD_ID)).toBe(true);
     retried.dispose();
   });
 
@@ -765,7 +764,7 @@ describe("storyboardLiveSession + StoryboardStore (real storyboard.wasm)", () =>
       imageModel: null,
       videoModel: null
     };
-    bareBackend.init(baseDoc);
+    await bareBackend.init(baseDoc);
     useStoryboardStore.getState().loadBoard(BOARD_ID, {
       ...baseDoc,
       title: "Pilot",
@@ -875,9 +874,7 @@ describe("storyboardLiveSession + StoryboardStore (real storyboard.wasm)", () =>
       "setScreenplay",
       "setBoardMeta"
     ]);
-    expect(
-      (lastBatch?.ops[1] as { op: string; name?: string }).name
-    ).toBe("Act One");
+    expect(lastBatch?.ops[1]).toMatchObject({ name: "Act One" });
     expect(useStoryboardStore.getState().boards[BOARD_ID]?.title).toBe(
       "Act One"
     );

@@ -9,7 +9,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 
-import { useLongPress } from "../useLongPress";
+import { useLongPress } from "@nodetool-ai/timeline-editor/hooks";
 
 const pointer = (
   overrides: Partial<{

@@ -2,7 +2,7 @@
  * The preview polls a video asset whose proxy is still being made, and asks
  * to resolve it again once the proxy is ready.
  */
-import { watchVideoProxy } from "../videoProxyWatch";
+import { watchVideoProxy } from "@nodetool-ai/timeline-editor/preview";
 
 async function flush(): Promise<void> {
   await Promise.resolve();

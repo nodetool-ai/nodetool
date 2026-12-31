@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { Asset } from "../../../../stores/ApiTypes";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import {
   ReplaceClipAssetDialog,
   replacementContentType
-} from "../ReplaceClipAssetDialog";
+} from "../../../../editor_host/timeline/components/Tracks/ReplaceClipAssetDialog";
 
 const mockSearch = jest.fn<
   (
@@ -95,9 +94,9 @@ const clip: TimelineClip = {
 
 const renderDialog = (onClose = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ReplaceClipAssetDialog clipId="c1" onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onClose;
 };

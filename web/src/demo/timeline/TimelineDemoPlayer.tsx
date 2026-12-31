@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * TimelineDemoPlayer — renders the real timeline editor UI for a timeline cast
  * at a given time. Sibling to `../DemoPlayer.tsx` (the graph-editor player): a
@@ -33,10 +32,9 @@ import { TRPCProvider } from "../../trpc/Provider";
 import "../../styles/vars.css";
 import "../../styles/base.css";
 
-import ThemeNodetool from "../../components/themes/ThemeNodetool";
-import { TimelineProvider } from "../../stores/timeline/TimelineInstance";
-import { PreviewArea } from "../../components/timeline/preview/PreviewArea";
-import { TracksRegion } from "../../components/timeline/Tracks/TracksRegion";
+import { TimelineProvider } from "../../editor_host/timeline/TimelineInstance";
+import { PreviewArea } from "@nodetool-ai/timeline-editor/preview";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import {
   DemoInspectorPane,
   DemoStatusBar,
@@ -174,7 +172,7 @@ export function TimelineDemoPlayer({
   return (
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <div
             ref={rootRef}
             data-demo-player

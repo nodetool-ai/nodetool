@@ -13,7 +13,7 @@ jest.mock("../../trpc/client", () => ({
     }
   }
 }));
-jest.mock("../../stores/script/ScriptStore", () => ({
+jest.mock("../../editor_host/script/ScriptStore", () => ({
   useScriptStore: {
     getState: () => ({
       setServerRevision: mockSetServerRevision,

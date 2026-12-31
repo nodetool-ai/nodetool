@@ -1,0 +1,81 @@
+{
+  "name": "@nodetool-ai/canvas-core",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Creative Canvas document model, placement and editing geometry",
+  "type": "module",
+  "sideEffects": false,
+  "nodetool": {
+    "layer": "F0"
+  },
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./types": {
+      "nodetool-dev": "./src/types.ts",
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js",
+      "default": "./dist/types.js"
+    },
+    "./layout": {
+      "nodetool-dev": "./src/layout.ts",
+      "types": "./dist/layout.d.ts",
+      "import": "./dist/layout.js",
+      "default": "./dist/layout.js"
+    },
+    "./camera": {
+      "nodetool-dev": "./src/camera.ts",
+      "types": "./dist/camera.d.ts",
+      "import": "./dist/camera.js",
+      "default": "./dist/camera.js"
+    },
+    "./document": {
+      "nodetool-dev": "./src/document.ts",
+      "types": "./dist/document.d.ts",
+      "import": "./dist/document.js",
+      "default": "./dist/document.js"
+    },
+    "./gestures": {
+      "nodetool-dev": "./src/gestures.ts",
+      "types": "./dist/gestures.d.ts",
+      "import": "./dist/gestures.js",
+      "default": "./dist/gestures.js"
+    },
+    "./commands": {
+      "nodetool-dev": "./src/commands.ts",
+      "types": "./dist/commands.d.ts",
+      "import": "./dist/commands.js",
+      "default": "./dist/commands.js"
+    },
+    "./inkCurve": {
+      "nodetool-dev": "./src/inkCurve.ts",
+      "types": "./dist/inkCurve.d.ts",
+      "import": "./dist/inkCurve.js",
+      "default": "./dist/inkCurve.js"
+    }
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/**/*.map",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  }
+}

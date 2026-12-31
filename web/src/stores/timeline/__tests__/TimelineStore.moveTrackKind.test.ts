@@ -1,4 +1,4 @@
-import { useTimelineStore } from "../TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 
 const track = (

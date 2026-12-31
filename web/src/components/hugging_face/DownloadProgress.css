@@ -1,0 +1,132 @@
+@layer nt.editors {
+  .nt-web-download-progress-80afda-sx-1 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nt-web-download-progress-80afda-sx-2 {
+    width: 120px;
+  }
+
+  .nt-web-download-progress-80afda-sx-3 {
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-download-progress-80afda-sx-4 {
+    line-height: 1;
+    color: var(--nt-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-download-progress-80afda-sx-5 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-download-progress-80afda-sx-6 {
+    flex: 1;
+    min-width: 0;
+    user-select: text;
+    cursor: text;
+    -webkit-user-select: text;
+  }
+
+  .nt-web-download-progress-80afda-sx-7 {
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+  }
+
+  .nt-web-download-progress-80afda-msg-error {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-download-progress-80afda-msg-info {
+    color: var(--nt-color-info);
+  }
+
+  .nt-web-download-progress-80afda-sx-8 {
+    flex-shrink: 0;
+    margin-top: calc(-1 * var(--nt-space-micro));
+  }
+
+  .nt-web-download-progress-80afda-sx-9 {
+    opacity: 0.85;
+  }
+
+  .nt-web-download-progress-80afda-sx-10 {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-web-download-progress-80afda-sx-11 {
+    font-weight: 500;
+  }
+
+  .nt-web-download-progress-80afda-sx-12 {
+    margin-left: var(--nt-space-xs);
+    min-width: auto;
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    font-size: var(--nt-font-size-label);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-download-progress-80afda-styles {
+    width: 100%;
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-lg) var(--nt-space-xl) var(--nt-space-xl);
+    position: relative;
+    align-items: stretch;
+    justify-content: start;
+    border: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-surface);
+    box-shadow: var(--nt-shadow-sm);
+  }
+  .nt-web-download-progress-80afda-styles .download-progress-text {
+    font-family: var(--nt-font-mono);
+    padding-bottom: var(--nt-space-xs);
+    width: 100%;
+    margin-top: 0;
+    font-size: var(--nt-font-size-caption);
+  }
+  .nt-web-download-progress-80afda-styles .download-progress-text.download-size {
+    margin-top: var(--nt-space-md);
+    font-family: var(--nt-font-mono);
+  }
+  .nt-web-download-progress-80afda-styles .download-status {
+    padding: var(--nt-space-sm) 0 var(--nt-space-xs);
+    font-family: var(--nt-font-mono);
+  }
+  .nt-web-download-progress-80afda-styles .repo-name {
+    line-height: 1.2em;
+    word-break: break-word;
+    padding-right: var(--nt-space-xxxl);
+    font-weight: 500;
+  }
+  .nt-web-download-progress-80afda-styles .download-message {
+    font-size: var(--nt-font-size-label);
+  }
+  .nt-web-download-progress-80afda-styles .download-progress {
+    margin-top: var(--nt-space-lg);
+  }
+  .nt-web-download-progress-80afda-styles .download-details {
+    min-height: 120px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--nt-space-md);
+    row-gap: var(--nt-space-micro);
+    margin-top: var(--nt-space-xs);
+  }
+  .nt-web-download-progress-80afda-styles .cancel-button {
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    margin-top: var(--nt-space-lg);
+    line-height: 1.1em;
+    white-space: nowrap;
+    align-self: start;
+    color: var(--nt-color-primary-contrast);
+    background-color: var(--nt-color-info);
+  }
+  .nt-web-download-progress-80afda-styles .meta-row {
+    margin-top: var(--nt-space-xs);
+  }
+}

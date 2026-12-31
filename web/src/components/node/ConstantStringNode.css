@@ -1,0 +1,126 @@
+@layer nt.editors {
+  .nt-web-constant-string-node {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    min-width: 200px;
+    min-height: 100px;
+    border-radius: var(--nt-radius-node);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--c_node_bg);
+  }
+
+  .nt-web-constant-string-node.selected {
+    border-color: color-mix(in srgb, var(--node-primary-color, var(--nt-color-primary)) 82%, white 18%);
+    box-shadow: var(--nt-shadow-sm);
+  }
+
+  .nt-web-constant-string-node .header-wrapper {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .nt-web-constant-string-node .header-wrapper .input-handle-wrapper {
+    position: absolute;
+    left: calc(-6px - var(--node-body-padding, 0px));
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: calc(var(--nt-z-dropdown) + 1);
+  }
+
+  .nt-web-constant-string-node .header-wrapper .input-handle-wrapper .react-flow__handle-left {
+    top: 50%;
+    left: 0;
+    transform: translateY(-50%);
+  }
+
+  .nt-web-constant-string-node .output-handle-column.output-handle-column {
+    top: calc(var(--node-body-padding, 0px) + 3px);
+  }
+
+  .nt-web-constant-string-node .output-handle-container .react-flow__handle-right {
+    right: -6px;
+  }
+
+  .nt-web-constant-string-node .header-actions {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .nt-web-constant-string-node .header-actions button {
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-web-constant-string-node .header-actions button svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-web-constant-string-node .constant-string-body {
+    position: relative;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding: var(--nt-space-xs) 0 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-constant-string-node .constant-string-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-height: 60px;
+    resize: none;
+    border: none;
+    outline: none;
+    background: var(--nt-color-overlay-subtle);
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: 400;
+    line-height: 1.2em;
+    padding: var(--nt-space-sm);
+    overflow-y: auto;
+    transition: background var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-constant-string-node .constant-string-textarea:focus {
+    background: var(--nt-color-overlay);
+  }
+
+  .nt-web-constant-string-node .constant-string-textarea:read-only {
+    opacity: 0.7;
+    cursor: default;
+  }
+
+  .nt-web-constant-string-node .node-text-preview.constant-string-textarea {
+    overflow-y: hidden;
+  }
+
+  .nt-web-constant-string-node.collapsed {
+    height: var(--node-collapsed-height);
+    min-height: var(--node-collapsed-min-height);
+    max-height: var(--node-collapsed-max-height);
+    overflow: var(--node-collapsed-overflow);
+  }
+
+  .nt-web-constant-string-node.collapsed > .constant-string-body {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-constant-string-node .constant-string-textarea {
+      transition: none;
+    }
+  }
+}

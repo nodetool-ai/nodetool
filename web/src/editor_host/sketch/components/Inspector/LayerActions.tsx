@@ -1,0 +1,273 @@
+/** Generated-layer inspector action toolbar. */
+
+import React, { memo, useCallback, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+
+import { ContentCopyIcon, LockIcon, LockOpenIcon, RestartAltIcon, OpenInNewIcon, PlayArrowIcon, StopIcon } from "@nodetool-ai/ui/icons";
+
+import { trpcClient } from "../../../../trpc/client";
+import {
+  useSketchSessionStore,
+  type LayerWorkflowBinding
+} from "../../stores/SketchSessionStore";
+import { useSketchStore } from "../../stores/SketchInstance";
+import { useGenerateLayer } from "../../hooks/useGenerateLayer";
+import {
+  ToolbarIconButton,
+  FlexRow,
+  Tooltip
+} from "../../../../components/ui_primitives";
+import { cn } from "../../../../components/editor_ui/editorUtils";
+import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
+import "./LayerActions.css";
+
+interface LayerActionsProps {
+  layerId: string;
+  binding: LayerWorkflowBinding;
+}
+
+export const LayerActions: React.FC<LayerActionsProps> = memo(
+  ({ layerId, binding }) => {
+    const { t } = useTranslation();
+    const navigate = useNavigate();
+
+    const documentId = useSketchSessionStore((s) => s.documentId);
+
+    const setLocked = useSketchSessionStore((s) => s.setLocked);
+    const upsertBinding = useSketchSessionStore((s) => s.upsertBinding);
+    const revert = useSketchSessionStore((s) => s.revert);
+
+    const addLayer = useSketchStore((s) => s.addLayer);
+    const setActiveLayer = useSketchStore((s) => s.setActiveLayer);
+    const removeLayer = useSketchStore((s) => s.removeLayer);
+    const sourceName = useSketchStore(
+      (s) => s.document.layers.find((l) => l.id === layerId)?.name
+    );
+
+    const isLocked = binding.status === "locked";
+
+    const { generateLayer, cancelLayerGeneration, isActive, isGenerating } =
+      useGenerateLayer({
+        binding: {
+          documentId: documentId ?? "",
+          layerId,
+          workflowId: binding.workflowId ?? "",
+          selectedOutputNodeId: binding.selectedOutputNodeId,
+          paramOverrides: binding.paramOverrides,
+          dependencyHash: binding.dependencyHash,
+          locked: isLocked
+        }
+      });
+
+    const duplicateBusyRef = useRef(false);
+    const [duplicateBusy, setDuplicateBusy] = useState(false);
+    const reportDuplicateError = useAlertNotifier("error");
+    const reportGenerationError = useAlertNotifier("error");
+    // Re-entrancy guard for the run button: a second click before the
+    // job state propagates back from the runner would otherwise call
+    // generateLayer() twice and the second call gets dropped by the
+    // WorkflowRunner ("Ignoring run request while workflow is busy").
+    const generatePendingRef = useRef(false);
+    const [generatePending, setGeneratePending] = useState(false);
+
+    const handleDuplicate = useCallback(async () => {
+      if (!documentId || duplicateBusyRef.current) {
+        return;
+      }
+      duplicateBusyRef.current = true;
+      setDuplicateBusy(true);
+      const newLayerId = addLayer(
+        `${sourceName ?? t("screens4_26.sketch.layerActions.layerFallback")} (${t(
+          "screens4_26.sketch.layerActions.copySuffix"
+        )})`,
+        "raster"
+      );
+      try {
+        const newBinding = await trpcClient.sketch.layers.duplicate.mutate({
+          id: documentId,
+          layerId,
+          newLayerId
+        });
+        upsertBinding(newBinding);
+        setActiveLayer(newLayerId);
+      } catch (err) {
+        removeLayer(newLayerId);
+        reportDuplicateError(
+          err instanceof Error
+            ? err.message
+            : t("screens4_26.sketch.layerActions.duplicateError")
+        );
+      } finally {
+        duplicateBusyRef.current = false;
+        setDuplicateBusy(false);
+      }
+    }, [
+      reportDuplicateError,
+      addLayer,
+      documentId,
+      layerId,
+      removeLayer,
+      setActiveLayer,
+      sourceName,
+      upsertBinding,
+      t
+    ]);
+
+    const handleToggleLock = useCallback(() => {
+      setLocked(layerId, !isLocked);
+    }, [isLocked, layerId, setLocked]);
+
+    const handleRevert = useCallback(() => {
+      revert(layerId);
+    }, [layerId, revert]);
+
+    const handleGenerate = useCallback(async () => {
+      if (generatePendingRef.current) {
+        return;
+      }
+      generatePendingRef.current = true;
+      setGeneratePending(true);
+      try {
+        await generateLayer();
+      } catch (err) {
+        reportGenerationError(
+            err instanceof Error
+              ? err.message
+              : t("screens4_26.sketch.layerActions.startGenerationError")
+        );
+      } finally {
+        generatePendingRef.current = false;
+        setGeneratePending(false);
+      }
+    }, [reportGenerationError, generateLayer, t]);
+
+    const handleCancelGeneration = useCallback(async () => {
+      try {
+        await cancelLayerGeneration();
+      } catch (err) {
+        reportGenerationError(
+          err instanceof Error
+            ? err.message
+            : t("screens4_26.sketch.layerActions.cancelGenerationError")
+        );
+      }
+    }, [reportGenerationError, cancelLayerGeneration, t]);
+
+    const handleOpenInNodeEditor = useCallback(() => {
+      if (!binding.workflowId || !documentId) {
+        return;
+      }
+      navigate(
+        `/editor/${binding.workflowId}?from=sketch:${documentId}:${layerId}`
+      );
+    }, [binding.workflowId, documentId, layerId, navigate]);
+
+    return (
+      <>
+        <FlexRow className="nt-web-layer-actions-3ca7d1-actions-row-styles">
+          <span className="nt-web-layer-actions-3ca7d1-section-label-styles">
+            {t("screens4_26.sketch.layerActions.layer")}
+          </span>
+
+          <Tooltip
+            title={
+              isActive
+                ? t("screens4_26.sketch.layerActions.cancelGeneration")
+                : generatePending
+                  ? t("screens4_26.sketch.layerActions.starting")
+                  : t("screens4_26.sketch.layerActions.generateDescription")
+            }
+            placement="top"
+          >
+            <span className="nt-web-layer-actions-run-wrap">
+              <button
+                type="button"
+                className={cn(
+                  "nt-web-layer-actions-run-button",
+                  (isGenerating || generatePending) && "running"
+                )}
+                onClick={
+                  isActive
+                    ? () => void handleCancelGeneration()
+                    : () => void handleGenerate()
+                }
+                disabled={
+                  !binding.workflowId ||
+                  isLocked ||
+                  (!isActive && generatePending)
+                }
+                aria-label={
+                  isActive
+                    ? t("screens4_26.sketch.layerActions.cancelLayerGeneration")
+                    : t("screens4_26.sketch.layerActions.generateLayer")
+                }
+                data-testid="layer-action-generate"
+              >
+                {isActive || generatePending ? <StopIcon /> : <PlayArrowIcon />}
+              </button>
+            </span>
+          </Tooltip>
+
+          <ToolbarIconButton
+            icon={<ContentCopyIcon fontSize="small" />}
+            tooltip={t("screens4_26.sketch.layerActions.duplicateTooltip")}
+            onClick={() => void handleDuplicate()}
+            disabled={!documentId}
+            loading={duplicateBusy}
+            aria-label={t("screens4_26.sketch.layerActions.duplicateLayer")}
+            data-testid="layer-action-duplicate"
+          />
+
+          <ToolbarIconButton
+            icon={
+              isLocked ? (
+                <LockIcon fontSize="small" />
+              ) : (
+                <LockOpenIcon fontSize="small" />
+              )
+            }
+            tooltip={
+              isLocked
+                ? t("screens4_26.sketch.layerActions.lockedTooltip")
+                : t("screens4_26.sketch.layerActions.unlockedTooltip")
+            }
+            active={isLocked}
+            onClick={handleToggleLock}
+            aria-label={
+              isLocked
+                ? t("screens4_26.sketch.layerActions.unlockLayer")
+                : t("screens4_26.sketch.layerActions.lockLayer")
+            }
+            data-testid="layer-action-lock"
+          />
+
+          <ToolbarIconButton
+            icon={<RestartAltIcon fontSize="small" />}
+            tooltip={t("screens4_26.sketch.layerActions.revertTooltip")}
+            onClick={handleRevert}
+            disabled={!binding.lastGeneratedHash}
+            aria-label={t("screens4_26.sketch.layerActions.revertLayer")}
+            data-testid="layer-action-revert"
+          />
+
+          {binding.workflowId && documentId && (
+            <ToolbarIconButton
+              icon={<OpenInNewIcon fontSize="small" />}
+              tooltip={t("screens4_26.sketch.layerActions.openInNodeEditor")}
+              onClick={handleOpenInNodeEditor}
+              aria-label={t(
+                "screens4_26.sketch.layerActions.openWorkflowInNodeEditor"
+              )}
+              data-testid="layer-action-open-in-editor"
+            />
+          )}
+        </FlexRow>
+      </>
+    );
+  }
+);
+
+LayerActions.displayName = "LayerActions";
+
+export default LayerActions;

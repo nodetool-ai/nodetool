@@ -1,0 +1,288 @@
+@layer nt.editors {
+  @keyframes nt-ws-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes nt-ws-halo {
+    0% {
+      transform: scale(1);
+      opacity: 0.45;
+    }
+    100% {
+      transform: scale(1.9);
+      opacity: 0;
+    }
+  }
+
+  @keyframes nt-ws-pop {
+    0% {
+      transform: scale(0.4);
+      opacity: 0;
+    }
+    60% {
+      transform: scale(1.15);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes nt-ws-shimmer {
+    0% {
+      background-position: -200% 0;
+    }
+    100% {
+      background-position: 200% 0;
+    }
+  }
+
+  @keyframes nt-ws-rise {
+    from {
+      transform: translateY(4px);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+
+  .nt-ws-marker {
+    position: relative;
+    flex-shrink: 0;
+    width: var(--nt-space-xxl);
+    height: var(--nt-space-xxl);
+    border-radius: var(--nt-radius-circle);
+    display: grid;
+    place-items: center;
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    font-weight: var(--nt-font-weight-semibold);
+    transition: background-color var(--nt-motion-medium) ease, border-color var(--nt-motion-normal) ease, box-shadow var(--nt-motion-normal) ease;
+    border: 2px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-ws-marker[data-state="running"] {
+    border-color: var(--nt-color-primary);
+    color: var(--nt-color-primary);
+  }
+  .nt-ws-marker[data-state="done"] {
+    border-color: var(--nt-color-success);
+    background-color: var(--nt-color-success);
+    color: var(--nt-color-primary-contrast);
+  }
+  .nt-ws-marker[data-state="failed"] {
+    border-color: var(--nt-color-error);
+    background-color: var(--nt-color-error);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-1 {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-primary);
+    animation: nt-ws-halo var(--nt-motion-pulse) ease-in-out infinite;
+  }
+
+  .nt-ws-spinner {
+    position: absolute;
+    inset: calc(-1 * var(--nt-space-micro) - 2px);
+    border-radius: var(--nt-radius-circle);
+    border: 2px solid transparent;
+    border-top-color: var(--nt-color-primary);
+    animation: nt-ws-spin var(--nt-motion-spin) linear infinite;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-2 {
+    display: grid;
+    place-items: center;
+    animation: nt-ws-pop var(--nt-motion-slow) ease both;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-3 {
+    --nt-icon-size: 1em;
+    font-size: inherit;
+    transform: scale(1.4);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-4 {
+    --nt-icon-size: 1em;
+    font-size: inherit;
+    transform: scale(1.3);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-5 {
+    position: relative;
+  }
+
+  .nt-ws-rail {
+    position: relative;
+    flex: 1;
+    width: var(--nt-space-micro);
+    min-height: var(--nt-space-lg);
+    margin-block: var(--nt-space-xs);
+    border-radius: var(--nt-radius-pill);
+    background-color: var(--nt-color-divider);
+    overflow: hidden;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-6 {
+    position: absolute;
+    inset: 0;
+    background-color: var(--nt-color-success);
+    transform: scaleY(0);
+    transform-origin: top;
+    transition: transform var(--nt-motion-slow) ease;
+  }
+  .nt-web-workflow-steps-widget-70753b-sx-6[data-state="done"] {
+    transform: scaleY(1);
+  }
+  .nt-web-workflow-steps-widget-70753b-sx-6[data-state="failed"] {
+    background-color: var(--nt-color-error);
+    transform: scaleY(1);
+  }
+
+  .nt-ws-progress-track {
+    position: relative;
+    height: var(--nt-space-micro);
+    border-radius: var(--nt-radius-pill);
+    background-color: var(--nt-color-action-hover);
+    overflow: hidden;
+  }
+
+  .nt-ws-progress-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--nt-radius-pill);
+    transform-origin: left;
+    transform: none;
+    transition: transform var(--nt-motion-slow) ease;
+    background-image: linear-gradient(90deg, transparent, var(--nt-color-primary), transparent);
+    background-size: 200% 100%;
+    animation: nt-ws-shimmer var(--nt-motion-pulse) infinite linear;
+  }
+  .nt-ws-progress-fill[data-known="true"] {
+    background-image: linear-gradient(90deg, var(--nt-color-primary), color-mix(in srgb, var(--nt-color-primary) 75%, var(--nt-color-text)));
+    background-size: 100% 100%;
+    animation: none;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-7 {
+    list-style: none;
+    animation: nt-ws-rise var(--nt-motion-slow) ease both;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-8 {
+    flex-shrink: 0;
+  }
+
+  .nt-ws-step-body {
+    min-width: 0;
+    flex: 1;
+    padding-bottom: var(--nt-space-lg);
+    min-height: var(--nt-space-xxl);
+  }
+  .nt-ws-step-body[data-last="true"] {
+    padding-bottom: 0;
+  }
+
+  .nt-ws-step-header {
+    min-height: var(--nt-space-xxl);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-9 {
+    min-width: 0;
+    flex: 1;
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-text);
+    transition: all var(--nt-motion-normal) ease;
+  }
+  .nt-web-workflow-steps-widget-70753b-sx-9[data-state="running"] {
+    font-weight: var(--nt-font-weight-semibold);
+  }
+  .nt-web-workflow-steps-widget-70753b-sx-9[data-state="pending"] {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-ws-step-status {
+    color: var(--nt-color-text-disabled);
+  }
+  .nt-ws-step-status[data-state="done"] {
+    color: var(--nt-color-success);
+  }
+  .nt-ws-step-status[data-state="failed"] {
+    color: var(--nt-color-error);
+  }
+  .nt-ws-step-status[data-state="running"] {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-10 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-11 {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-12 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-13 {
+    flex: 1;
+  }
+
+  .nt-ws-overall-track {
+    height: var(--nt-space-micro);
+    border-radius: var(--nt-radius-pill);
+    background-color: var(--nt-color-action-hover);
+    overflow: hidden;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-14 {
+    height: 100%;
+    border-radius: var(--nt-radius-pill);
+    background-color: var(--nt-color-success);
+    transform-origin: left;
+    transition: transform var(--nt-motion-slow) ease;
+  }
+  .nt-web-workflow-steps-widget-70753b-sx-14[data-failed="true"] {
+    background-color: var(--nt-color-error);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-15 {
+    margin: 0;
+    padding: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-ws-marker,
+    .nt-web-workflow-steps-widget-70753b-sx-6,
+    .nt-web-workflow-steps-widget-70753b-sx-9,
+    .nt-web-workflow-steps-widget-70753b-sx-14 {
+      transition: none;
+    }
+    .nt-web-workflow-steps-widget-70753b-sx-1 {
+      animation: none;
+      opacity: 0;
+    }
+    .nt-ws-spinner,
+    .nt-web-workflow-steps-widget-70753b-sx-2,
+    .nt-web-workflow-steps-widget-70753b-sx-7 {
+      animation: none;
+    }
+    .nt-ws-progress-fill {
+      transition: none;
+      animation: none;
+    }
+  }
+}

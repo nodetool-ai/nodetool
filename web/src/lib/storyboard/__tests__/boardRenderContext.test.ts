@@ -6,7 +6,7 @@ import {
 } from "@nodetool-ai/protocol";
 import type { Entity, Shot } from "@nodetool-ai/protocol";
 
-import { boardRenderContext } from "../boardRenderContext";
+import { boardRenderContext } from "@nodetool-ai/storyboard-editor/parsers";
 
 const entity = (id: string, kind: Entity["kind"]): Entity => ({
   type: "entity",

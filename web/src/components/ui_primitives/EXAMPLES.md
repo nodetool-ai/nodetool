@@ -51,7 +51,7 @@ FlexRow provides a horizontal flex container with consistent gap spacing.
 import React from "react";
 import { FlexRow } from "../ui_primitives";
 import { Button, IconButton, Chip } from "@mui/material";
-import SaveIcon from "@mui/icons-material/Save";
+import { SaveIcon } from "@nodetool-ai/ui/icons";
 
 // Button toolbar
 export const ButtonToolbar: React.FC = () => (
@@ -808,8 +808,8 @@ Icon buttons with tooltips for toolbars:
 ```tsx
 import React from "react";
 import { ToolbarIconButton } from "../ui_primitives";
-import SaveIcon from "@mui/icons-material/Save";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import { SaveIcon } from "@nodetool-ai/ui/icons";
+import { DeleteOutlineIcon as DeleteIcon } from "@nodetool-ai/ui/icons";
 
 export const EditorToolbar: React.FC = () => (
   <div className="toolbar">
@@ -860,8 +860,8 @@ A grid/list switch is a segmented `ToggleGroup`; give each icon option an `aria-
 ```tsx
 import React, { useState } from "react";
 import { ToggleGroup, ToggleOption, Tooltip } from "../ui_primitives";
-import GridViewIcon from "@mui/icons-material/GridView";
-import ListIcon from "@mui/icons-material/List";
+import { GridViewIcon } from "@nodetool-ai/ui/icons";
+import { ListIcon } from "@nodetool-ai/ui/icons";
 
 export const AssetView: React.FC = () => {
   const [viewMode, setViewMode] = useState("grid");
@@ -984,10 +984,10 @@ A versatile icon button that handles multiple states (loading, active, disabled)
 ```tsx
 import React, { useState } from "react";
 import { StateIconButton } from "../ui_primitives";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import SaveIcon from "@mui/icons-material/Save";
-import FilterIcon from "@mui/icons-material/FilterList";
-import FilterOffIcon from "@mui/icons-material/FilterListOff";
+import { PlayArrowIcon } from "@nodetool-ai/ui/icons";
+import { SaveIcon } from "@nodetool-ai/ui/icons";
+import { FilterListIcon as FilterIcon } from "@nodetool-ai/ui/icons";
+import { FilterListOffIcon as FilterOffIcon } from "@nodetool-ai/ui/icons";
 
 // Simple action button
 export const RunButton: React.FC = () => {
@@ -1043,9 +1043,9 @@ A toggle button with icon, label, and expand/collapse indicator:
 ```tsx
 import React, { useState } from "react";
 import { LabeledToggle } from "../ui_primitives";
-import LightbulbIcon from "@mui/icons-material/Lightbulb";
-import PsychologyIcon from "@mui/icons-material/Psychology";
-import InfoIcon from "@mui/icons-material/InfoOutlined";
+import { LightbulbIcon } from "@nodetool-ai/ui/icons";
+import { PsychologyIcon } from "@nodetool-ai/ui/icons";
+import { InfoOutlinedIcon as InfoIcon } from "@nodetool-ai/ui/icons";
 
 // Collapsible section toggle
 export const ReasoningSection: React.FC = () => {
@@ -1104,9 +1104,9 @@ A circular action button with consistent styling for primary actions:
 ```tsx
 import React, { useState } from "react";
 import { CircularActionButton } from "../ui_primitives";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { PlayArrowIcon } from "@nodetool-ai/ui/icons";
+import { ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 
 // Primary workflow action
 export const RunWorkflowButton: React.FC = () => {
@@ -1195,10 +1195,10 @@ import {
   LabeledToggle,
   CircularActionButton
 } from "../ui_primitives";
-import SaveIcon from "@mui/icons-material/Save";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import SettingsIcon from "@mui/icons-material/Settings";
-import FilterIcon from "@mui/icons-material/FilterList";
+import { SaveIcon } from "@nodetool-ai/ui/icons";
+import { PlayArrowIcon } from "@nodetool-ai/ui/icons";
+import { SettingsIcon } from "@nodetool-ai/ui/icons";
+import { FilterListIcon as FilterIcon } from "@nodetool-ai/ui/icons";
 
 export const WorkflowControls: React.FC = () => {
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -1270,13 +1270,13 @@ import {
   StateIconButton,
   CircularActionButton
 } from "../ui_primitives";
-import SaveIcon from "@mui/icons-material/Save";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import ShareIcon from "@mui/icons-material/Share";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DownloadIcon from "@mui/icons-material/Download";
+import { SaveIcon } from "@nodetool-ai/ui/icons";
+import { DeleteOutlineIcon as DeleteIcon } from "@nodetool-ai/ui/icons";
+import { ShareIcon } from "@nodetool-ai/ui/icons";
+import { MoreVertIcon } from "@nodetool-ai/ui/icons";
+import { EditOutlinedIcon as EditIcon } from "@nodetool-ai/ui/icons";
+import { ContentCopyIcon } from "@nodetool-ai/ui/icons";
+import { DownloadIcon } from "@nodetool-ai/ui/icons";
 
 // Simple horizontal group
 export const BasicToolbar: React.FC = () => (

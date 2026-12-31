@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Surface, SPACING } from "../ui_primitives";
+import { Box, Surface } from "../ui_primitives";
 import { getProviderDisplayName } from "../../utils/providerDisplay";
 import ModelMenuDialogBase from "../model_menu/shared/ModelMenuDialogBase";
 import ModelSelectButton from "../properties/shared/ModelSelectButton";
@@ -16,6 +16,7 @@ import {
 } from "../../stores/ModelMenuStore";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import type { ModelExecutionAvailability } from "@nodetool-ai/protocol";
+import "./ModelPickerPreview.css";
 
 const API: ModelExecutionAvailability = {
   kind: "api",
@@ -127,9 +128,9 @@ const PreviewModelPicker: React.FC = () => {
 
   return (
     <Box
-      sx={{ p: SPACING.xl, minHeight: "100vh", bgcolor: "background.default" }}
+      className="nt-web-model-picker-preview-283b10-sx-1"
     >
-      <Surface data-preview="model-picker" sx={{ p: SPACING.md, width: 280 }}>
+      <Surface data-preview="model-picker" className="nt-web-model-picker-preview-283b10-sx-2">
         <ModelSelectButton
           ref={setAnchorEl}
           label="Claude Sonnet 4.5"

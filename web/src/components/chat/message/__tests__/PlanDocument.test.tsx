@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import PlanDocument from "../PlanDocument";
 import type { PlanDocumentModel } from "../parsePlanDocument";
 
@@ -26,9 +25,9 @@ const plan: PlanDocumentModel = {
 
 const renderPlan = (model: PlanDocumentModel = plan) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PlanDocument plan={model} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("PlanDocument", () => {

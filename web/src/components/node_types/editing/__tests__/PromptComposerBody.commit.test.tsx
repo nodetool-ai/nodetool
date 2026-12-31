@@ -14,13 +14,12 @@
  * via requireActual). The asset-mention/drop plugins are stubbed out — they're
  * irrelevant to the commit behaviour and only add weight to the render.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { stub } from "../../../../test-utils/doubles";
 import { render, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PromptComposerBody } from "../PromptComposerBody";
-import mockTheme from "../../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 
 const mockSetProperties = jest.fn();
@@ -101,7 +100,7 @@ const renderWithTheme = (ui: React.ReactElement) => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>
+      <ThemeRoot>{ui}</ThemeRoot>
     </QueryClientProvider>
   );
 };

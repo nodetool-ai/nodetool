@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-realtime-audio-output-9ac65a-styles .controls {
+    display: flex;
+    gap: var(--nt-space-md);
+    margin-bottom: var(--nt-space-sm);
+  }
+  .nt-web-realtime-audio-output-9ac65a-styles .time {
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    margin-bottom: var(--nt-space-xs);
+  }
+}

@@ -6,11 +6,19 @@
  * and does not depend on the web editor implementation.
  */
 
-import type { HashableValue } from "./dependencyHash.js";
-
-// Re-exported as a type only: consumers can name the value contract below
-// without importing `dependencyHash`, which pulls in `node:crypto`.
-export type { HashableValue };
+/**
+ * A value the digest can canonicalize: decoded JSON, plus `undefined`, which a
+ * param override may hold and which the digest keeps distinct from `null` and
+ * from an absent key.
+ */
+export type HashableValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | HashableValue[]
+  | { [key: string]: HashableValue };
 
 export type LayerStatus =
   | "draft"

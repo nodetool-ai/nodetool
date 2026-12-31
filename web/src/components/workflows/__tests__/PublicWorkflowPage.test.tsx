@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
-import mockTheme from "../../../__mocks__/themeMock";
 import PublicWorkflowPage from "../PublicWorkflowPage";
 
 const mockAuth = { state: "logged_in" };
@@ -33,7 +32,7 @@ jest.mock("../../version/WorkflowGraphPreview", () => ({
 
 const renderAt = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MemoryRouter initialEntries={["/view/tok_abc"]}>
         <Routes>
           <Route path="/view/:token" element={<PublicWorkflowPage />} />
@@ -41,7 +40,7 @@ const renderAt = () =>
           <Route path="/login" element={<div>login page</div>} />
         </Routes>
       </MemoryRouter>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const sharedWorkflow = {

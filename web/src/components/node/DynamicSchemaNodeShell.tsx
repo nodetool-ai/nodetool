@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
 import { Node, NodeProps } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { FlexColumn, Box } from "../ui_primitives";
 import { NodeData } from "../../stores/NodeData";
 import { NodeHeader } from "./NodeHeader";
@@ -13,6 +12,7 @@ import useMetadataStore from "../../stores/MetadataStore";
 import { useNodeStatus, useNodeResultValue } from "../../hooks/nodes/useNodeExecState";
 import { useNodeFocusStore } from "../../stores/NodeFocusStore";
 import type { NodeMetadata } from "../../stores/ApiTypes";
+import "./DynamicSchemaNodeShell.css";
 
 interface SchemaNodeContentProps {
   id: string;
@@ -56,7 +56,6 @@ export const DynamicSchemaNodeShell: React.FC<DynamicSchemaNodeShellProps> = ({
   Loader,
   Content
 }) => {
-  const theme = useTheme();
   const { id, type, data, selected, parentId, dragging } = nodeProps;
   const { workflow_id } = data;
   const isFocused = useNodeFocusStore((state) => state.focusedNodeId === id);
@@ -81,25 +80,11 @@ export const DynamicSchemaNodeShell: React.FC<DynamicSchemaNodeShellProps> = ({
 
   return (
     <FlexColumn
-      className={className}
+      className={[className, "nt-web-dynamic-schema-node-shell-13d844-sx-1"].filter(Boolean).join(" ")}
       fullHeight
-      sx={{
-        minHeight: 100,
-        padding: "0 !important",
-        border: `1px solid ${accentColor}40`,
-        borderRadius: theme.rounded.node,
-        backgroundColor: theme.vars.palette.c_node_bg,
-        boxShadow: selected
-          ? `0 0 0 2px ${accentColor}, 0 1px 10px rgba(0,0,0,0.5)`
-          : isFocused
-          ? `0 0 0 2px ${theme.vars.palette.warning.main}`
-          : "none",
-        outline: isFocused
-          ? `2px dashed ${theme.vars.palette.warning.main}`
-          : "none",
-        outlineOffset: "-2px",
-        "--node-primary-color": accentColor
-      }}
+      data-selected={selected ? "true" : undefined}
+      data-focused={isFocused ? "true" : undefined}
+      style={{ "--node-primary-color": accentColor } as React.CSSProperties}
     >
       {selected && (
         <NodeSelectionToolbar
@@ -114,7 +99,7 @@ export const DynamicSchemaNodeShell: React.FC<DynamicSchemaNodeShellProps> = ({
         nodeId={id}
         contentAware
       />
-      <Box sx={{ position: "relative" }}>
+      <Box className="nt-web-dynamic-schema-node-shell-13d844-sx-2">
         <NodeHeader
           id={id}
           selected={selected}
@@ -128,7 +113,7 @@ export const DynamicSchemaNodeShell: React.FC<DynamicSchemaNodeShellProps> = ({
           externalLink={externalLink}
           externalLinkTitle={externalLinkTitle}
         />
-        <Box sx={{ position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)" }}>
+        <Box className="nt-web-dynamic-schema-node-shell-13d844-sx-3">
           <Loader nodeId={id} data={data} />
         </Box>
       </Box>
@@ -140,12 +125,9 @@ export const DynamicSchemaNodeShell: React.FC<DynamicSchemaNodeShellProps> = ({
         status={statusValue}
       />
       <FlexColumn
-        className="node-content-container"
+        className="node-content-container nt-web-dynamic-schema-node-shell-13d844-sx-4"
         fullWidth
-        sx={{
-          flex: "1 1 auto",
-          minHeight: 120
-        }}
+       
       >
         <Content
           id={id}

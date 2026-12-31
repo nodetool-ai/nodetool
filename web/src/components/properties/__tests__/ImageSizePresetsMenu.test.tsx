@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { mockCoarsePointer } from "../../../test-utils/matchMedia";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import { ImageSizePresetsMenu } from "../ImageSizePresetsMenu";
 
 const renderMenu = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ImageSizePresetsMenu
         anchorEl={document.body}
         open
@@ -16,7 +15,7 @@ const renderMenu = () =>
         currentWidth={512}
         currentHeight={512}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ImageSizePresetsMenu search focus", () => {

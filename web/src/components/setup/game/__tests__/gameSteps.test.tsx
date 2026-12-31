@@ -4,15 +4,14 @@
  * says where to get one, and a style list that failed to load says so and
  * offers a retry.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   NATIVE_GAME_INSPIRATION_CHIPS,
   findNativeGameTemplate
 } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 jest.mock("../../../properties/ImageModelSelect", () =>
   jest.requireActual("../../../../test-utils/nullComponentMock").nullComponentMock()
@@ -32,7 +31,7 @@ const slots = findNativeGameTemplate("topdown")!.manifest.slots;
 const design = NATIVE_GAME_INSPIRATION_CHIPS[0]!.design;
 
 const wrap = (node: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{node}</ThemeProvider>);
+  render(<ThemeRoot>{node}</ThemeRoot>);
 
 it("says what Re-design spends and that it replaces the edits", () => {
   wrap(

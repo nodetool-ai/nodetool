@@ -1,9 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { ToneCurveEditor } from "../ToneCurveEditor";
+import { ToneCurveEditor } from "@nodetool-ai/timeline-editor/inspector";
 
 type Point = { x: number; y: number };
 
@@ -26,9 +26,9 @@ const StatefulEditor = () => {
 describe("ToneCurveEditor keyboard", () => {
   it("keeps focus on a point moved with the arrow keys", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StatefulEditor />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const point = screen.getByRole("button", { name: /master point 2,/i });

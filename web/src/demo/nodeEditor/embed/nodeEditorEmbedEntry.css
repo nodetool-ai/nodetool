@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-node-editor-embed-entry-1a0e8f-sx-1 {
+    flex-shrink: 0;
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-node-editor-embed-entry-1a0e8f-sx-2 {
+    flex: 1 1 0;
+    min-height: 0;
+    position: relative;
+  }
+}

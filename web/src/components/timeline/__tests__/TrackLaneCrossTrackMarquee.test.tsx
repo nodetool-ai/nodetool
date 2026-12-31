@@ -7,21 +7,10 @@
  * reports as all-zero.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installPointerEvent } from "../../../test-utils/pointerEvent";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-
-// ── Heavy media hooks → no-op mocks ─────────────────────────────────────────
-
-jest.mock("../Tracks/useClipThumbnails", () =>
-  jest
-    .requireActual("../../../test-utils/timelineClipMocks")
-    .clipThumbnailsMock()
-);
-jest.mock("../Tracks/useAudioPeaks", () =>
-  jest.requireActual("../../../test-utils/timelineClipMocks").audioPeaksMock()
-);
+import { screen, fireEvent } from "@testing-library/react";
+import { render } from "../../../test-utils/renderTimeline";
 
 // ── Stores that pull in network/api dependencies → light mocks ─────────────
 
@@ -36,17 +25,17 @@ jest.mock("../../../stores/WorkflowRunsStore", () =>
 jest.mock("../../../stores/ErrorStore", () =>
   jest.requireActual("../../../test-utils/timelineClipMocks").errorStoreMock()
 );
-jest.mock("../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
 );
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { TrackLane } from "../Tracks/TrackLane";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../stores/timeline/TimelinePlaybackStore";
+import { TrackLane } from "@nodetool-ai/timeline-editor/tracks";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
 
 beforeAll(installPointerEvent);
 
@@ -108,12 +97,12 @@ const stubRect = (el: HTMLElement, top: number, bottom: number) => {
 /** Two stacked lanes inside a lanes container, with realistic rects. */
 const renderLanes = () => {
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <div data-timeline-lanes="true">
         <TrackLane track={trackA} />
         <TrackLane track={trackB} />
       </div>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const laneA = screen.getByTestId("track-lane-t1");
   const laneB = screen.getByTestId("track-lane-t2");
@@ -156,11 +145,11 @@ describe("rubber-band selection across tracks", () => {
       clips: [makeClip("far", "track-80", 2000, 1000)]
     });
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <div data-timeline-lanes="true" data-virtualized-tracks="true">
           <TrackLane track={tracks[0]} />
         </div>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const lane = screen.getByTestId("track-lane-track-0");
     stubRect(container.firstElementChild as HTMLElement, 0, 6400);

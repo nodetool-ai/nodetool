@@ -154,12 +154,12 @@ example timelines.
 - Treat `public/embed/timeline/` as generated output. After a change to the
   timeline editor or the embed, run `npm run build:packages` at the root,
   then `npm run build:timeline-embed` in `web/`, and commit the result.
-- `web/vite.timeline-embed.config.ts` writes only the chunks the demo loads.
-  A film that needs another lazy chunk must add its module to
-  `RUNTIME_LAZY_MODULES`. A film with media needs its files served from this
-  site, so the three films hold shapes and text only.
-- `tests/e2e/timeline-editor-demo.spec.ts` checks that nothing loads before
-  the reader opens the editor and that an edit is put back.
+- The iframe mounts the English viewer from `@nodetool-ai/timeline-editor/viewer`
+  with a read-only memory host. The [build config](../web/vite.timeline-embed.config.ts)
+  copies the fonts and licenses for these films. Serve any new media from this
+  site so playback works with no API connection.
+- [The demo test](tests/e2e/timeline-editor-demo.spec.ts) checks that the editor
+  loads on request and blocks edits before they change the film.
 
 ## Translated Pages
 

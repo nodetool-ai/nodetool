@@ -1,8 +1,6 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useMemo, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { MiniMap, Node } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import { useMiniMapStore } from "../../stores/MiniMapStore";
 import {
@@ -11,35 +9,12 @@ import {
   getNodeCategoryColor
 } from "../../utils/ColorUtils";
 
-import {
-  Caption,
-  ContextMenu,
-  EYEBROW,
-  Text,
-  ToolbarIconButton,
-  FlexColumn,
-  FlexRow,
-  MenuItemPrimitive,
-  Popover,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX,
-  ICON_SIZE
-} from "../ui_primitives";
-import PaletteIcon from "@mui/icons-material/Palette";
-import LegendToggleIcon from "@mui/icons-material/LegendToggle";
-
-const minimapStyle = {
-  position: "absolute" as const,
-  bottom: "70px",
-  right: "20px",
-  zIndex: Z_INDEX.dropdown
-};
+import { Caption, ContextMenu, Text, ToolbarIconButton, FlexColumn, FlexRow, MenuItemPrimitive, Popover, BORDER_RADIUS, SPACING } from "../ui_primitives";
+import { PaletteIcon, LegendToggleIcon } from "@nodetool-ai/ui/icons";
+import "./MiniMapNavigator.css";
 
 const MiniMapNavigator: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const isDarkMode = useIsDarkMode();
   const visible = useMiniMapStore((state) => state.visible);
   const colorMode = useMiniMapStore((state) => state.colorMode);
@@ -53,20 +28,14 @@ const MiniMapNavigator: React.FC = () => {
     return createMinimapNodeColorFn(
       isDarkMode,
       colorMode === "type",
-      theme.vars.palette.primary.main
+      "var(--nt-color-primary)"
     );
-  }, [theme, isDarkMode, colorMode]);
+  }, [isDarkMode, colorMode]);
 
   const maskColor = useMemo(() => {
     return isDarkMode
       ? "rgba(0, 0, 0, 0.6)"
       : "rgba(255, 255, 255, 0.6)";
-  }, [isDarkMode]);
-
-  const borderColor = useMemo(() => {
-    return isDarkMode
-      ? "rgba(255, 255, 255, 0.2)"
-      : "rgba(0, 0, 0, 0.1)";
   }, [isDarkMode]);
 
   const handleOpenSettings = useCallback(
@@ -104,15 +73,11 @@ const MiniMapNavigator: React.FC = () => {
   const nodeStrokeColor = useCallback(
     (node: Node) => {
       if (node.selected) {
-        return theme.vars.palette.primary.main;
+        return "var(--nt-color-primary)";
       }
-      // Mid-tone stroke in dark mode, light stroke in light mode (the light
-      // palette's grey scale is inverted, so 600 is the lighter shade there).
-      return isDarkMode
-        ? theme.vars.palette.grey[500]
-        : theme.vars.palette.grey[600];
+      return "var(--nt-color-text-secondary)";
     },
-    [theme.vars.palette.primary.main, theme.vars.palette.grey, isDarkMode]
+    []
   );
 
   const legendItems = useMemo(
@@ -157,13 +122,8 @@ const MiniMapNavigator: React.FC = () => {
 
   return (
     <>
-      <div className="minimap-navigator" css={minimapStyle}>
-        <div
-          style={{
-            position: "relative",
-            display: "inline-block"
-          }}
-        >
+      <div className="minimap-navigator nt-web-mini-map-navigator-f16469-minimap-style">
+        <div className="nt-minimap-inner">
           <MiniMap
             nodeColor={nodeColor}
             maskColor={maskColor}
@@ -172,56 +132,30 @@ const MiniMapNavigator: React.FC = () => {
             nodeBorderRadius={8}
             zoomable
             pannable
-            style={{
-              backgroundColor: isDarkMode
-                ? theme.vars.palette.grey[900]
-                : theme.vars.palette.grey[100],
-              border: `1px solid ${borderColor}`,
-              borderRadius: BORDER_RADIUS.lg
-            }}
+            className="nt-minimap-surface"
           />
 
           <FlexRow
             gap={0.5}
-            sx={{
-              position: "absolute",
-              top: "-28px",
-              right: 0
-            }}
+            className="nt-web-mini-map-navigator-f16469-sx-1"
           >
             {colorMode === "type" && showLegend && (
               <ToolbarIconButton
                 title={t("i18n-next66.node.miniMapNavigator.nodeTypeLegend")}
                 size="small"
                 onClick={handleOpenLegend}
-                sx={{
-                  padding: getSpacingPx(SPACING.micro),
-                  backgroundColor: theme.vars.palette.background.paper,
-                  border: `1px solid ${borderColor}`,
-                  borderRadius: BORDER_RADIUS.sm,
-                  "&:hover": {
-                    backgroundColor: theme.vars.palette.action.hover
-                  }
-                }}
+                className="nt-web-mini-map-navigator-f16469-sx-2"
               >
-                <LegendToggleIcon sx={{ fontSize: ICON_SIZE.sm }} />
+                <LegendToggleIcon size="sm" />
               </ToolbarIconButton>
             )}
             <ToolbarIconButton
               title={t("i18n-next66.node.miniMapNavigator.colorModeSettings")}
               size="small"
               onClick={handleOpenSettings}
-              sx={{
-                padding: getSpacingPx(SPACING.micro),
-                backgroundColor: theme.vars.palette.background.paper,
-                border: `1px solid ${borderColor}`,
-                borderRadius: BORDER_RADIUS.sm,
-                "&:hover": {
-                  backgroundColor: theme.vars.palette.action.hover
-                }
-              }}
+              className="nt-web-mini-map-navigator-f16469-sx-2"
             >
-              <PaletteIcon sx={{ fontSize: ICON_SIZE.sm }} />
+              <PaletteIcon size="sm" />
             </ToolbarIconButton>
           </FlexRow>
         </div>
@@ -251,10 +185,10 @@ const MiniMapNavigator: React.FC = () => {
         anchorEl={legendAnchor}
         onClose={handleCloseLegend}
         placement="bottom-right"
-        paperSx={{ minWidth: 180 }}
+        paperStyle={{ minWidth: 180 }}
       >
-        <FlexColumn gap={SPACING.xs} sx={{ padding: getSpacingPx(SPACING.md) }}>
-          <Caption component="div" color="secondary" sx={{ ...EYEBROW }}>
+        <FlexColumn gap={SPACING.xs} className="nt-web-mini-map-navigator-f16469-sx-3">
+          <Caption component="div" color="secondary" className="nt-web-mini-map-navigator-f16469-sx-4">
             {t("i18n-next66.node.miniMapNavigator.nodeTypes")}
           </Caption>
           {legendItems.map((item) => (

@@ -5,23 +5,26 @@
  * the bottom right. jsdom does no layout, so this pins the rules that place
  * them.
  */
-import mockTheme from "../../../__mocks__/themeMock";
-import { styles } from "../Alert";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { getAlertListStyle } from "../Alert";
+
+const alertCss = readFileSync(join(__dirname, "../Alert.css"), "utf8");
 
 describe("toast placement", () => {
   it("keeps one top-right placement at every desktop width", () => {
-    const css = styles(mockTheme).styles;
-    expect(css).toContain("top:68px");
-    expect(css).not.toMatch(/bottom:calc\(/);
+    expect(alertCss).toContain("top: 68px;");
+    expect(alertCss).not.toMatch(/bottom:\s*calc\(/);
   });
 
   it("moves toasts left of an open inspector", () => {
-    const css = styles(mockTheme, 350).styles;
-    expect(css).toMatch(/right:calc\(350px \+ /);
+    const style = getAlertListStyle(350) as Record<string, string>;
+    expect(style["--nt-alert-right"]).toMatch(/^calc\(350px \+ /);
   });
 
   it("keeps the default right gutter with no inspector", () => {
-    const css = styles(mockTheme, 0).styles;
-    expect(css).toContain("right:calc(2em + 24px)");
+    const style = getAlertListStyle(0) as Record<string, string>;
+    expect(style["--nt-alert-right"]).toBeUndefined();
+    expect(alertCss).toContain("right: var(--nt-alert-right, calc(2em + 24px));");
   });
 });

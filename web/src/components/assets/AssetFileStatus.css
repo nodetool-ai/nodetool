@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-asset-file-status-12f550-sx-1 {
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+  .nt-web-asset-file-status-12f550-sx-1:hover {
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-asset-file-status-12f550-sx-2 {
+    background-color: var(--nt-color-surface);
+  }
+  .nt-web-asset-file-status-12f550-sx-2:hover {
+    background-color: var(--nt-color-surface);
+  }
+}

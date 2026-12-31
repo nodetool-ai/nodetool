@@ -10,7 +10,7 @@ import {
   type UiToolArgs
 } from "@nodetool-ai/protocol/api-schemas/ui-tool-contract.js";
 import { FrontendToolRegistry } from "../frontendTools";
-import { getAudioAgentHandler } from "../../../components/audio_editor/audioAgentBridge";
+import { getAudioAgentHandler } from "../../../editor_host/audioAgentBridge";
 import { docUrl } from "./resourceLinks";
 
 /**

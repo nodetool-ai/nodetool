@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-text-assist-popover-paper {
+    width: 380px;
+    max-width: calc(100vw - var(--nt-space-xxxl));
+  }
+
+  .nt-web-text-assist-button-daf7b7-sx-1 {
+    border-radius: var(--nt-radius-md);
+    white-space: pre-wrap;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+  }
+}

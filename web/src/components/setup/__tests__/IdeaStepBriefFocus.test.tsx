@@ -2,13 +2,12 @@
  * Picking an example brief rewrites the field and removes the button that was
  * clicked, so each idea step hands `ExampleBriefs` its field to focus (O5).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { WORKFLOW_INSPIRATION_CHIPS } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { WorkflowIdeaStep } from "../workflow/IdeaStep";
 import { IdeaStep as ImageIdeaStep } from "../image/IdeaStep";
 
@@ -16,7 +15,7 @@ const sketchState = {
   document: { setup: { brief: "" } },
   setSetup: jest.fn()
 };
-jest.mock("../../sketch/state/useSketchStore", () => ({
+jest.mock("../../../editor_host/sketch/stores/SketchInstance", () => ({
   useSketchStore: (selector: (state: unknown) => unknown) =>
     selector(sketchState)
 }));
@@ -28,7 +27,7 @@ jest.mock("../../../hooks/workflow/useWorkflowSetup", () => ({
 }));
 
 const wrap = (node: React.ReactNode) =>
-  render(<ThemeProvider theme={mockTheme}>{node}</ThemeProvider>);
+  render(<ThemeRoot>{node}</ThemeRoot>);
 
 it("focuses the workflow brief after an example is picked", async () => {
   const user = userEvent.setup();

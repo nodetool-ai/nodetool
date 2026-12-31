@@ -2,14 +2,13 @@
  * O6: a midi clip draws one controller curve over its note lines.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { MidiControllerLane } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { MidiNotesCanvas } from "../MidiNotesCanvas";
-import { controllerCurveVertices, curveLane } from "../midiCurve";
+import { MidiNotesCanvas } from "@nodetool-ai/timeline-editor/tracks";
+import { controllerCurveVertices, curveLane } from "@nodetool-ai/timeline-editor/tracks";
 
 const lane = (
   id: string,
@@ -114,7 +113,7 @@ describe("MidiNotesCanvas curve", () => {
 
   const draw = (controllers: MidiControllerLane[]) =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MidiNotesCanvas
           notes={[]}
           controllers={controllers}
@@ -124,7 +123,7 @@ describe("MidiNotesCanvas curve", () => {
           widthPx={400}
           color="#3d68a8"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   it("strokes a step curve with horizontal and vertical segments", () => {

@@ -1,0 +1,45 @@
+{
+  "name": "@nodetool-ai/editor-host-server",
+  "version": "0.8.21",
+  "private": true,
+  "type": "module",
+  "description": "Browser editor host for a NodeTool server",
+  "nodetool": {
+    "layer": "F4"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/protocol": "*",
+    "@trpc/client": "^11.17.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "@nodetool-ai/editor-kit": "*"
+  }
+}

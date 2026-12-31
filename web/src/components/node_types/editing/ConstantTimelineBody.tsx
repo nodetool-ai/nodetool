@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useMemo } from "react";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
@@ -8,6 +6,7 @@ import { NodeInputs } from "../../node/NodeInputs";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import OutputRenderer from "../../node/OutputRenderer";
 import NodeProgress from "../../node/NodeProgress";
+import "./ConstantTimelineBody.css";
 
 export { CONSTANT_TIMELINE_NODE_TYPE } from "./bespokeNodeTypes";
 
@@ -17,26 +16,6 @@ const hasTimeline = (value: unknown): boolean =>
   value !== null &&
   typeof (value as { id?: unknown }).id === "string" &&
   (value as { id: string }).id !== "";
-
-const bodyStyles = css({
-  "&.constant-timeline-body": {
-    position: "relative",
-    minHeight: 0
-  },
-  ".constant-timeline-body__preview": {
-    flex: "1 1 auto",
-    minHeight: 0,
-    width: "100%"
-  },
-  ".constant-timeline-body__fields": {
-    flex: "0 0 auto",
-    width: "100%",
-    ".input-property": {
-      marginTop: 0,
-      marginBottom: 0
-    }
-  }
-});
 
 interface ConstantTimelineBodyProps {
   id: string;
@@ -69,8 +48,8 @@ const ConstantTimelineBody: React.FC<ConstantTimelineBodyProps> = ({
 
   return (
     <FlexColumn
-      css={bodyStyles}
-      className="constant-timeline-body"
+     
+      className="constant-timeline-body nt-web-constant-timeline-body-f2562e-body-styles"
       data-bespoke-body="ConstantTimeline"
       fullWidth
       fullHeight

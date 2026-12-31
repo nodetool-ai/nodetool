@@ -13,11 +13,10 @@ import {
   Caption,
   FlexColumn,
   Text,
-  BORDER_RADIUS,
-  MOTION,
   SPACING
 } from "../ui_primitives";
 import type { PMCount } from "./usePackageManager";
+import "./PackageRail.css";
 
 interface PackageRailProps {
   categories: PMCount[];
@@ -32,34 +31,9 @@ const PackageRail = ({
 }: PackageRailProps) => {
   const { t } = useTranslation();
   return (
-  <FlexColumn
-    gap={SPACING.xs}
-    sx={(theme) => ({
-      // Phone width: the rail sits above the list as a full-width header
-      // instead of taking 250px of a 375px viewport.
-      width: { xs: "100%", sm: 250 },
-      flexShrink: 0,
-      height: { xs: "auto", sm: "100%" },
-      p: SPACING.md,
-      borderRight: { xs: "none", sm: `1px solid ${theme.vars.palette.divider}` },
-      borderBottom: {
-        xs: `1px solid ${theme.vars.palette.divider}`,
-        sm: "none"
-      },
-      backgroundColor:
-        theme.vars.palette.c_app_header ?? theme.vars.palette.background.default
-    })}
-  >
+  <FlexColumn gap={SPACING.xs} className="nt-web-package-rail-root">
     {/* Column of categories on desktop, one scrollable row on a phone. */}
-    <Box
-      sx={{
-        display: "flex",
-        flexDirection: { xs: "row", sm: "column" },
-        gap: SPACING.xs,
-        minWidth: 0,
-        overflowX: { xs: "auto", sm: "visible" }
-      }}
-    >
+    <Box className="nt-web-package-rail-ed7bb3-sx-1">
       {categories.map((c) => {
         const active = c.id === activeCat;
         return (
@@ -69,81 +43,42 @@ const PackageRail = ({
             type="button"
             onClick={() => onCat(c.id)}
             aria-current={active ? "true" : undefined}
-            sx={(theme) => ({
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
-              gap: SPACING.sm,
-              width: { xs: "auto", sm: "100%" },
-              flexShrink: 0,
-              whiteSpace: "nowrap",
-              textAlign: "left",
-              padding: theme.spacing(SPACING.md, SPACING.lg, SPACING.md, SPACING.xl),
-              borderRadius: BORDER_RADIUS.lg,
-              border: "none",
-              cursor: "pointer",
-              backgroundColor: active
-                ? theme.vars.palette.action.selected
-                : "transparent",
-              transition: `background-color ${MOTION.fast}`,
-              "&:hover": {
-                backgroundColor: active
-                  ? theme.vars.palette.action.selected
-                  : theme.vars.palette.action.hover
-              },
-              "&:focus-visible": {
-                outline: `2px solid ${theme.vars.palette.primary.main}`,
-                outlineOffset: "-2px"
-              }
-            })}
+            className={
+              active
+                ? "nt-web-package-rail-item nt-web-package-rail-item--active"
+                : "nt-web-package-rail-item"
+            }
           >
             {active && (
               <Box
                 aria-hidden
-                sx={(theme) => ({
-                  position: "absolute",
-                  left: 4,
-                  top: 9,
-                  bottom: 9,
-                  width: 3,
-                  borderRadius: BORDER_RADIUS.sm,
-                  backgroundColor: theme.vars.palette.primary.main
-                })}
+                className="nt-web-package-rail-ed7bb3-sx-2"
               />
             )}
-            <FlexColumn sx={{ minWidth: 0 }}>
+            <FlexColumn className="nt-web-package-rail-ed7bb3-sx-3">
               <Text
                 size="small"
-                sx={{ color: active ? "text.primary" : "text.secondary" }}
+                className={
+                  active
+                    ? "nt-web-package-rail-label nt-web-package-rail-label--active"
+                    : "nt-web-package-rail-label"
+                }
               >
                 {t(`i18n-next31.packages.category.${c.id}`)}
               </Text>
               <Caption
                 color="secondary"
-                sx={{ display: { xs: "none", sm: "block" } }}
+                className="nt-web-package-rail-hint"
               >
                 {t(`i18n-next31.packages.categoryHint.${c.id}`)}
               </Caption>
             </FlexColumn>
             <Box
-              sx={(theme) => ({
-                marginLeft: { xs: 0, sm: "auto" },
-                flexShrink: 0,
-                fontFamily: theme.fontFamily2,
-                fontSize: "var(--fontSizeSmaller)",
-                fontWeight: 500,
-                color:
-                  c.updates > 0
-                    ? theme.vars.palette.primary.contrastText
-                    : theme.vars.palette.text.secondary,
-                backgroundColor:
-                  c.updates > 0
-                    ? theme.vars.palette.primary.main
-                    : theme.vars.palette.action.selected,
-                py: SPACING.micro,
-                px: SPACING.md,
-                borderRadius: BORDER_RADIUS.sm
-              })}
+              className={
+                c.updates > 0
+                  ? "nt-web-package-rail-badge nt-web-package-rail-badge--updates"
+                  : "nt-web-package-rail-badge"
+              }
             >
               {c.updates > 0
                 ? t("i18n-next31.packages.updates", { count: c.updates })

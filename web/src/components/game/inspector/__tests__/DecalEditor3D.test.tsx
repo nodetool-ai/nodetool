@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument3D, gameEntity3D, type GameDocument3D } from "@nodetool-ai/protocol";
 import { applyGameOps3D } from "@nodetool-ai/game-runtime";
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameInspector3D from "../../panels/inspector/GameInspector3D";
 
 function documentFixture(images = true): GameDocument3D {
@@ -32,7 +31,7 @@ function mount(initial: GameDocument3D): { documents: GameDocument3D[]; errors: 
         catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
       }} />;
   }
-  render(<ThemeProvider theme={mockTheme}><Fixture /></ThemeProvider>);
+  render(<ThemeRoot><Fixture /></ThemeRoot>);
   return { documents, errors };
 }
 

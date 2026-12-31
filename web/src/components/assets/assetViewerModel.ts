@@ -4,7 +4,7 @@
  * shows. Kept out of the component so each rule is testable on its own.
  */
 import type { Asset } from "../../stores/ApiTypes";
-import { isEditableModel3DAsset } from "../model_editor/isEditableModel3D";
+import { isEditableModel3DAsset } from "@nodetool-ai/model3d-editor/isEditableModel3D";
 import { assetTabType } from "../workspace/assetTabType";
 import { isSpreadsheetAsset, previewKind } from "../../utils/assetLanguage";
 

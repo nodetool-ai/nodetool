@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../useCostsDashboard", () => ({
   useCostsDashboard: jest.fn()
@@ -74,9 +73,9 @@ const view: CostsView = {
 const renderDashboard = () =>
   render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CostsDashboard />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 

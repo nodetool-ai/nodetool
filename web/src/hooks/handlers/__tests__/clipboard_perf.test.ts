@@ -34,8 +34,14 @@ describe("useClipboardContentPaste Performance", () => {
     jest.clearAllMocks();
     asMock(useReactFlow).mockReturnValue({ screenToFlowPosition: mockScreenToFlowPosition });
     asMock(useNodes).mockReturnValue({ createNode: mockCreateNode, addNode: mockAddNode, workflow: { id: "1" } });
-    asMock(useAssetUpload).mockReturnValue({ uploadAsset: mockUploadAsset });
-    asMock(useAuth).mockReturnValue({ user: { id: "1" } });
+    asMock(useAssetUpload).mockImplementation((selector) => {
+      const state = { uploadAsset: mockUploadAsset };
+      return typeof selector === "function" ? selector(state) : state;
+    });
+    asMock(useAuth).mockImplementation((selector) => {
+      const state = { user: { id: "1" } };
+      return typeof selector === "function" ? selector(state) : state;
+    });
     asMock(useMetadataStore).mockReturnValue({ getMetadata: mockGetMetadata });
   });
 

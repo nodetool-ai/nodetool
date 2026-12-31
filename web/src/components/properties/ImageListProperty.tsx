@@ -1,13 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useState, useRef, useMemo, ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PropertyProps } from "../node/PropertyInput";
 import PropertyLabel from "../node/PropertyLabel";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { listDropzoneStyles } from "./shared/listDropzoneStyles";
-import { Tooltip, CloseButton, MOTION, SPACING, BORDER_RADIUS, Z_INDEX, getSpacingPx, ICON_SIZE } from "../ui_primitives";
+import { Tooltip, CloseButton } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -27,94 +22,14 @@ import { useIsConnectedSelector } from "../../hooks/nodes/useIsConnected";
 import { useOptionalNodes } from "../../contexts/NodeContext";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { ListImageThumb } from "./PropertyListThumb";
+import "./shared/listDropzone.css";
+import "./ImageListProperty.css";
 
 interface ImageItem {
   uri: string;
   type: string;
   asset_id?: string;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    ".image-list-property": {
-      width: "100%",
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    ".property-label": {
-      marginBottom: theme.spacing(SPACING.sm)
-    },
-    ".image-grid": {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(80px, 1fr))",
-      gap: getSpacingPx(SPACING.md),
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    ".image-item": {
-      position: "relative",
-      width: "100%",
-      paddingTop: "100%", // 1:1 aspect ratio
-      backgroundColor: theme.vars.palette.c_scrim_soft,
-      borderRadius: BORDER_RADIUS.md,
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: MOTION.all,
-      "&:hover": {
-        borderColor: theme.vars.palette.grey[500],
-        ".remove-button": {
-          opacity: 1
-        },
-        ".image-dimensions": {
-          opacity: 1
-        }
-      }
-    },
-    ".image-item.is-upstream": {
-      borderStyle: "dashed",
-      borderColor: theme.vars.palette.primary.main
-    },
-    ".image-content": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      overflow: "hidden"
-    },
-    ".image-content img": {
-      width: "100%",
-      height: "100%",
-      objectFit: "cover",
-      cursor: "pointer"
-    },
-    ".remove-button": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.micro),
-      right: getSpacingPx(SPACING.micro),
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`,
-      backgroundColor: theme.vars.palette.c_scrim,
-      color: theme.vars.palette.common.white,
-      padding: getSpacingPx(SPACING.micro),
-      width: "20px",
-      height: "20px",
-      zIndex: Z_INDEX.raised,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.error.main,
-        color: theme.vars.palette.common.white
-      }
-    },
-    ".remove-button .MuiSvgIcon-root": {
-      fontSize: ICON_SIZE.sm
-    },
-    ...listDropzoneStyles(theme),
-    ".image-dimensions": {
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`
-    }
-  });
 
 const EMPTY_IMAGES: ImageItem[] = [];
 
@@ -143,10 +58,8 @@ const flattenImageItems = (items: unknown): ImageItem[] => {
 
 const ImageListProperty = (props: PropertyProps<ImageItem[] | null>) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const id = `image-list-${props.property.name}-${props.propertyIndex}`;
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
 
   const filteredAssets = useAssetGridStore((state) => state.filteredAssets);
   const globalSearchResults = useAssetGridStore((state) => state.globalSearchResults);
@@ -400,7 +313,7 @@ const ImageListProperty = (props: PropertyProps<ImageItem[] | null>) => {
 
   if (props.isConnected && !appendsStatic) {
     return (
-      <div className="image-list-property" css={cssStyles}>
+      <div className="image-list-property">
         <PropertyLabel
           name={props.property.name}
           description={props.property.description}
@@ -421,15 +334,7 @@ const ImageListProperty = (props: PropertyProps<ImageItem[] | null>) => {
           </div>
         ) : (
           <div
-            css={css({
-              color: theme.vars.palette.text.disabled,
-              fontSize: "var(--fontSizeSmall)",
-              textAlign: "center",
-              padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
-              outline: `1px dashed ${theme.vars.palette.c_overlay_strong}`,
-              borderRadius: BORDER_RADIUS.md,
-              margin: `${theme.spacing(SPACING.sm)} 0`
-            })}
+            className="nt-web-image-list-property-e9d8b5-inline-1"
           >
             {t("image.awaitingUpstream")}
           </div>
@@ -439,7 +344,7 @@ const ImageListProperty = (props: PropertyProps<ImageItem[] | null>) => {
   }
 
   return (
-    <div className="image-list-property" css={cssStyles}>
+    <div className="image-list-property">
       {/* Hidden file input for browser fallback */}
       <input
         ref={fileInputRef}

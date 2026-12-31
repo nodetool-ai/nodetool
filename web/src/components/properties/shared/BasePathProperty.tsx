@@ -1,15 +1,12 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import isEqual from "../../../utils/isEqual";
 import PropertyLabel from "../../node/PropertyLabel";
 import { PropertyProps } from "../../node/PropertyInput";
-import { useTheme } from "@mui/material/styles";
-import { Text, SPACING, getSpacingPx, EditorButton, CloseButton } from "../../ui_primitives";
-import type { Theme } from "@mui/material/styles";
+import { Text, EditorButton, CloseButton } from "../../ui_primitives";
 import FileBrowserDialog from "../../dialogs/FileBrowserDialog";
 import { isString } from "../../../utils/typePredicates";
+import "./BasePathProperty.css";
 
 export type PathType = "file_path" | "folder_path";
 
@@ -30,34 +27,6 @@ interface BasePathPropertyProps extends PropertyProps {
 const hasNativeDialog = (): boolean => {
   return typeof window !== "undefined" && window.api?.dialog !== undefined;
 };
-
-const createPathPropertyStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: getSpacingPx(SPACING.md),
-
-    ".path-picker__inputs": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      minHeight: "20px",
-      flex: 1
-    },
-
-
-    ".path-picker__preview": {
-      display: "flex",
-      alignItems: "center",
-      flex: 1,
-      color: theme.vars.palette.grey[400],
-      fontSize: theme.vars.fontSizeSmaller,
-      marginLeft: getSpacingPx(SPACING.md),
-      wordBreak: "break-all",
-      minHeight: "20px"
-    },
-
-  });
 
 const PathPreview = ({
   value,
@@ -83,7 +52,6 @@ const PathPreview = ({
 
 const BasePathProperty = (props: BasePathPropertyProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const id = `${props.pathType}-${props.property.name}-${props.propertyIndex}`;
   const [isFileBrowserOpen, setIsFileBrowserOpen] = useState(false);
 
@@ -137,7 +105,7 @@ const BasePathProperty = (props: BasePathPropertyProps) => {
   }, []);
 
   return (
-    <div css={createPathPropertyStyles(theme)} className="path-picker">
+    <div className="path-picker nt-web-base-path-property-063f7b-create-path-property-styles">
       <PropertyLabel
         name={props.property.name}
         description={props.property.description}

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import GenerationSummary, {
   GenerationEstimateLine
 } from "../GenerationSummary";
@@ -25,7 +24,7 @@ it("prices the selected provider and increases the allowance for a longer brief"
 
 it("never presents an unpriced model as free and names the result and next step", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GenerationSummary
         result="Write text only"
         next="Audio is generated separately"
@@ -33,7 +32,7 @@ it("never presents an unpriced model as free and names the result and next step"
         brief="test"
         maxOutputTokens={8192}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(
     screen.getByText("Cost estimate unavailable for this model")
@@ -46,7 +45,7 @@ it("never presents an unpriced model as free and names the result and next step"
 
 it("distinguishes a preset with no call from an unpriced generation", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GenerationSummary
         result="Use preset"
         next="Review next"
@@ -55,7 +54,7 @@ it("distinguishes a preset with no call from an unpriced generation", () => {
         maxOutputTokens={4096}
         noModelCall
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByText("$0, no model call")).toBeVisible();
   expect(screen.getByText("Ready immediately")).toBeVisible();
@@ -63,7 +62,7 @@ it("distinguishes a preset with no call from an unpriced generation", () => {
 
 it("keeps rewrite details visible without repeating the action label", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GenerationSummary
         result="Rewrite screenplay"
         next="Unchanged shots keep their stills."
@@ -72,7 +71,7 @@ it("keeps rewrite details visible without repeating the action label", () => {
         maxOutputTokens={8192}
         compact
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   expect(screen.queryByText("Rewrite screenplay")).not.toBeInTheDocument();
@@ -86,7 +85,7 @@ it("keeps rewrite details visible without repeating the action label", () => {
 it("opens the estimate's details from the keyboard", async () => {
   const user = userEvent.setup();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GenerationEstimateLine
         result="Write a six-shot screenplay"
         next="Review it next"
@@ -94,7 +93,7 @@ it("opens the estimate's details from the keyboard", async () => {
         brief="test"
         maxOutputTokens={4096}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   const line = screen.getByRole("group", { name: "Before you generate" });
@@ -111,7 +110,7 @@ it("opens the estimate's details from the keyboard", async () => {
 // model was picked: the unset sentinel read as a choice.
 it("says no model is selected for the empty sentinel", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GenerationSummary
         result="Expand your sentence"
         next="You read and fix the brief next"
@@ -119,7 +118,7 @@ it("says no model is selected for the empty sentinel", () => {
         brief="test"
         maxOutputTokens={8192}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByText("Model: Not selected")).toBeVisible();
 });

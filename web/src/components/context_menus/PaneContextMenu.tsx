@@ -1,24 +1,14 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 import React, { useCallback, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 
-import { Divider, ContextMenu, ListSubheader } from "../ui_primitives";
+import { Divider, ContextMenu } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 //store
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useFavoriteNodesStore } from "../../stores/FavoriteNodesStore";
 //icons
-import SouthEastIcon from "@mui/icons-material/SouthEast";
-import FitScreenIcon from "@mui/icons-material/FitScreen";
-import AddCommentIcon from "@mui/icons-material/AddComment";
-import GroupWorkIcon from "@mui/icons-material/GroupWork";
-import StarIcon from "@mui/icons-material/Star";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import InputIcon from "@mui/icons-material/Input";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import SchemaIcon from "@mui/icons-material/Schema";
-import AppsIcon from "@mui/icons-material/Apps";
+import { SouthEastIcon, FitScreenIcon, AddCommentIcon, GroupWorkIcon, StarIcon, DataObjectIcon, InputIcon, AccountTreeIcon, SchemaIcon, AppsIcon } from "@nodetool-ai/ui/icons";
 //behaviours
 import { useCopyPaste } from "../../hooks/handlers/useCopyPaste";
 import { useClipboard } from "../../hooks/browser/useClipboard";
@@ -44,6 +34,7 @@ import {
   CONSTANT_NODE_OPTIONS,
   INPUT_NODE_OPTIONS
 } from "./paneNodeOptions";
+import "./PaneContextMenu.css";
 
 const PaneContextMenu: React.FC = () => {
   const { t } = useTranslation();
@@ -302,7 +293,7 @@ const PaneContextMenu: React.FC = () => {
         onContextMenu={(event) => event.preventDefault()}
         onClick={(e) => e.stopPropagation()}
         MenuListProps={{
-          onClick: (event) => event.stopPropagation()
+          onClick: (event: React.MouseEvent) => event.stopPropagation()
         }}
         position={menuPosition}
         slotProps={{
@@ -310,7 +301,7 @@ const PaneContextMenu: React.FC = () => {
             className: "context-menu pane-context-menu"
           }
         }}
-        paperSx={{ width: "240px" }}
+        paperClassName="nt-pane-context-menu-paper"
       >
         <ContextMenuItem
           onClick={handlePasteAndClose}
@@ -340,7 +331,7 @@ const PaneContextMenu: React.FC = () => {
         />
         {favorites.length > 0 && [
           <Divider key="favorites-divider" />,
-          <ListSubheader key="favorites-header">{t("screen_editor.favorites")}</ListSubheader>,
+          <li key="favorites-header" className="nt-menu-group-header" role="presentation">{t("screen_editor.favorites")}</li>,
           ...favorites.map((favorite) => {
             const displayName = getNodeDisplayName(favorite.nodeType);
             return (

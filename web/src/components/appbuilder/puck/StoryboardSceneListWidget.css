@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-web-storyboard-scene-list-widget-344ff6-sx-1 {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+  }
+
+  .nt-web-storyboard-scene-list-widget-344ff6-sx-2 {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-sm);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-storyboard-scene-list-widget-344ff6-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+}

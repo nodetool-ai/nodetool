@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
+import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import type { Asset } from "../../../stores/ApiTypes";
 
@@ -87,7 +86,7 @@ const renderViewer = (
 ) => {
   const onClose = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetViewer
         open
         asset={gallery[1]}
@@ -95,7 +94,7 @@ const renderViewer = (
         onClose={onClose}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onClose };
 };
@@ -108,6 +107,13 @@ beforeEach(() => {
       cb(0);
       return 0;
     });
+});
+
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await Promise.resolve();
+  });
 });
 
 describe("AssetViewer", () => {
@@ -203,7 +209,7 @@ describe("AssetViewer", () => {
     expect(screen.queryByTestId("info-panel")).not.toBeInTheDocument();
   });
 
-  it("folds its own actions into one menu after a caller's actions", () => {
+  it("folds its own actions into one menu after a caller's actions", async () => {
     const { onClose } = renderViewer({
       renderActions: (current) => (
         <button type="button">{`Shot action for ${current.id}`}</button>
@@ -219,6 +225,9 @@ describe("AssetViewer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit image" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(mockOpenTab).toHaveBeenCalledWith(
       expect.objectContaining({ type: "image", ref: "a1" })
     );

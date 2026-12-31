@@ -13,10 +13,15 @@ jest.mock("../../../stores/NotificationStore", () => ({
 }));
 
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
-    uploadAsset: mockUploadAsset,
-    isUploading: false
-  })
+  useAssetUpload: (
+    selector?: (state: { uploadAsset: typeof mockUploadAsset; isUploading: boolean }) => unknown
+  ) => {
+    const state = {
+      uploadAsset: mockUploadAsset,
+      isUploading: false
+    };
+    return selector ? selector(state) : state;
+  }
 }));
 
 jest.mock("../../../lib/dragdrop", () => ({

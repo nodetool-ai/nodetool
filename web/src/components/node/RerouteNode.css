@@ -1,0 +1,66 @@
+@layer nt.editors {
+  .nt-web-reroute-node {
+    position: relative;
+    display: flex;
+    width: 60px;
+    height: 20px;
+    min-width: 60px;
+    min-height: 20px;
+    overflow: visible;
+    border: 1px solid var(--palette-grey-400, var(--nt-color-divider));
+    background-color: color-mix(in srgb, var(--nt-color-surface) 80%, transparent);
+    backdrop-filter: var(--palette-glass-blur);
+    -webkit-backdrop-filter: var(--palette-glass-blur);
+    border-radius: var(--nt-radius-lg);
+    cursor: grab;
+    transition: all var(--nt-motion-fast) ease;
+    box-shadow: 0 0 24px -22px var(--nt-color-scrim);
+  }
+
+  .nt-web-reroute-node.selected {
+    box-shadow: 0 0 12px color-mix(in srgb, var(--nt-color-primary) 38%, transparent);
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-web-reroute-node-title {
+    position: absolute;
+    top: calc(100% + var(--nt-space-sm));
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    white-space: normal;
+    word-break: break-word;
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.3;
+    color: var(--nt-color-text-secondary);
+    background: color-mix(in srgb, var(--c_node_bg) 85%, transparent);
+    backdrop-filter: var(--palette-glass-blur);
+    -webkit-backdrop-filter: var(--palette-glass-blur);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    cursor: default;
+    user-select: none;
+    max-width: 130px;
+    text-align: center;
+  }
+
+  .nt-web-reroute-node-title input {
+    width: 100px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.3;
+    font-family: inherit;
+    padding: 0;
+    text-align: center;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-reroute-node {
+      transition: none;
+    }
+  }
+}

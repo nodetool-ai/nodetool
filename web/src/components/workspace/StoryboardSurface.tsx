@@ -1,46 +1,39 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import TheatersIcon from "@mui/icons-material/Theaters";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { TheatersIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTab,
   type WorkspaceTabMode
 } from "../../stores/WorkspaceTabsStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../../stores/storyboard/StoryboardGenerationStore";
-import { useStoryboardAgentBridge } from "../../hooks/storyboard/useStoryboardAgentBridge";
-import { useDirectScreenplay } from "../../hooks/storyboard/useDirectScreenplay";
-import { useStoryboardServerSync } from "../../hooks/storyboard/useStoryboardServerSync";
-import { useCloudWindowStoryboardDrafts } from "../../hooks/storyboard/useCloudWindowStoryboardDrafts";
-import { useAssembleTimeline } from "../../hooks/storyboard/useAssembleTimeline";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationSubscriptions } from "../../editor_host/storyboard/StoryboardGenerationStore";
+import { useStoryboardAgentBridge } from "../../editor_host/storyboard/useStoryboardAgentBridge";
+import { useDirectScreenplay } from "../../editor_host/storyboard/useDirectScreenplay";
+import { StoryboardEditor, type StoryboardViewProps } from "@nodetool-ai/storyboard-editor";
+import { useWebStoryboardBinding } from "../../editor_host/storyboard/useStoryboardServerSync";
+import { useCloudWindowStoryboardDrafts } from "../../editor_host/storyboard/useCloudWindowStoryboardDrafts";
+import { useAssembleTimeline } from "../../editor_host/storyboard/useAssembleTimeline";
 import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
 import { useContextCommands } from "../../hooks/useContextCommands";
 import type { ContextCommand } from "../../stores/CommandMenuStore";
-import {
-  Box,
-  FlexColumn,
-  FlexRow,
-  TabGroup,
-  ConflictBanner,
-  Z_INDEX,
-  SPACING
-} from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, TabGroup, ConflictBanner } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
-import StoryboardBoard from "../storyboard/StoryboardBoard";
-import type { StoryboardReviewRequest } from "../storyboard/StoryboardBoard";
-import StoryboardQueueOverlay from "../storyboard/StoryboardQueueOverlay";
-import StoryboardAgentPanel from "../storyboard/StoryboardAgentPanel";
+import StoryboardBoard from "../../editor_host/storyboard/StoryboardBoard";
+import type { StoryboardReviewRequest } from "../../editor_host/storyboard/StoryboardBoard";
+import StoryboardQueueOverlay from "../../editor_host/storyboard/StoryboardQueueOverlay";
+import StoryboardAgentPanel from "../../editor_host/storyboard/StoryboardAgentPanel";
 import ResizableSideDock from "../chat/assistant/ResizableSideDock";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import { StoryboardCrossEditorBridge } from "./editor_bridges/StoryboardCrossEditorBridge";
 import { SetupFlow } from "../setup/SetupFlow";
 import {
   useStoryboardSetupFlow,
   useStoryboardSetupStage
 } from "../setup/storyboard/useStoryboardSetupFlow";
+import "./StoryboardSurface.css";
 
 interface StoryboardSurfaceProps {
   refId: string;
@@ -63,7 +56,7 @@ const isMobilePane = (value: string): value is MobilePane =>
 
 /**
  * Workspace surface for a storyboard tab. `refId` is the board id. Ensures the
- * board exists in the singleton store, mounts the agent bridge (registering this
+ * board exists in the workspace store, mounts the agent bridge (registering this
  * board under its id for the ui_storyboard_* tools) and the generation
  * subscriptions, and renders the board read-only in view mode.
  *
@@ -74,16 +67,17 @@ const isMobilePane = (value: string): value is MobilePane =>
  *
  * The document bar spans the board and the assistant. The board fills it.
  */
-const StoryboardSurface = ({
+export const StoryboardWorkspaceLayout = ({
+  loadState,
+  retry,
   refId,
   mode,
   active,
   tab,
   hideAssistant = false
-}: StoryboardSurfaceProps) => {
+}: StoryboardSurfaceProps & Pick<StoryboardViewProps, "loadState" | "retry">) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const [mobilePane, setMobilePane] = useState<MobilePane>("board");
   const mobileTabs = [
     { value: "board", label: t("i18n-next51.storyboard.board"), icon: <TheatersIcon /> },
@@ -104,8 +98,6 @@ const StoryboardSurface = ({
     ensureBoard(refId);
   }, [ensureBoard, refId]);
 
-  const [retryToken, setRetryToken] = useState(0);
-  const loadState = useStoryboardServerSync(refId, retryToken);
   useCloudWindowStoryboardDrafts(refId);
 
   useDocumentUndoShortcuts({
@@ -130,17 +122,7 @@ const StoryboardSurface = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{
-        position: "absolute",
-        top: SPACING.md,
-        left: SPACING.md,
-        right: SPACING.md,
-        zIndex: Z_INDEX.sticky,
-        // The banner reads as a document-level notice, not a full-width
-        // bar: one breakpoint step wide, centred over the surface.
-        maxWidth: theme.breakpoints.values.sm,
-        mx: "auto"
-      }}
+      className="nt-web-storyboard-surface-5de29d-sx-1"
     />
   );
 
@@ -251,7 +233,7 @@ const StoryboardSurface = ({
         <DocumentLoadStatus
           state={loadState}
           label={t("i18n-next51.storyboard.label")}
-          onRetry={() => setRetryToken((value) => value + 1)}
+          onRetry={retry}
         />
       </WithDocumentBar>
     );
@@ -260,7 +242,7 @@ const StoryboardSurface = ({
   if (setupStage !== "done") {
     return (
       <WithDocumentBar tab={tab}>
-        <FlexColumn fullHeight sx={{ minHeight: 0, position: "relative" }}>
+        <FlexColumn fullHeight className="nt-web-storyboard-surface-5de29d-sx-2">
           {conflictBanner}
           <SetupFlow config={setupConfig} readOnly={mode === "view"} />
         </FlexColumn>
@@ -287,7 +269,7 @@ const StoryboardSurface = ({
   );
 
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0, position: "relative" }}>
+    <FlexColumn fullHeight className="nt-web-storyboard-surface-5de29d-sx-2">
       {barHost}
       {conflictBanner}
       {mobileEdit && assistantAvailable && (
@@ -301,21 +283,13 @@ const StoryboardSurface = ({
           }}
           size="small"
           fullWidth
-          sx={{
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          className="nt-web-storyboard-surface-5de29d-sx-3"
         />
       )}
-      <FlexRow sx={{ flex: 1, minHeight: 0 }}>
+      <FlexRow className="nt-web-storyboard-surface-5de29d-sx-4">
         <Box
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            minHeight: 0,
-            position: "relative",
-            display: boardVisible ? "block" : "none"
-          }}
+          style={{ display: boardVisible ? "block" : "none" }}
+          className="nt-web-storyboard-surface-5de29d-sx-5"
         >
           {board}
         </Box>
@@ -323,14 +297,9 @@ const StoryboardSurface = ({
           // Hidden, not unmounted: the conversation survives a toggle.
           <Box
             data-testid="storyboard-assistant-dock"
-            sx={{
-              display: assistantVisible ? "flex" : "none",
-              // A phone gives the pane the whole width; the dock sizes itself.
-              flex: mobileEdit ? 1 : undefined,
-              flexDirection: mobileEdit ? "column" : "row",
-              minWidth: 0,
-              minHeight: 0
-            }}
+            data-mobile-edit={mobileEdit ? "true" : undefined}
+            style={{ display: assistantVisible ? "flex" : "none" }}
+            className="nt-web-storyboard-surface-5de29d-sx-6"
           >
             <ResizableSideDock
               storageKey="storyboard_assistant"
@@ -351,4 +320,17 @@ const StoryboardSurface = ({
   );
 };
 
-export default StoryboardSurface;
+export default function StoryboardSurface(props: StoryboardSurfaceProps) {
+  const binding = useWebStoryboardBinding(props.refId, props.mode === "view");
+  return (
+    <StoryboardCrossEditorBridge>
+      <StoryboardEditor
+        {...binding}
+        slots={{
+          layout: ({ loadState, retry }) =>
+            <StoryboardWorkspaceLayout {...props} loadState={loadState} retry={retry} />
+        }}
+      />
+    </StoryboardCrossEditorBridge>
+  );
+}

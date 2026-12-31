@@ -5,10 +5,11 @@
  * reopen. The subscription died with the tab, so what makes that work is the
  * persisted request id and the re-subscribe this test drives.
  */
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 type Handler = (msg: unknown) => void;
 const handlers = new Map<string, Handler>();
+const sendMock = jest.fn(async () => {});
 const subscribeMock = jest.fn((id: string, handler: Handler) => {
   handlers.set(id, handler);
   return () => handlers.delete(id);
@@ -16,7 +17,7 @@ const subscribeMock = jest.fn((id: string, handler: Handler) => {
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: {
     ensureConnection: jest.fn(async () => {}),
-    send: jest.fn(async () => {}),
+    send: sendMock,
     subscribe: (id: string, handler: Handler) => subscribeMock(id, handler),
     setResumeJobIdProvider: jest.fn()
   }
@@ -30,13 +31,16 @@ jest.mock("../../../lib/websocket/lookupGenerations", () => ({
 }));
 
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
-import { createTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { compileProductionCandidates } from "@nodetool-ai/timeline";
 import {
   useDirectGenPendingStore,
   type PendingProductionRequest
-} from "../directGenPending";
-import { reattachSequenceJobs } from "../useTimelineDirectGenJob";
+} from "../../../editor_host/timeline/hooks/directGenPending";
+import {
+  __resetDirectGenJobsForTests,
+  reattachSequenceJobs
+} from "../../../editor_host/timeline/useTimelineDirectGenJob";
 
 const seedSequence = () => {
   const store = createTimelineStore();
@@ -85,19 +89,23 @@ const seedSequence = () => {
 
 beforeEach(() => {
   handlers.clear();
+  sendMock.mockClear();
   subscribeMock.mockClear();
   // Default: no row to read, which is the pre-lookup behaviour — every entry
   // falls through to a subscription.
-  lookupMock.mockClear();
+  lookupMock.mockReset();
   lookupMock.mockResolvedValue(new Map());
-  // The watcher is module state: a poll left running by one case would fire
-  // into the next one's store.
-  __resetGenerationWatchesForTests();
   useDirectGenPendingStore.setState({
     pending: {},
     durationSamples: {},
     productionSettlements: {}
   });
+});
+
+afterEach(() => {
+  // Both registries outlive a store. Test cases deliberately reuse request IDs.
+  __resetDirectGenJobsForTests();
+  __resetGenerationWatchesForTests();
 });
 
 const productionRequests = (): PendingProductionRequest[] =>
@@ -421,6 +429,53 @@ describe("reattach recovers a render its socket never delivered", () => {
     });
   };
 
+  it("rechecks a live request only for its owner and retains the original subscription while running", async () => {
+    const owner = seedSequence();
+    const sibling = seedSequence();
+    rememberOne();
+    await reattachSequenceJobs(owner, "seq-1");
+    const handler = handlers.get("req-1");
+    await reattachSequenceJobs(sibling, "seq-1");
+    expect(lookupMock).toHaveBeenCalledTimes(1);
+    await reattachSequenceJobs(owner, "seq-1");
+    expect(lookupMock).toHaveBeenCalledTimes(2);
+    expect(subscribeMock).toHaveBeenCalledTimes(1);
+    expect(handlers.get("req-1")).toBe(handler);
+  });
+
+  it("ignores a row that arrives after the live reply settled the request", async () => {
+    const store = seedSequence();
+    rememberOne();
+    await reattachSequenceJobs(store, "seq-1");
+    lookupMock.mockImplementationOnce(async () => {
+      handlers.get("req-1")?.({
+        type: "rpc_response", request_id: "req-1", result: { asset_ids: ["asset-live"] }
+      });
+      return settled("req-1");
+    });
+    await reattachSequenceJobs(store, "seq-1");
+    expect(store.getState().clips[0]).toMatchObject({
+      currentAssetId: "asset-live", versions: [{ assetId: "asset-live" }]
+    });
+    expect(handlers.has("req-1")).toBe(false);
+  });
+
+  it("settles once when overlapping restores read the same completed row", async () => {
+    const store = seedSequence();
+    rememberOne();
+    lookupMock.mockResolvedValue(settled("req-1"));
+    await Promise.all([
+      reattachSequenceJobs(store, "seq-1"),
+      reattachSequenceJobs(store, "seq-1")
+    ]);
+    expect(store.getState().clips[0].versions).toHaveLength(1);
+    expect(
+      useDirectGenPendingStore.getState().durationSamples["text-to-video:nodetool/kling-turbo"]
+    ).toHaveLength(1);
+    expect(subscribeMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
   it("lands the asset from the row, without subscribing at all", async () => {
     const store = seedSequence();
     rememberOne();
@@ -571,6 +626,10 @@ describe("landing from the row closes the live subscription", () => {
     // First open: the row says running, so a subscription is made.
     await reattachSequenceJobs(store, "seq-1");
     expect(subscribeMock).toHaveBeenCalledTimes(1);
+    const lateReply = handlers.get("req-1");
+    if (!lateReply) {
+      throw new Error("Missing callback for the live request");
+    }
 
     // Second open, and by now the row has settled.
     useDirectGenPendingStore.getState().remember("seq-1", {
@@ -597,9 +656,10 @@ describe("landing from the row closes the live subscription", () => {
 
     const afterLanding = store.getState().clips.find((c) => c.id === "c1");
     expect(afterLanding?.versions).toHaveLength(1);
+    expect(handlers.has("req-1")).toBe(false);
 
     // The first subscription's reply arrives late. It must land nothing.
-    handlers.get("req-1")?.({
+    lateReply({
       type: "rpc_response",
       request_id: "req-1",
       result: { asset_ids: ["asset-9"] }

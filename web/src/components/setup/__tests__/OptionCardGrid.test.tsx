@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 // Card art resolves through TanStack Query; this suite stands up no
 // QueryClientProvider, so use the manual mock.
 jest.mock("../../../hooks/useResolvedMediaUri");
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { OptionCardGrid } from "../OptionCardGrid";
 import type { OptionCardItem } from "../OptionCardGrid";
 
@@ -25,9 +24,9 @@ const options: OptionCardItem[] = [
 /** No `selectedId`: a row of cards that each route somewhere. */
 const renderNavigation = (onSelect = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OptionCardGrid label="Genre" options={options} onSelect={onSelect} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onSelect;
 };
@@ -38,14 +37,14 @@ const renderChoice = (
   onSelect = jest.fn()
 ) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OptionCardGrid
         label="Genre"
         options={options}
         selectedId={selectedId}
         onSelect={onSelect}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onSelect;
 };
@@ -66,8 +65,8 @@ describe("OptionCardGrid", () => {
 
     const card = screen.getByRole("radio", { name: /Musical/ });
     expect(card).toHaveAttribute("aria-disabled", "true");
-    expect(card).toHaveAttribute(
-      "title",
+    await user.hover(card);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "Available once the score flow ships"
     );
 

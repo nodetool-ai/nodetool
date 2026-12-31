@@ -1,0 +1,88 @@
+@layer nt.editors {
+  .nt-web-placeholder-node-1d9e2e-sx-1 {
+    margin: var(--nt-space-md) 0;
+  }
+
+  .nt-placeholder-node {
+    outline: 2px solid var(--nt-color-error);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-placeholder-node .node-header {
+    min-width: 50px;
+    background-color: var(--nt-color-error);
+  }
+
+  .nt-placeholder-node .node-property {
+    width: 100%;
+    text-align: left;
+    padding-left: var(--nt-space-md);
+    margin-bottom: var(--nt-space-micro);
+  }
+
+  .nt-placeholder-node .missing-node-text {
+    font-weight: var(--nt-font-weight-semibold);
+    text-align: center;
+    color: var(--nt-color-error);
+    padding: 0;
+    margin: var(--nt-space-md) 0 0;
+  }
+
+  .nt-placeholder-node .search-button {
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.1em;
+    min-width: unset;
+  }
+
+  .nt-placeholder-node .install-button {
+    position: relative;
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.1em;
+    min-width: unset;
+    padding: var(--nt-space-sm) var(--nt-space-lg);
+    border-radius: var(--nt-radius-md);
+    color: var(--nt-color-primary-contrast);
+    background-image: linear-gradient(135deg, var(--nt-color-primary), var(--nt-color-secondary));
+    background-size: 200% 200%;
+    border: 1px solid var(--nt-color-action-selected);
+    box-shadow: var(--nt-shadow-md);
+    transition:
+      transform var(--nt-motion-fast) ease,
+      box-shadow var(--nt-motion-fast) ease,
+      background-position var(--nt-motion-slow);
+    overflow: hidden;
+  }
+
+  .nt-placeholder-node .install-button::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -150%;
+    width: 50%;
+    height: 100%;
+    background: linear-gradient(120deg, transparent, var(--nt-color-overlay-strong), transparent);
+    transform: skewX(-20deg);
+    transition: left var(--nt-motion-slow);
+  }
+
+  .nt-placeholder-node .install-button:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--nt-shadow-lg);
+    background-position: 100% 0;
+  }
+
+  .nt-placeholder-node .install-button:hover::before {
+    left: 150%;
+  }
+
+  .nt-placeholder-node .install-button:active {
+    transform: translateY(0) scale(0.99);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-placeholder-node .install-button,
+    .nt-placeholder-node .install-button::before {
+      transition: none;
+    }
+  }
+}

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { GameDocument } from "@nodetool-ai/protocol/game.js";
-import mockTheme from "../../../__mocks__/themeMock";
 import { GamePlayer } from "../GamePlayerPage";
 
 const mockBeginPlay = jest.fn();
@@ -39,7 +38,7 @@ const document = {
 
 const renderPlayer = (autoPlay: boolean) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GamePlayer
         gameId="example:lumen"
         name="Lumen"
@@ -47,7 +46,7 @@ const renderPlayer = (autoPlay: boolean) =>
         setsDocumentTitle={false}
         autoPlay={autoPlay}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("GamePlayer", () => {
@@ -63,17 +62,17 @@ describe("GamePlayer", () => {
 
     mockSession = { ...mockSession, backend: "Canvas 2D" };
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <GamePlayer gameId="example:lumen" name="Lumen" document={document} setsDocumentTitle={false} autoPlay />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(mockBeginPlay).toHaveBeenCalledTimes(1);
 
     mockSession = { ...mockSession, playing: true, playDocument: document };
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <GamePlayer gameId="example:lumen" name="Lumen" document={document} setsDocumentTitle={false} autoPlay />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(mockBeginPlay).toHaveBeenCalledTimes(1);
   });

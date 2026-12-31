@@ -1,10 +1,9 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockSearch = jest.fn();
 
@@ -19,9 +18,9 @@ const grace = { user_id: "u2", display_name: "Grace Hopper", email: "grace@examp
 
 const renderInvite = (onInvite: jest.Mock) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <InvitePeople inviting={false} onInvite={onInvite} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("InvitePeople", () => {

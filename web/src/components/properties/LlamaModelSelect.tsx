@@ -8,15 +8,14 @@ import {
   Caption,
   LoadingSpinner,
   FlexRow,
-  MenuItemPrimitive,
-  SPACING,
-  getSpacingPx
+  MenuItemPrimitive
 } from "../ui_primitives";
 import { useOllamaModels } from "../../hooks/useOllamaModels";
 import type { LlamaModelValue } from "../../stores/ApiTypes";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import { EditorMenu } from "../editor_ui";
 import { isString } from "../../utils/typePredicates";
+import "./LlamaModelSelect.css";
 
 interface LlamaModelSelectProps {
   onChange: (value: LlamaModelValue) => void;
@@ -95,9 +94,13 @@ const LlamaModelSelect = ({ onChange, value }: LlamaModelSelectProps) => {
         anchorEl={anchorEl}
         open={open}
         onClose={handleClose}
-        paperSx={{
-          minWidth: 280,
-          maxHeight: 400
+        slotProps={{
+          paper: {
+            style: {
+              minWidth: 280,
+              maxHeight: 400
+            }
+          }
         }}
         anchorOrigin={{
           vertical: "top",
@@ -111,12 +114,12 @@ const LlamaModelSelect = ({ onChange, value }: LlamaModelSelectProps) => {
         {ollamaLoading ? (
           <FlexRow
             justify="center"
-            sx={{ padding: 2 }}
+            className="nt-web-llama-model-select-3ce815-sx-1"
           >
             <LoadingSpinner size="medium" />
           </FlexRow>
         ) : ollamaError ? (
-          <div style={{ padding: getSpacingPx(SPACING.md), maxWidth: 300 }}>
+          <div className="nt-web-llama-model-select-error">
             <ErrorBanner
               title={t("llama.loadErrorTitle")}
               report={{
@@ -133,7 +136,7 @@ const LlamaModelSelect = ({ onChange, value }: LlamaModelSelectProps) => {
             </ErrorBanner>
             <Caption
               color="secondary"
-              sx={{ display: "block", mt: 1 }}
+              className="nt-web-llama-model-select-3ce815-sx-2"
             >
               {t("llama.separateApp")}
             </Caption>
@@ -142,7 +145,7 @@ const LlamaModelSelect = ({ onChange, value }: LlamaModelSelectProps) => {
               href="https://ollama.com/download"
               target="_blank"
               rel="noopener noreferrer"
-              sx={{ color: "primary.main", textDecoration: "underline" }}
+              className="nt-web-llama-model-select-3ce815-sx-3"
             >
               {t("llama.download")}
             </Caption>

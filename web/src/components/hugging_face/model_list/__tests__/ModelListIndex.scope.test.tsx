@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { UseModelsResult } from "../useModels";
 
 const mockUseModels = jest.fn();
@@ -79,11 +78,11 @@ const makeInstance = (overrides: Partial<WorkerInstance> = {}) => ({
 const renderIndex = () => {
   const qc = new QueryClient();
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider client={qc}>
         <ModelListIndex />
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

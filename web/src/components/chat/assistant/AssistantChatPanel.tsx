@@ -1,14 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import ArrowForwardOutlinedIcon from "@mui/icons-material/ArrowForwardOutlined";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
+import { ArrowForwardOutlinedIcon, AutoAwesomeIcon, EditOutlinedIcon, KeyRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   isModelSelected,
   type ChatSource,
@@ -16,18 +9,7 @@ import {
   type UiDocumentRef
 } from "@nodetool-ai/protocol";
 
-import {
-  BORDER_RADIUS,
-  Box,
-  EditorButton,
-  FlexColumn,
-  LoadingSpinner,
-  MOTION,
-  Text,
-  SPACING,
-  focusRing,
-  getSpacingPx
-} from "../../ui_primitives";
+import { Box, EditorButton, FlexColumn, LoadingSpinner, Text, SPACING } from "../../ui_primitives";
 import ChatView, { type ChatAutoSend } from "../containers/ChatView";
 import ChatPanelHeader from "../containers/ChatPanelHeader";
 import type { Message } from "../../../stores/ApiTypes";
@@ -40,31 +22,7 @@ import useThreadModel from "../../../hooks/chat/useThreadModel";
 import { isElectron, isLocalhost } from "../../../lib/env";
 import { useInStudio } from "../../../studio/StudioContext";
 import type { BuildUiContextOptions } from "../../../lib/chat/uiContext";
-
-const styles = (_theme: Theme) =>
-  css({
-    "&": {
-      height: "100%",
-      minHeight: 0,
-      display: "flex",
-      flexDirection: "column"
-    },
-    // The dock's header actions sit 8px in from the window edge. The
-    // composer lines up with them instead of touching the edge.
-    "& .chat-view": {
-      padding: `0 ${getSpacingPx(SPACING.md)} ${getSpacingPx(
-        SPACING.md
-      )} ${getSpacingPx(SPACING.md)}`
-    },
-    "& .chat-input-section": {
-      width: "100%",
-      maxWidth: "100%"
-    },
-    "& .chat-thread-container": {
-      maxWidth: "100%",
-      paddingBottom: getSpacingPx(SPACING.md)
-    }
-  });
+import "./AssistantChatPanel.css";
 
 export interface AssistantStarterPrompt {
   readonly label: string;
@@ -148,9 +106,7 @@ const AssistantChatPanel = ({
   headerActions,
   autoSend
 }: AssistantChatPanelProps) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const hideModelPicker = useInStudio();
   const {
     providers: languageModelProviders,
@@ -330,17 +286,17 @@ const AssistantChatPanel = ({
           fullHeight
           padding={SPACING.xl}
           gap={SPACING.md}
-          sx={{ textAlign: "center" }}
+          className="nt-web-assistant-chat-panel-747046-sx-1"
         >
           <KeyRoundedIcon
             fontSize="medium"
-            sx={{ color: theme.vars.palette.primary.main, opacity: 0.75 }}
+            className="nt-web-assistant-chat-panel-747046-sx-2"
           />
           <FlexColumn align="center" gap={SPACING.xs}>
             <Text size="big" weight={600}>
               {t("i18n-next23.chat.welcome.connectProviderTitle")}
             </Text>
-            <Text size="small" color="secondary" sx={{ maxWidth: 280 }}>
+            <Text size="small" color="secondary" className="nt-web-assistant-chat-panel-747046-sx-3">
               {isElectron || isLocalhost
                 ? t("i18n-next23.chat.welcome.onboarding.localSubtitle")
                 : t("i18n-next23.chat.welcome.onboarding.hostedSubtitle")}
@@ -363,26 +319,22 @@ const AssistantChatPanel = ({
           fullHeight
           padding={SPACING.xl}
           gap={SPACING.md}
-          sx={{ textAlign: "center" }}
+          className="nt-web-assistant-chat-panel-747046-sx-1"
         >
           <WelcomeIcon
             fontSize={hideWelcomeTitle ? "medium" : "large"}
-            sx={{ opacity: 0.5 }}
+            className="nt-web-assistant-chat-panel-747046-sx-4"
           />
           <FlexColumn align="center" gap={SPACING.xs}>
             {!hideWelcomeTitle && <Text size="big">{welcomeTitle}</Text>}
-            <Text size="small" color="secondary" sx={{ maxWidth: 280 }}>
+            <Text size="small" color="secondary" className="nt-web-assistant-chat-panel-747046-sx-3">
               {welcomeBody}
             </Text>
           </FlexColumn>
           {starterPrompts && starterPrompts.length > 0 && (
             <FlexColumn
               gap={SPACING.sm}
-              sx={{
-                width: "100%",
-                maxWidth: 300,
-                mt: SPACING.sm
-              }}
+              className="nt-web-assistant-chat-panel-747046-sx-5"
             >
               {starterPrompts.map((starter) => {
                 const isDraft = starter.mode === "draft";
@@ -392,27 +344,7 @@ const AssistantChatPanel = ({
                     component="button"
                     type="button"
                     onClick={() => handleStarterClick(starter)}
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: SPACING.sm,
-                      width: "100%",
-                      px: SPACING.md,
-                      py: SPACING.sm,
-                      borderRadius: BORDER_RADIUS.md,
-                      border: `1px solid ${theme.vars.palette.divider}`,
-                      backgroundColor: theme.vars.palette.background.paper,
-                      color: theme.vars.palette.text.primary,
-                      textAlign: "left",
-                      cursor: "pointer",
-                      transition: `${MOTION.background}, ${MOTION.border}`,
-                      "&:hover": {
-                        backgroundColor: theme.vars.palette.action.hover,
-                        borderColor: theme.vars.palette.text.secondary
-                      },
-                      "&:focus-visible": focusRing(theme)
-                    }}
+                    className="nt-web-assistant-chat-panel-747046-sx-6"
                   >
                     <Text size="small" weight={500}>
                       {starter.label}
@@ -420,12 +352,7 @@ const AssistantChatPanel = ({
                     <Box
                       component="span"
                       aria-hidden
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        color: theme.vars.palette.text.secondary,
-                        flexShrink: 0
-                      }}
+                      className="nt-web-assistant-chat-panel-747046-sx-7"
                     >
                       {isDraft ? (
                         <EditOutlinedIcon fontSize="small" />
@@ -449,8 +376,7 @@ const AssistantChatPanel = ({
       welcomeBody,
       hideWelcomeTitle,
       starterPrompts,
-      handleStarterClick,
-      theme
+      handleStarterClick
     ]
   );
 
@@ -465,9 +391,9 @@ const AssistantChatPanel = ({
   );
 
   return (
-    <div css={cssStyles}>
+    <div className="nt-web-assistant-chat-panel-747046-styles">
       {compactHeaderHost ? createPortal(headerNode, compactHeaderHost) : headerNode}
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div className="assistant-chat-body">
         <ChatView
           status={chatStatus}
           messages={messages}

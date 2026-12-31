@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-voice-recording-bar-215bdd-sx-1 {
+    width: 100%;
+    box-sizing: border-box;
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+    border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-overlay);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-voice-recording-bar-215bdd-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-voice-recording-bar-215bdd-sx-3 {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-voice-recording-bar-215bdd-sx-4 {
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+}

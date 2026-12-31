@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { createDockLayoutStore } from "../../../../stores/dock/DockLayoutStore";
 import { appBuilderDockLayoutModel } from "../../../../stores/appbuilder/AppBuilderDockLayout";
 
@@ -32,9 +31,9 @@ import AppBuilderDock from "../AppBuilderDock";
 
 const renderDock = (dataPanel?: React.ReactNode) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppBuilderDock dataPanel={dataPanel} trailingActions={<button type="button">Save</button>} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -73,9 +72,9 @@ it("opens App Data as a tab beside Properties and closes it again", async () => 
 
 it("docks the agent under Properties when the surface supplies it", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppBuilderDock assistantPanel={<div>Agent thread</div>} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByRole("tab", { name: /Agent/ })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByText("Agent thread")).toBeVisible();
@@ -112,14 +111,14 @@ it("fills the host's document bar slots in place of its own toolbar", async () =
   const actions = document.createElement("div");
   document.body.append(history, view, actions);
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppBuilderDock
         dataPanel={<div>App data fields</div>}
         canvasActions={<button type="button">Width</button>}
         trailingActions={<button type="button">Save</button>}
         barSlots={{ history, view, actions }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   await user.click(within(history).getByRole("button", { name: "Undo" }));

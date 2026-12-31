@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, {
   Component,
   Suspense,
@@ -21,14 +19,9 @@ import {
   ToggleOption,
   FlexColumn,
   FlexRow,
-  BORDER_RADIUS,
   SPACING,
-  getSpacingPx,
-  SelectField,
-  Z_INDEX
+  SelectField
 } from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { Canvas, useThree, ThreeEvent } from "@react-three/fiber";
 import {
@@ -41,14 +34,9 @@ import {
 } from "@react-three/drei";
 import * as THREE from "three";
 
-import GridOnIcon from "@mui/icons-material/GridOn";
-import ViewInArIcon from "@mui/icons-material/ViewInAr";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
-import CameraAltIcon from "@mui/icons-material/CameraAlt";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { GridOnIcon, ViewInArIcon, FullscreenIcon, FullscreenExitIcon, CameraAltIcon, RestartAltIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import { cn, reactFlowClasses } from "../ui_primitives";
+import "./Model3DViewer.css";
 
 // Lighting presets (must match drei Environment preset types)
 type LightingPreset =
@@ -102,93 +90,6 @@ interface Model3DViewerProps {
   onClick?: () => void;
   onDoubleClick?: () => void;
 }
-
-const styles = (theme: Theme, compact: boolean, backgroundColor: string) =>
-  css({
-    "&": {
-      width: "100%",
-      height: compact ? "100%" : "calc(100% - 120px)",
-      flex: "1 1 auto",
-      alignSelf: "stretch",
-      minHeight: 0,
-      marginTop: compact ? 0 : "1em",
-      position: "relative",
-      overflow: "hidden"
-    },
-    ".model-container": {
-      width: compact ? "100%" : "100%",
-      height: compact ? "100%" : "100%",
-      minHeight: compact ? "60px" : "300px",
-      flex: 1,
-      alignSelf: "stretch",
-      position: "relative",
-      cursor: compact ? "grab" : "default",
-      backgroundColor: backgroundColor,
-      borderRadius: compact ? BORDER_RADIUS.sm : 0,
-      overflow: "hidden"
-    },
-    ".canvas-container": {
-      width: "100%",
-      height: "100%",
-      minHeight: 0,
-      position: "relative",
-      overflow: "hidden"
-    },
-    ".canvas-container > div": {
-      width: "100% !important",
-      height: "100% !important",
-      minHeight: 0,
-      flex: 1
-    },
-    ".canvas-container canvas": {
-      display: "block",
-      width: "100% !important",
-      height: "100% !important",
-      minHeight: 0
-    },
-    ".loading-overlay": {
-      position: "absolute",
-      top: "50%",
-      left: "50%",
-      transform: "translate(-50%, -50%)",
-      zIndex: Z_INDEX.dropdown,
-      pointerEvents: "none"
-    },
-    ".controls-toolbar": {
-      position: "absolute",
-      bottom: "1em",
-      left: "50%",
-      transform: "translateX(-50%)",
-      padding: getSpacingPx(SPACING.md),
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.lg,
-      zIndex: Z_INDEX.overlay,
-      gap: getSpacingPx(SPACING.md),
-      alignItems: "center"
-    },
-    ".controls-select": {
-      minWidth: "100px"
-    },
-    ".error-overlay": {
-      position: "absolute",
-      top: "50%",
-      left: "50%",
-      transform: "translate(-50%, -50%)",
-      zIndex: Z_INDEX.dropdown,
-      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxl)}`,
-      maxWidth: "90%",
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.lg
-    },
-    ".fullscreen-close-button": {
-      position: "absolute",
-      top: "1em",
-      right: "1em",
-      zIndex: Z_INDEX.modal,
-      backgroundColor: theme.vars.palette.background.paper
-    }
-  });
 
 interface ModelProps {
   url: string;
@@ -468,7 +369,6 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
   onDoubleClick
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
 
   const [isLoading, setIsLoading] = useState(true);
@@ -625,11 +525,17 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
     setShowAxes(!showAxes);
   }, [showAxes]);
 
+  const viewerStyle = useMemo(
+    () => ({ "--nt-model3d-bg": bgColorValue }) as React.CSSProperties,
+    [bgColorValue]
+  );
+
   if (!modelUrl) {
     return (
       <FlexColumn
-        css={styles(theme, compact, bgColorValue)}
         className="model-3d-viewer"
+        data-compact={compact ? "true" : undefined}
+        style={viewerStyle}
         fullWidth
       >
         <Text size="small" color="secondary">
@@ -641,8 +547,9 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
 
   return (
     <FlexColumn
-      css={styles(theme, compact, bgColorValue)}
       className="model-3d-viewer"
+      data-compact={compact ? "true" : undefined}
+      style={viewerStyle}
       ref={containerRef}
       fullWidth
     >
@@ -671,10 +578,8 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
                   key={`${i}:${line}`}
                   size={i === 0 ? "normal" : "small"}
                   color={i === 0 ? "error" : "secondary"}
-                  sx={{
-                    wordBreak: "break-word",
-                    opacity: i === 0 ? 1 : 0.8
-                  }}
+                  className="nt-web-model3-dviewer-5fc985-sx-1"
+                  data-secondary={i === 0 ? undefined : "true"}
                 >
                   {line}
                   </Text>

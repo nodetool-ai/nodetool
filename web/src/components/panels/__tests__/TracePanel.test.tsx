@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { GetRunResult, GetRunTraceResult, RunLog } from "@nodetool-ai/protocol";
 import { trpcClient } from "../../../trpc/client";
 import useTraceStore from "../../../stores/TraceStore";
@@ -29,7 +28,7 @@ function summary(id: string): GetRunResult {
     first_failed_span_id: makeRecord(2).span_id, failure_path: [], cost_by_provider: { fixture: 0.01 },
     slowest_spans: [], counts_by_name: {}, span_count: 3, event_count: 1, generation_ids: [], document_ids: [], documents: [], documents_limited: false, summary_truncated: false } };
 }
-const renderPanel = (view: "trace" | "logs" = "trace") => render(<QueryClientProvider client={client}><ThemeProvider theme={mockTheme}><TracePanel view={view} /></ThemeProvider></QueryClientProvider>);
+const renderPanel = (view: "trace" | "logs" = "trace") => render(<QueryClientProvider client={client}><ThemeRoot><TracePanel view={view} /></ThemeRoot></QueryClientProvider>);
 stubElementSize(600, 200);
 beforeEach(() => {
   jest.clearAllMocks();
@@ -217,7 +216,7 @@ it("finds runs and spans by typing and labels repeated span names by position", 
 it("lists only the active workflow's runs and ignores a run picked in another workflow", async () => {
   const workflowId = "e".repeat(32);
   useTraceStore.getState().selectRun(c, "f".repeat(32));
-  render(<QueryClientProvider client={client}><ThemeProvider theme={mockTheme}><TracePanel workflowId={workflowId} /></ThemeProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><ThemeRoot><TracePanel workflowId={workflowId} /></ThemeRoot></QueryClientProvider>);
   await screen.findByRole("list", { name: "Server spans" });
   expect(jest.mocked(trpcClient.runs.list.query).mock.calls[0]?.[0]).toMatchObject({ workflow_id: workflowId });
   expect(jest.mocked(trpcClient.runs.get.query).mock.calls.some(([input]) => input.id === c)).toBe(false);
@@ -228,7 +227,7 @@ it("focuses the span of the node that View logs named", async () => {
   const nodeSpan = { record: { ...makeRecord(2, makeRecord().span_id), attributes: { "node.id": "node-1" } }, depth: 1 };
   trace = { ...trace, nodes: [...trace.nodes.slice(0, 2), nodeSpan] };
   useTraceStore.getState().openInspection({ runId: b, view: "logs", workflowId: "e".repeat(32), nodeId: "node-1" });
-  render(<QueryClientProvider client={client}><ThemeProvider theme={mockTheme}><TracePanel view="logs" workflowId={"e".repeat(32)} /></ThemeProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><ThemeRoot><TracePanel view="logs" workflowId={"e".repeat(32)} /></ThemeRoot></QueryClientProvider>);
   await waitFor(() => expect(useTraceStore.getState().focusedSpanId).toBe(makeRecord(2).span_id));
   expect(useTraceStore.getState().pendingNodeId).toBeNull();
 });
@@ -241,7 +240,7 @@ it("loads older runs when the run list is scrolled to its end and keeps the star
   await screen.findByRole("list", { name: "Server spans" });
   expect(screen.queryByRole("button", { name: "Older runs" })).not.toBeInTheDocument();
   expect(screen.getByText(/3 spans · 1 event/)).not.toHaveTextContent("started");
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Run" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Run" }));
   const listbox = await screen.findByRole("listbox");
   Object.defineProperties(listbox, { scrollHeight: { configurable: true, value: 400 }, clientHeight: { configurable: true, value: 200 }, scrollTop: { configurable: true, writable: true, value: 200 } });
   fireEvent.scroll(listbox);

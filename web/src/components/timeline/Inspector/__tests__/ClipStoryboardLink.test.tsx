@@ -2,11 +2,10 @@
  * The cut's half of the board ↔ cut link: a clip that came from a shot names
  * it and jumps back with that shot selected.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 /** Board served over trpc, i.e. one that is not open in a tab. */
 jest.mock("../../../../trpc/client", () => ({
@@ -40,8 +39,9 @@ jest.mock("../../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-import ClipStoryboardLink from "../ClipStoryboardLink";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
+import ClipStoryboardLink from "../../../../editor_host/timeline/components/Inspector/ClipStoryboardLink";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
 import { useDocumentFocusStore } from "../../../../stores/DocumentFocusStore";
 
@@ -62,9 +62,11 @@ const clip = (overrides: Partial<TimelineClip> = {}): TimelineClip =>
 
 const renderLink = (c: TimelineClip) =>
   render(
-    <ThemeProvider theme={mockTheme}>
-      <ClipStoryboardLink clip={c} />
-    </ThemeProvider>
+    <ThemeRoot>
+      <WebTimelineCrossEditorProvider>
+        <ClipStoryboardLink clip={c} />
+      </WebTimelineCrossEditorProvider>
+    </ThemeRoot>
   );
 
 describe("ClipStoryboardLink", () => {

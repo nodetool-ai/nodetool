@@ -1,8 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
+import { PermMediaOutlinedIcon } from "@nodetool-ai/ui/icons";
 import AssetGrid from "./AssetGrid";
 import StorageAnalytics from "./StorageAnalytics";
 import {
@@ -11,40 +9,15 @@ import {
   FlexColumn,
   LoadingSpinner,
   PageLayout,
-  ICON_SIZE,
   SPACING_PX
 } from "../ui_primitives";
 import useAssets from "../../serverState/useAssets";
 import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
+import "./AssetExplorer.css";
 
 // AssetGrid sizes itself for the narrow left panel (a top margin and a
 // viewport-relative dropzone height cap). On the full-screen page those caps
 // leave gaps, so override them to let the grid fill the manager content area.
-const gridFillStyles = css({
-  "&": {
-    flex: 1,
-    minHeight: 0,
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden"
-  },
-  ".asset-grid-container": {
-    marginTop: 0,
-    flex: 1,
-    minHeight: 0,
-    overflow: "hidden"
-  },
-  ".dropzone": {
-    // Override the grid's viewport-relative cap (and its mobile media-query
-    // variant) so the grid fills the remaining height instead of leaving a gap.
-    // minHeight: 0 keeps the pane from growing with the tiles after the cap
-    // is removed — otherwise the virtualized list never gets a scroll box.
-    maxHeight: "none !important",
-    minHeight: 0,
-    overflow: "hidden"
-  }
-});
-
 /**
  * Full-screen Assets page. Reachable from the Library panel's full-page button; wraps the asset grid
  * in the shared manager chrome (header + back button) so it stays consistent
@@ -59,7 +32,7 @@ const AssetExplorer: React.FC = memo(() => {
 
   return (
     <PageLayout
-      icon={<PermMediaOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+      icon={<PermMediaOutlinedIcon size="lg" />}
       title={t("explorer.title")}
       subtitle={t("explorer.subtitle")}
       docsTopic="assets"
@@ -67,13 +40,13 @@ const AssetExplorer: React.FC = memo(() => {
       padded={false}
       actions={<StorageAnalytics assets={folderFiles} />}
     >
-      <Box css={gridFillStyles}>
+      <Box className="nt-web-asset-explorer-e25a56-grid-fill-styles">
         {isLoading ? (
-          <FlexColumn justify="center" align="center" sx={{ flex: 1 }}>
+          <FlexColumn justify="center" align="center" className="nt-web-asset-explorer-e25a56-sx-1">
             <LoadingSpinner size="large" text={t("states.loading")} />
           </FlexColumn>
         ) : error ? (
-          <FlexColumn justify="center" align="center" sx={{ flex: 1 }}>
+          <FlexColumn justify="center" align="center" className="nt-web-asset-explorer-e25a56-sx-1">
             <EmptyState
               variant="error"
               title={t("states.loadError.title")}

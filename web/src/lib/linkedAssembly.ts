@@ -15,8 +15,8 @@ import type { Shot } from "@nodetool-ai/protocol";
 import type { ScriptAssemblyInput } from "@nodetool-ai/timeline";
 
 import { trpcClient } from "../trpc/client";
-import { useScriptStore } from "../stores/script/ScriptStore";
-import { useStoryboardStore } from "../stores/storyboard/StoryboardStore";
+import { useScriptStore } from "../editor_host/script/ScriptStore";
+import { useStoryboardStore } from "../editor_host/storyboard/StoryboardStore";
 
 /** The board half of a joint assemble: the picture and the score direction. */
 export interface LinkedBoardInput {

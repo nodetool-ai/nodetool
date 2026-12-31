@@ -1,77 +1,18 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-
 import { useAsset } from "../../serverState/useAsset";
 import PropertyLabel from "../node/PropertyLabel";
 import { PropertyProps } from "../node/PropertyInput";
 import PropertyDropzone from "./PropertyDropzone";
-import { memo, useMemo, useState } from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import isEqual from "../../utils/isEqual";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { EditorButton, NodeTextField, MOTION, SPACING, BORDER_RADIUS, getSpacingPx } from "../ui_primitives";
+import { EditorButton, NodeTextField } from "../ui_primitives";
 import { useOptionalNodes } from "../../contexts/NodeContext";
 import AudioVisualizer from "../common/AudioVisualizer";
 import { useRealtimeAudioStream } from "../../hooks/useRealtimeAudioStream";
-
-const styles = (theme: Theme) =>
-  css({
-    "& .property-label": {
-      marginBottom: theme.spacing(SPACING.sm)
-    },
-    "& .dropzone": {
-      width: "100%"
-    },
-    "& .url-input": {
-      width: "100%"
-    },
-    "& .realtime-audio-controls": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.sm)
-    },
-    "& .controls-row": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.sm),
-      alignItems: "center"
-    },
-    "& .sample-rate-input": {
-      width: "80px",
-      "& .MuiInputBase-input": {
-        fontSize: "0.8em",
-        padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`
-      }
-    },
-    "& .realtime-visualizer": {
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      background: theme.vars.palette.c_scrim
-    },
-    "& .realtime-idle": {
-      height: "140px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: BORDER_RADIUS.sm,
-      background: theme.vars.palette.c_scrim_soft,
-      border: `1px dashed ${theme.vars.palette.c_overlay_strong}`,
-      color: theme.vars.palette.text.disabled,
-      fontSize: "0.85em",
-      cursor: "pointer",
-      transition: `all ${MOTION.fast}`,
-      "&:hover": {
-        background: theme.vars.palette.c_scrim_soft,
-        borderColor: theme.vars.palette.c_overlay_strong,
-        color: theme.vars.palette.text.secondary
-      }
-    }
-  });
+import "./AudioProperty.css";
 
 const AudioProperty = (props: PropertyProps) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const id = `audio-${props.property.name}-${props.propertyIndex}`;
   const { asset, uri } = useAsset({ audio: props.value });
   const showRecorder =
@@ -89,7 +30,7 @@ const AudioProperty = (props: PropertyProps) => {
 
   if (isRealtime) {
     return (
-      <div className="audio-property" css={cssStyles}>
+      <div className="audio-property">
         <div className="realtime-audio-controls">
           {isStreaming ? (
             <div
@@ -116,7 +57,8 @@ const AudioProperty = (props: PropertyProps) => {
           <div className="controls-row">
             <NodeTextField
               className="sample-rate-input"
-              label="Hz"
+              aria-label="Hz"
+              placeholder="Hz"
               type="number"
               value={sampleRate}
               onChange={(e) => setSampleRate(Number(e.target.value))}
@@ -132,7 +74,7 @@ const AudioProperty = (props: PropertyProps) => {
               variant={isStreaming ? "contained" : "outlined"}
               color={isStreaming ? "error" : "primary"}
               onClick={toggle}
-              sx={{ flex: 1 }}
+              className="nt-web-audio-property-0eacdc-sx-1"
             >
               {isStreaming ? t("audio.stop") : t("audio.startMic")}
             </EditorButton>
@@ -143,7 +85,7 @@ const AudioProperty = (props: PropertyProps) => {
   }
 
   return (
-    <div className="audio-property" css={cssStyles}>
+    <div className="audio-property">
       <PropertyLabel
         name={props.property.name}
         description={props.property.description}

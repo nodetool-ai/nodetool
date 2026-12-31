@@ -1,7 +1,7 @@
 import { describe, it, expect, jest } from "@jest/globals";
-import { createTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip, makeTrack, type TimelineBeat } from "@nodetool-ai/timeline";
-import { generateFromBeats } from "../useGenerateFromBeats";
+import { generateFromBeats } from "../../../editor_host/timeline/hooks/useGenerateFromBeats";
 
 /**
  * PRD § 8.7 criterion 5, on the four-beat fixture the criterion names: exactly

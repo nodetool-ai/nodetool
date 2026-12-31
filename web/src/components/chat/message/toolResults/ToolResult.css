@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-tool-result-f3af01-sx-1 {
+    color: var(--nt-color-text-secondary);
+    white-space: pre-wrap;
+  }
+}

@@ -4,43 +4,40 @@
 
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { makeTrack, makeClip } from "@nodetool-ai/timeline";
-import {
-  buildPastedClips,
-  clearClipClipboard,
-  copyClipsToClipboard,
-  hasClipboardClips
-} from "../clipboardOps";
+import { createClipClipboard } from "@nodetool-ai/timeline-editor/stores";
+
+const clipboard = createClipClipboard();
 
 describe("clipboardOps", () => {
   beforeEach(() => {
-    clearClipClipboard();
+    clipboard.clear();
   });
 
-  it("hasClipboardClips reflects the buffer state", () => {
-    expect(hasClipboardClips()).toBe(false);
+  it("clipboard.hasClips reflects the buffer state", () => {
+    expect(clipboard.hasClips()).toBe(false);
     const track = makeTrack({ type: "video", name: "V1" });
-    copyClipsToClipboard([
+    clipboard.copy([
       makeClip({ trackId: track.id, name: "a", startMs: 0, durationMs: 1000 })
     ]);
-    expect(hasClipboardClips()).toBe(true);
+    expect(clipboard.hasClips()).toBe(true);
   });
 
   it("sends clips copied from a locked track to the first unlocked compatible track (F33)", () => {
     const locked = { ...makeTrack({ type: "video", name: "V1" }), locked: true };
     const open = makeTrack({ type: "video", name: "V2" });
-    copyClipsToClipboard([
+    clipboard.copy([
       makeClip({ trackId: locked.id, name: "a", startMs: 0, durationMs: 1000 })
     ]);
-    const pasted = buildPastedClips([locked, open], 0);
+    const pasted = clipboard.paste([locked, open], 0);
     expect(pasted.map((c) => c.trackId)).toEqual([open.id]);
   });
 
   it("skips clips with no unlocked compatible track (F33)", () => {
     const locked = { ...makeTrack({ type: "video", name: "V1" }), locked: true };
-    copyClipsToClipboard([
+    clipboard.copy([
       makeClip({ trackId: locked.id, name: "a", startMs: 0, durationMs: 1000 })
     ]);
-    expect(buildPastedClips([locked], 0)).toEqual([]);
+    expect(clipboard.paste([locked], 0)).toEqual([]);
   });
 
   it("pastes the earliest clip at the anchor and keeps relative offsets", () => {
@@ -57,9 +54,9 @@ describe("clipboardOps", () => {
       startMs: 5000,
       durationMs: 1000
     });
-    copyClipsToClipboard([a, b]);
+    clipboard.copy([a, b]);
 
-    const pasted = buildPastedClips([track], 10_000);
+    const pasted = clipboard.paste([track], 10_000);
     expect(pasted).toHaveLength(2);
     const byName = new Map(pasted.map((c) => [c.name, c]));
     expect(byName.get("a")!.startMs).toBe(10_000);
@@ -74,9 +71,9 @@ describe("clipboardOps", () => {
       startMs: 0,
       durationMs: 1000
     });
-    copyClipsToClipboard([a]);
+    clipboard.copy([a]);
 
-    const pasted = buildPastedClips([track], 0);
+    const pasted = clipboard.paste([track], 0);
     expect(pasted[0].id).not.toBe(a.id);
     expect(pasted[0].trackId).toBe(track.id);
   });
@@ -90,11 +87,11 @@ describe("clipboardOps", () => {
       durationMs: 1000,
       mediaType: "audio"
     });
-    copyClipsToClipboard([a]);
+    clipboard.copy([a]);
 
     const video = makeTrack({ type: "video", name: "V1" });
     const newAudio = makeTrack({ type: "audio", name: "A2" });
-    const pasted = buildPastedClips([video, newAudio], 0);
+    const pasted = clipboard.paste([video, newAudio], 0);
     expect(pasted).toHaveLength(1);
     expect(pasted[0].trackId).toBe(newAudio.id);
   });
@@ -108,18 +105,18 @@ describe("clipboardOps", () => {
       durationMs: 1000,
       mediaType: "audio"
     });
-    copyClipsToClipboard([a]);
+    clipboard.copy([a]);
 
     const video = makeTrack({ type: "video", name: "V1" });
-    expect(buildPastedClips([video], 0)).toHaveLength(0);
+    expect(clipboard.paste([video], 0)).toHaveLength(0);
   });
 
   it("clamps pasted start times at 0", () => {
     const track = makeTrack({ type: "video", name: "V1" });
-    copyClipsToClipboard([
+    clipboard.copy([
       makeClip({ trackId: track.id, name: "a", startMs: 0, durationMs: 1000 })
     ]);
-    const pasted = buildPastedClips([track], -500);
+    const pasted = clipboard.paste([track], -500);
     expect(pasted[0].startMs).toBe(0);
   });
 
@@ -131,9 +128,9 @@ describe("clipboardOps", () => {
       startMs: 0,
       durationMs: 1000
     });
-    copyClipsToClipboard([a]);
+    clipboard.copy([a]);
     a.name = "mutated";
-    const pasted = buildPastedClips([track], 0);
+    const pasted = clipboard.paste([track], 0);
     expect(pasted[0].name).toBe("a");
   });
 });

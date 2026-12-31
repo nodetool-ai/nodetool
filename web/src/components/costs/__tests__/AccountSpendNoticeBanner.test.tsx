@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { AccountSpendNoticeBanner } from "../AccountSpendNoticeBanner";
 
 describe("AccountSpendNoticeBanner", () => {
   it("shows account label, request count, credit estimate, and balance without USD symbols", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AccountSpendNoticeBanner
           notice={{
             service: "Kling AI",
@@ -17,7 +16,7 @@ describe("AccountSpendNoticeBanner", () => {
             balance: { amount: 120, unit: "credits" }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -31,7 +30,7 @@ describe("AccountSpendNoticeBanner", () => {
 
   it("explicitly reports when a service does not publish a cost", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AccountSpendNoticeBanner
           notice={{
             service: "Kling AI",
@@ -41,7 +40,7 @@ describe("AccountSpendNoticeBanner", () => {
             balance: null
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -53,7 +52,7 @@ describe("AccountSpendNoticeBanner", () => {
 
   it("renders compact inline text when compact is enabled", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AccountSpendNoticeBanner
           compact
           notice={{
@@ -64,7 +63,7 @@ describe("AccountSpendNoticeBanner", () => {
             balance: { amount: 5000, unit: "characters" }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(

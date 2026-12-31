@@ -1,0 +1,751 @@
+@layer nt.editors {
+  /* ── SketchModeToggle / SketchModeOption ───────────────────────────────── */
+
+  .nt-sketch-mode-toggle--wrap {
+    flex-wrap: wrap;
+  }
+
+  .nt-sketch-mode-toggle--spaced {
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-sketch-mode-option[data-nt-part="button"] {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    border: none;
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-text-secondary);
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-sketch-mode-option[data-nt-part="button"][data-nt-selected="true"] {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-text);
+  }
+
+  .nt-sketch-mode-option--icon[data-nt-part="button"] {
+    padding: var(--nt-space-micro);
+    min-width: 30px;
+    --nt-icon-size: 1.2em;
+  }
+
+  .nt-sketch-mode-option--icon[data-nt-part="button"] svg {
+    font-size: 1.2em;
+  }
+
+  /* ── Tool settings shared controls ─────────────────────────────────────── */
+
+  .nt-sketch-setting-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: var(--nt-space-md);
+    row-gap: var(--nt-space-xs);
+  }
+
+  .nt-sketch-row-break {
+    flex-basis: 100%;
+    height: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .nt-sketch-advanced-btn {
+    min-width: 0;
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    white-space: nowrap;
+  }
+
+  .nt-sketch-pressure-inline {
+    column-gap: var(--nt-space-md);
+    row-gap: var(--nt-space-xs);
+  }
+
+  .nt-sketch-pressure-stack {
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-sketch-pressure-row {
+    align-items: center;
+  }
+
+  .nt-sketch-action-btn {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    padding-block: var(--nt-space-micro);
+    min-height: var(--nt-control-height-sm);
+    min-width: 56px;
+  }
+
+  .nt-sketch-action-btn--grow {
+    flex: 1;
+  }
+
+  .nt-sketch-hint-text {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    font-style: italic;
+  }
+
+  .nt-sketch-hint-text--spaced {
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-sketch-checkbox {
+    margin-right: var(--nt-space-xl);
+    margin-left: 0;
+    user-select: none;
+  }
+
+  .nt-sketch-switch-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    cursor: pointer;
+    user-select: none;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-text);
+  }
+
+  .nt-sketch-transform-actions {
+    gap: var(--nt-space-micro);
+    margin-left: var(--nt-space-md);
+  }
+
+  .nt-sketch-transform-btn {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-sketch-transform-btn--commit {
+    color: var(--nt-color-success);
+  }
+
+  .nt-sketch-transform-btn--cancel {
+    color: var(--nt-color-error);
+  }
+
+  .nt-sketch-transform-btn--reset {
+    color: var(--nt-color-text-secondary);
+  }
+
+  /* ── SelectSettingsPanel ───────────────────────────────────────────────── */
+
+  .nt-sketch-select-actions-row {
+    row-gap: var(--nt-space-md);
+  }
+
+  .nt-sketch-select-actions-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-sketch-select-invert-btn {
+    min-width: 60px;
+    height: var(--nt-control-height-xs);
+    min-height: var(--nt-control-height-xs);
+    line-height: 1;
+  }
+
+  .nt-sketch-select-refine-btn {
+    min-width: 76px;
+    height: var(--nt-control-height-xs);
+    min-height: var(--nt-control-height-xs);
+    line-height: 1;
+  }
+
+  .nt-sketch-select-refine-btn span:has(> svg) {
+    margin-right: var(--nt-space-xs);
+  }
+
+  .nt-sketch-select-preview-btn {
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-xs);
+    height: var(--nt-control-height-xs);
+    width: var(--nt-control-height-xs);
+    min-width: var(--nt-control-height-xs);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-select-preview-btn--mask {
+    color: var(--nt-color-error);
+  }
+
+  .nt-sketch-select-crop-group {
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  .nt-sketch-select-crop-btn {
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-xs);
+    color: var(--nt-color-text-secondary);
+  }
+
+  /* ── SegmentSettingsPanel ──────────────────────────────────────────────── */
+
+  .nt-sketch-segment-model-box {
+    width: 192px;
+    flex-shrink: 0;
+  }
+
+  .nt-sketch-segment-status {
+    font-size: var(--nt-font-size-caption);
+    white-space: nowrap;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-segment-status--warning {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-sketch-segment-concept-input {
+    width: 200px;
+  }
+
+  .nt-sketch-segment-actions {
+    flex-shrink: 0;
+  }
+
+  .nt-sketch-segment-running {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-info);
+  }
+
+  .nt-sketch-segment-help {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    max-width: 320px;
+  }
+
+  .nt-sketch-segment-error {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    max-width: 520px;
+    word-break: break-word;
+  }
+
+  .nt-sketch-segment-error--failed {
+    color: var(--nt-color-error);
+  }
+
+  /* ── RefineSelectionPopover ────────────────────────────────────────────── */
+
+  .nt-sketch-refine-popover {
+    pointer-events: none;
+  }
+
+  .nt-sketch-refine-popover > * {
+    pointer-events: auto;
+  }
+
+  .nt-sketch-refine-popover__content {
+    width: 340px;
+    padding: var(--nt-space-xxl);
+  }
+
+  .nt-sketch-refine-popover__row {
+    width: 100%;
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-sketch-refine-popover__label {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    min-width: 56px;
+  }
+
+  .nt-sketch-refine-popover__value {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text);
+    min-width: 28px;
+    text-align: right;
+  }
+
+  .nt-sketch-refine-popover__spacer {
+    flex: 1;
+  }
+
+  .nt-sketch-refine-popover__apply-btn {
+    min-width: 60px;
+    flex-shrink: 0;
+  }
+
+  .nt-sketch-refine-popover__action-pair {
+    flex-shrink: 0;
+  }
+
+  .nt-sketch-refine-popover__footer {
+    margin-top: var(--nt-space-md);
+  }
+
+  /* ── SketchCanvasContextMenu ───────────────────────────────────────────── */
+
+  .nt-sketch-context-menu__root {
+    width: 620px;
+    max-width: calc(100vw - 24px);
+    padding: var(--nt-space-lg);
+    box-sizing: border-box;
+  }
+
+  .nt-sketch-context-menu__header {
+    flex: 0 0 auto;
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+  }
+
+  .nt-sketch-context-menu__header-tool {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .nt-sketch-context-menu__header-shortcut {
+    flex: 0 0 auto;
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-semibold);
+    line-height: 1.2;
+    color: var(--nt-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .nt-sketch-context-menu__header:hover .nt-sketch-context-menu__header-shortcut,
+  .nt-sketch-context-menu__header:focus-within .nt-sketch-context-menu__header-shortcut {
+    opacity: 1;
+  }
+
+  .nt-sketch-context-menu__header-spacer {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-sketch-context-menu__header-divider {
+    border-color: color-mix(in srgb, var(--nt-color-primary) 22%, transparent);
+    margin-block: var(--nt-space-md);
+  }
+
+  .nt-sketch-context-menu__header-colors {
+    flex: 0 0 auto;
+  }
+
+  .nt-sketch-context-menu__color-chip {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    background: var(--nt-sketch-swatch-color);
+  }
+
+  .nt-sketch-context-menu__color-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-context-menu__swap-btn {
+    margin-top: 0;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-action-hover);
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-sketch-context-menu__swap-btn:hover {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 14%, transparent);
+  }
+
+  .nt-sketch-context-menu__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(128px, 152px);
+    gap: var(--nt-space-xxxl);
+    padding: var(--nt-space-xl);
+    align-items: stretch;
+    min-width: 0;
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-sketch-context-menu__body > *:first-of-type {
+    position: relative;
+  }
+
+  .nt-sketch-context-menu__body > *:first-of-type::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: -10px;
+    bottom: 4px;
+    width: 1px;
+  }
+
+  .nt-sketch-context-menu__quick {
+    min-width: 0;
+    min-height: 360px;
+    height: 100%;
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-md);
+  }
+
+  .nt-sketch-context-menu__settings-wrap {
+    min-width: 0;
+  }
+
+  .nt-sketch-context-menu__section-label {
+    margin-bottom: var(--nt-space-md);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.2;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-context-menu__selection-actions {
+    border-radius: var(--nt-radius-lg);
+    padding-inline: 0;
+  }
+
+  .nt-sketch-context-menu__item {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    width: 100%;
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border: none;
+    border-radius: var(--nt-radius-lg);
+    background: transparent;
+    justify-content: flex-start;
+    text-align: left;
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
+  }
+
+  .nt-sketch-context-menu__item:hover:not(:disabled) {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-sketch-context-menu__item:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nt-sketch-context-menu__item:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .nt-sketch-context-menu__item-icon {
+    flex: 0 0 auto;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-context-menu__item-label {
+    flex: 1;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-text);
+  }
+
+  .nt-sketch-context-menu__item-shortcut {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text-secondary);
+    white-space: nowrap;
+  }
+
+  .nt-sketch-context-menu__divider {
+    margin-block: var(--nt-space-xs);
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-sketch-context-menu__tools-column {
+    min-width: 0;
+    align-self: stretch;
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-md);
+  }
+
+  .nt-sketch-context-menu__tools-groups {
+    flex: 1;
+    align-content: start;
+    width: 100%;
+  }
+
+  .nt-sketch-context-menu__tools-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--nt-space-xs);
+    align-content: start;
+  }
+
+  /* Stacked tool-settings container inside context menu */
+  .nt-sketch-tool-settings-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--nt-space-sm);
+    min-width: 0;
+  }
+
+  .nt-sketch-tool-settings-stack .setting-group {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--nt-space-sm);
+    min-width: 0;
+  }
+
+  .nt-sketch-tool-settings-stack .setting-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    flex-wrap: nowrap;
+  }
+
+  .nt-sketch-tool-settings-stack .setting-row .nt-slider {
+    flex: 1 1 80px;
+    min-width: 60px;
+    width: 100%;
+    max-width: 100%;
+    margin-left: var(--nt-space-micro);
+    margin-right: var(--nt-space-micro);
+  }
+
+  .nt-sketch-tool-settings-stack .setting-row .setting-label {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    white-space: nowrap;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-tool-settings-stack .setting-row .setting-value {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    width: 36px;
+    flex-shrink: 0;
+    text-align: right;
+    color: var(--nt-color-text);
+  }
+
+  .nt-sketch-tool-settings-stack .nt-toggle-group {
+    align-self: stretch;
+    flex-wrap: wrap;
+  }
+
+  .nt-sketch-tool-settings-stack .nt-toggle-group [data-nt-part="button"] {
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .nt-sketch-tool-settings-stack .nt-toggle-group [data-nt-part="button"][data-nt-selected="true"] {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-text);
+  }
+
+  .nt-sketch-tool-settings-stack .nt-toggle-group [data-nt-part="button"][data-nt-selected="true"]:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  /* ── ToolGridButton & SketchToolIconLabel ──────────────────────────────── */
+
+  .nt-sketch-tool-tile {
+    position: relative;
+    min-height: 64px;
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid transparent;
+    background-color: var(--nt-color-action-hover);
+    padding: var(--nt-space-sm);
+    align-items: stretch;
+    justify-content: flex-start;
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
+    transition:
+      background-color var(--nt-motion-fast) ease,
+      border-color var(--nt-motion-fast) ease;
+    width: 100%;
+  }
+
+  .nt-sketch-tool-tile--compact {
+    min-height: 44px;
+    padding: var(--nt-space-xs) var(--nt-space-micro);
+  }
+
+  .nt-sketch-tool-tile:hover {
+    background-color: var(--nt-color-action-selected);
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-tool-tile:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nt-sketch-tool-tile--selected {
+    border-color: var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 16%, transparent);
+  }
+
+  .nt-sketch-tool-tile--selected:hover {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 22%, transparent);
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-sketch-tool-tile:hover .nt-sketch-tool-icon-label__shortcut,
+  .nt-sketch-tool-tile:focus-visible .nt-sketch-tool-icon-label__shortcut {
+    opacity: 1;
+  }
+
+  .nt-sketch-tool-tile__icon {
+    font-size: var(--nt-icon-size-lg);
+    flex-shrink: 0;
+    color: var(--nt-color-text);
+  }
+
+  .nt-sketch-tool-tile__icon--compact {
+    font-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-sketch-tool-tile__icon--selected {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-sketch-tool-icon-label {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--nt-space-sm);
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-sketch-tool-icon-label--compact {
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-sketch-tool-icon-label--row {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--nt-space-md);
+  }
+
+  .nt-sketch-tool-icon-label__shortcut {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: var(--nt-z-raised);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-xs);
+    background-color: var(--nt-color-bg);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-semibold);
+    line-height: 1.2;
+    color: var(--nt-color-text-secondary);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .nt-sketch-tool-icon-label__shortcut--compact {
+    top: 2px;
+    right: 2px;
+    padding: 0 var(--nt-space-micro);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-sketch-tool-icon-label__shortcut--selected {
+    opacity: 1;
+  }
+
+  .nt-sketch-tool-icon-label__well {
+    width: 100%;
+    min-height: 38px;
+    border-radius: var(--nt-radius-xs);
+    background-color: var(--nt-color-scrim-soft);
+    box-sizing: border-box;
+    color: var(--nt-color-primary);
+    line-height: 0;
+  }
+
+  .nt-sketch-tool-icon-label__well--compact {
+    min-height: 30px;
+  }
+
+  .nt-sketch-tool-icon-label__well--row {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    min-height: 0;
+  }
+
+  .nt-sketch-tool-icon-label__label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.2;
+    color: var(--nt-color-text-secondary);
+    text-align: center;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-sketch-tool-icon-label__label--row {
+    color: var(--nt-color-text);
+    text-align: left;
+    width: auto;
+    flex: 1 1 auto;
+  }
+
+  .nt-sketch-tool-icon-label__label--compact {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    word-break: break-word;
+    padding-inline: var(--nt-space-xs);
+  }
+
+  /* ── TransformContextMenu ──────────────────────────────────────────────── */
+
+  .nt-sketch-transform-context-menu [role="menu"] {
+    max-width: 280px;
+  }
+
+  .nt-sketch-menu-subheader {
+    padding: var(--nt-space-xs) var(--nt-space-lg);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--nt-color-text-secondary);
+    user-select: none;
+  }
+
+  .nt-sketch-icon-rotate-90 {
+    transform: rotate(90deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-sketch-context-menu__header-shortcut,
+    .nt-sketch-tool-tile,
+    .nt-sketch-tool-icon-label__shortcut {
+      transition: none;
+    }
+  }
+}

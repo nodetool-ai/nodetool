@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-shot-prompt-preview-223f7f-sx-1 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-shot-prompt-preview-code {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+    padding: var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-overlay-subtle);
+  }
+}

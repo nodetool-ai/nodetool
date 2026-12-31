@@ -1,12 +1,23 @@
+import { ThemeRoot, ShimmerText } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
-import { ShimmerText } from "../ShimmerText";
 import { queryElement } from "../../../test-utils/doubles";
 
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
+
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("ShimmerText", () => {
   it("renders its children as text", () => {
@@ -19,7 +30,10 @@ describe("ShimmerText", () => {
       <ShimmerText>search_the_web</ShimmerText>
     );
     const span = queryElement(container, "span");
-    expect(getComputedStyle(span).display).toBe("inline");
+    expect(span).toHaveClass("nt-shimmer-text");
+    expect(cssRuleBody(compositeSurfacesCss, ".nt-shimmer-text")).toContain(
+      "display: inline"
+    );
   });
 
   it("forwards span attributes", () => {

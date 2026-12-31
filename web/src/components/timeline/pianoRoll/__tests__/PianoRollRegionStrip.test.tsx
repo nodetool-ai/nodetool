@@ -3,14 +3,14 @@
  * parameter (CE6, D53).
  */
 
-import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import { screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   PianoRollRegionStrip,
   regionParamBadges
-} from "../PianoRollRegionStrip";
+} from "@nodetool-ai/timeline-editor/midi";
 
 describe("regionParamBadges", () => {
   it("is empty for a clip with no active parameter", () => {
@@ -34,7 +34,7 @@ describe("regionParamBadges", () => {
 describe("PianoRollRegionStrip", () => {
   it("draws the badges in the strip", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PianoRollRegionStrip
           geometry={{ pxPerTick: 0.1, scrollTick: 0, rowHeightPx: 12, topPitch: 72 }}
           widthPx={400}
@@ -43,7 +43,7 @@ describe("PianoRollRegionStrip", () => {
           name="Riff"
           badges={["+7 st", "Q 1/16 80%"]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("+7 st · Q 1/16 80%")).toBeInTheDocument();
   });

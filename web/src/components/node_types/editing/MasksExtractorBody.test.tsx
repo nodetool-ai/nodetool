@@ -113,15 +113,6 @@ jest.mock("../../ui_primitives", () => ({
   )
 }));
 
-jest.mock("@mui/material/styles", () => ({
-  useTheme: () => ({
-    spacing: (n: number) => `${n * 8}px`,
-    vars: { palette: { background: { default: "#18191d" }, grey: { 900: "#000" }, divider: "#ccc", common: { white: "#fff" }, text: { secondary: "#999", primary: "#fff" }, action: { hover: "#333" } } },
-    fontSizeSmaller: "0.75rem",
-    fontFamily2: "sans-serif"
-  })
-}));
-
 import { useNodes } from "../../../contexts/NodeContext";
 import { useRunSingleNode } from "../../../hooks/nodes/useRunSingleNode";
 

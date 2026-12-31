@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-chat-surface-b83c78-sx-1 {
+    min-height: 0;
+    overflow: hidden;
+  }
+}

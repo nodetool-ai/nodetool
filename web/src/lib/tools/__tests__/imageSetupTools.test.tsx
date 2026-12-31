@@ -38,11 +38,11 @@ jest.mock("../../websocket/rpcRequest", () => ({
 import { FrontendToolRegistry } from "../frontendTools";
 import { runFrontendTool as call } from "../../../test-utils/frontendToolState";
 import "../builtin/sketch";
-import { useSketchAgentBridge } from "../../../hooks/sketch/useSketchAgentBridge";
-import { briefInputSignature } from "../../../hooks/sketch/useRefineBrief";
-import { useSketchStore } from "../../../components/sketch/state/useSketchStore";
-import { useSketchSessionStore } from "../../../stores/sketch/SketchSessionStore";
-import { createDefaultDocument } from "../../../components/sketch/types";
+import { useSketchAgentBridge } from "../../../editor_host/sketch/hooks/useSketchAgentBridge";
+import { briefInputSignature } from "../../../editor_host/sketch/hooks/useRefineBrief";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
+import { useSketchSessionStore } from "../../../editor_host/sketch/stores/SketchSessionStore";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
 
 const DOC = "doc-image-flow";
 const mountBridge = () => {

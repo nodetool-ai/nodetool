@@ -11,10 +11,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
-import SaveAltIcon from "@mui/icons-material/SaveAlt";
-import CheckIcon from "@mui/icons-material/Check";
-import InputIcon from "@mui/icons-material/Input";
+import { AutoFixHighOutlinedIcon, SaveAltIcon, CheckIcon, InputIcon } from "@nodetool-ai/ui/icons";
 
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -58,6 +55,7 @@ import {
   type TransformRunStatus,
   type TransformSource
 } from "./transformWorkflow";
+import "./TransformWithWorkflowDialog.css";
 
 const STATUS_TONE: Record<TransformRunStatus, StatusPillTone> = {
   idle: "neutral",
@@ -95,14 +93,14 @@ const SourceSummary: React.FC<{ source: TransformSource }> = memo(({ source }) =
   const kindLabel = useKindLabel();
   return (
     <FlexRow align="center" gap={SPACING.sm}>
-      <Box sx={{ width: 56, flexShrink: 0 }}>
+      <Box className="nt-web-transform-with-workflow-dialog-594ae1-sx-1">
         <MediaThumbnail
           locator={source.uri}
           kind={THUMBNAIL_KIND[source.kind]}
           alt={source.name}
         />
       </Box>
-      <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0 }}>
+      <FlexColumn gap={SPACING.micro} className="nt-web-transform-with-workflow-dialog-594ae1-sx-2">
         <Label noWrap>{source.name}</Label>
         <Caption color="secondary">
           {t("transformWithWorkflow.sourceKind", { kind: kindLabel(source.kind) })}
@@ -131,7 +129,7 @@ const OutputValue: React.FC<{ output: TransformOutput }> = memo(({ output }) => 
     : JSON.stringify(output.value, null, 2);
   return (
     <ScrollArea maxHeight={200} thin>
-      <Text size="small" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+      <Text size="small" className="nt-web-transform-with-workflow-dialog-594ae1-sx-3">
         {text}
       </Text>
     </ScrollArea>
@@ -442,7 +440,7 @@ export const TransformWithWorkflowView: React.FC<TransformWithWorkflowViewProps>
       <FlexColumn gap={SPACING.md}>
         <SourceSummary source={source} />
         <FlexRow align="center" gap={SPACING.sm}>
-          <Label noWrap sx={{ flex: 1 }}>
+          <Label noWrap className="nt-web-transform-with-workflow-dialog-594ae1-sx-4">
             {runWorkflow.workflow.name}
           </Label>
           <StatusPill tone={STATUS_TONE[state.status]}>
@@ -479,7 +477,7 @@ export const TransformWithWorkflowView: React.FC<TransformWithWorkflowViewProps>
               <FlexColumn gap={SPACING.micro} aria-live="polite">
                 {state.updates.map((update) => (
                   <FlexRow key={update.nodeId} align="center" gap={SPACING.sm}>
-                    <Caption noWrap sx={{ flex: 1 }}>
+                    <Caption noWrap className="nt-web-transform-with-workflow-dialog-594ae1-sx-4">
                       {update.error
                         ? `${update.nodeName}: ${update.error}`
                         : update.nodeName}
@@ -497,11 +495,7 @@ export const TransformWithWorkflowView: React.FC<TransformWithWorkflowViewProps>
           <FlexColumn gap={SPACING.xs}>
             <Text size="small">{t("transformWithWorkflow.outputs")}</Text>
             <Box
-              sx={{
-                display: "grid",
-                gap: SPACING.md,
-                gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))"
-              }}
+              className="nt-web-transform-with-workflow-dialog-594ae1-sx-5"
             >
               {state.outputs.map((output) => (
                 <OutputCard
@@ -562,7 +556,7 @@ export const TransformWithWorkflowView: React.FC<TransformWithWorkflowViewProps>
           fullWidth
         />
         {isLoading && (
-          <FlexRow justify="center" sx={{ py: SPACING.lg }}>
+          <FlexRow justify="center" className="nt-web-transform-with-workflow-dialog-594ae1-sx-6">
             <LoadingSpinner size="small" />
           </FlexRow>
         )}
@@ -600,7 +594,7 @@ export const TransformWithWorkflowView: React.FC<TransformWithWorkflowViewProps>
                   aria-selected={candidate.workflow.id === selectedId}
                   data-testid="transform-workflow-row"
                 >
-                  <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0, flex: 1 }}>
+                  <FlexColumn gap={SPACING.micro} className="nt-web-transform-with-workflow-dialog-594ae1-sx-7">
                     <Label noWrap>{candidate.workflow.name}</Label>
                     {candidate.workflow.description && (
                       <Caption color="secondary" noWrap>
@@ -656,7 +650,7 @@ export const TransformWithWorkflowView: React.FC<TransformWithWorkflowViewProps>
       maxWidth="md"
       fullWidth
       actions={actions}
-      sx={aboveFloating ? { zIndex: (theme) => theme.zIndex.floatingPanel } : undefined}
+      className={aboveFloating ? "transform-dialog-above-floating" : undefined}
     >
       {content}
     </Dialog>

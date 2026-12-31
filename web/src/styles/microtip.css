@@ -1,3 +1,4 @@
+@layer vendor {
 /* -------------------------------------------------------------------
   Microtip
 
@@ -16,7 +17,7 @@
   --microtip-transition-duration: 0.18s;
   --microtip-transition-easing: ease-in-out;
   --microtip-transition-delay: 0s;
-  --microtip-font-size: var(--fontSizeSmall);
+  --microtip-font-size: var(--nt-font-size-label);
   --microtip-font-weight: 400;
   --microtip-text-transform: none;
 }
@@ -31,7 +32,7 @@
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  font-family: var(--fontFamily1);
+  font-family: var(--nt-font-sans);
   opacity: 0;
   pointer-events: none;
   transition: all var(--microtip-transition-duration)
@@ -48,7 +49,7 @@
 
 [aria-label][role~="tooltip"]::after {
   background: var(--palette-grey-800);
-  border-radius: var(--rounded-sm);
+  border-radius: var(--nt-radius-sm);
   color: var(--palette-grey-0);
   content: attr(aria-label);
   font-size: var(--microtip-font-size);
@@ -456,4 +457,5 @@
 [role~="tooltip"][data-microtip-size="large"]::after {
   white-space: initial;
   width: 350px;
+}
 }

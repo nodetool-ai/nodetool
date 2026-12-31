@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import type { Asset, DataframeRef } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -23,7 +19,7 @@ import {
 } from "../ui_primitives";
 import type { DocumentBarRender } from "../ui_primitives";
 import { DocumentSaveButton, explicitSaveStatus } from "./documentBarParts";
-import { arrayBufferToBase64 } from "../audio_editor/audioSample";
+import { arrayBufferToBase64 } from "@nodetool-ai/editor-kit/audioSample";
 import { isMac } from "../../utils/platform";
 import isEqual from "../../utils/isEqual";
 import {
@@ -32,6 +28,7 @@ import {
   workbookToBytes,
   worksheetToDataframe
 } from "../../utils/xlsxDataframe";
+import "./SpreadsheetDocumentEditor.css";
 
 const XLSX_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -48,26 +45,6 @@ interface SpreadsheetDocumentEditorProps {
   documentBar?: DocumentBarRender;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    backgroundColor: theme.vars.palette.background.default,
-    color: theme.vars.palette.text.primary,
-    ".table-host": {
-      flex: 1,
-      minHeight: 0,
-      overflow: "hidden",
-      ".datatable.nowheel": {
-        height: "100%"
-      },
-      ".datatable.nowheel > .datatable": {
-        flex: 1,
-        minHeight: 0
-      }
-    }
-  });
-
 /**
  * The table editor for an Excel (.xlsx) asset. Each worksheet opens in the
  * DataTable editor, first row as header; a picker switches sheets and keeps
@@ -82,8 +59,6 @@ const SpreadsheetDocumentEditor = ({
   documentBar
 }: SpreadsheetDocumentEditorProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const editorStyles = useMemo(() => styles(theme), [theme]);
   const queryClient = useQueryClient();
   const update = useAssetStore((state) => state.update);
   const addNotification = useNotificationStore(
@@ -250,7 +225,7 @@ const SpreadsheetDocumentEditor = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <ErrorBanner
             report={{
@@ -269,7 +244,7 @@ const SpreadsheetDocumentEditor = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <LoadingSpinner />
         </FlexColumn>
@@ -280,7 +255,7 @@ const SpreadsheetDocumentEditor = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <EmptyState
             size="small"
@@ -319,7 +294,7 @@ const SpreadsheetDocumentEditor = ({
   };
 
   return (
-    <FlexColumn css={editorStyles}>
+    <FlexColumn className="nt-web-spreadsheet-document-editor-3ede93-styles">
       {bar}
       {body()}
     </FlexColumn>

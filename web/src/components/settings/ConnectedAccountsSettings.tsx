@@ -15,8 +15,7 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import TelegramIcon from "@mui/icons-material/Telegram";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
+import { TelegramIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   Caption,

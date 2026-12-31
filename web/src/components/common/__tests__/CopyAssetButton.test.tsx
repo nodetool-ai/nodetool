@@ -5,11 +5,10 @@
  * Uses Electron's clipboard API when available, falls back to browser Clipboard API.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { CopyAssetButton } from "../CopyAssetButton";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock clipboard utilities
 jest.mock("../../../utils/clipboardUtils", () => ({
@@ -27,7 +26,7 @@ jest.mock("../../../utils/browser", () => ({
 
 
 const renderWithTheme = (component: React.ReactNode) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("CopyAssetButton", () => {

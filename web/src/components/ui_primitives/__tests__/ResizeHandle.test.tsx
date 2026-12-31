@@ -1,12 +1,28 @@
 /**
  * @jest-environment jsdom
  */
+import {
+  ThemeRoot,
+  ResizeHandle,
+  type ResizeHandleProps
+} from "@nodetool-ai/ui";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
 
-import { ResizeHandle, type ResizeHandleProps } from "../ResizeHandle";
+
+const specializedMediaCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/specializedMedia.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 type HarnessProps = Partial<
   Omit<ResizeHandleProps, "value" | "onResize" | "ariaLabel">
@@ -15,7 +31,7 @@ type HarnessProps = Partial<
 function Harness({ initial = 200, ...props }: HarnessProps) {
   const [value, setValue] = useState(initial);
   return (
-    <ThemeProvider theme={createTheme({ cssVariables: true })}>
+    <ThemeRoot>
       <ResizeHandle
         orientation="vertical"
         min={100}
@@ -25,7 +41,7 @@ function Harness({ initial = 200, ...props }: HarnessProps) {
         value={value}
         onResize={(delta) => setValue((v) => v + delta)}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 
@@ -119,15 +135,33 @@ describe("ResizeHandle", () => {
 
   it("pins to an edge of the parent when edge is set", () => {
     render(<Harness edge="end" />);
-    const style = getComputedStyle(screen.getByRole("separator"));
-    expect(style.position).toBe("absolute");
-    expect(style.right).toBe("0px");
+    const handle = screen.getByRole("separator");
+    expect(handle).toHaveClass(
+      "nt-resize-handle",
+      "nt-resize-handle--vertical",
+      "nt-resize-handle--edge-end"
+    );
+    expect(specializedMediaCss).toMatch(
+      /\.nt-resize-handle--edge-start,\s*\.nt-resize-handle--edge-end\s*\{[^}]*position:\s*absolute/
+    );
+    expect(
+      cssRuleBody(
+        specializedMediaCss,
+        ".nt-resize-handle--vertical.nt-resize-handle--edge-end"
+      )
+    ).toContain("right: 0");
   });
 
   it("stays in flow without an edge", () => {
     render(<Harness />);
-    expect(getComputedStyle(screen.getByRole("separator")).position).toBe(
-      "relative"
+    const handle = screen.getByRole("separator");
+    expect(handle).toHaveClass("nt-resize-handle");
+    expect(handle).not.toHaveClass(
+      "nt-resize-handle--edge-start",
+      "nt-resize-handle--edge-end"
+    );
+    expect(cssRuleBody(specializedMediaCss, ".nt-resize-handle")).toContain(
+      "position: relative"
     );
   });
 
@@ -135,7 +169,7 @@ describe("ResizeHandle", () => {
     const user = userEvent.setup();
     const onResize = jest.fn();
     render(
-      <ThemeProvider theme={createTheme({ cssVariables: true })}>
+      <ThemeRoot>
         <ResizeHandle
           orientation="vertical"
           min={100}
@@ -144,7 +178,7 @@ describe("ResizeHandle", () => {
           onResize={onResize}
           ariaLabel="Resize pane"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const handle = screen.getByRole("separator");
     expect(handle).not.toHaveAttribute("aria-valuenow");
@@ -158,7 +192,7 @@ describe("ResizeHandle", () => {
     const onResizeStart = jest.fn();
     const onResizeEnd = jest.fn();
     render(
-      <ThemeProvider theme={createTheme({ cssVariables: true })}>
+      <ThemeRoot>
         <ResizeHandle
           orientation="vertical"
           value={200}
@@ -170,7 +204,7 @@ describe("ResizeHandle", () => {
           onResizeEnd={onResizeEnd}
           ariaLabel="Resize pane"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const handle = screen.getByRole("separator");
     handle.setPointerCapture = jest.fn();

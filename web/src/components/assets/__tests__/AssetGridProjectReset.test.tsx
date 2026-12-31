@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
@@ -87,9 +86,13 @@ jest.mock("../Dropzone", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: jest.fn(), isUploading: false })
-}));
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = { uploadAsset: jest.fn(), isUploading: false };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 jest.mock("../../../stores/ContextMenuStore", () => ({
   __esModule: true,
   default: <T,>(
@@ -215,9 +218,9 @@ describe("AssetGrid project initialization", () => {
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetGrid />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -252,9 +255,9 @@ describe("AssetGrid project initialization", () => {
     });
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetGrid />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

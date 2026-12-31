@@ -1,9 +1,9 @@
 import { memo } from "react";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import { DescriptionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import isEqual from "../../utils/isEqual";
 import type { PropertyProps } from "../node/PropertyInput.types";
-import { useScripts } from "../../hooks/script/useScripts";
+import { useScripts } from "../../editor_host/script/useScripts";
 import DocumentPickerProperty from "./DocumentPickerProperty";
 
 /** Property editor for the `script` type. Scripts live only in the workspace. */

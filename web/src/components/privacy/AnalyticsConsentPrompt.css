@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-analytics-consent-prompt-77e78e-sx-1 {
+    position: fixed;
+    z-index: var(--nt-z-toast);
+    left: var(--nt-space-lg);
+    right: var(--nt-space-lg);
+    top: 56px;
+  }
+
+  @media (min-width: 600px) {
+    .nt-web-analytics-consent-prompt-77e78e-sx-1 {
+      left: auto;
+      right: var(--nt-space-xl);
+      top: 96px;
+      max-width: 22rem;
+    }
+  }
+}

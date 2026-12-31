@@ -2,9 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Euler, Quaternion } from "three";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { ArrowDownwardIcon, ArrowUpwardIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import type { AnyGameDocument } from "@nodetool-ai/protocol";
 import type { GameValidationIssue } from "@nodetool-ai/game-runtime";
 
@@ -14,6 +12,7 @@ import { AddButton, FieldGroup, RowAction } from "./InspectorParts";
 import type { FieldSchema } from "./schemaForm";
 import { schemaDefault, schemaVariant } from "./schemaForm";
 import type { GameComponentEditorProps, GameComponentEditors } from "./componentEditors";
+import "./SchemaFields.css";
 
 interface SchemaFieldsProps {
   schema: FieldSchema;
@@ -41,9 +40,6 @@ interface SchemaFieldsProps {
   hideAdd?: boolean;
 }
 
-const FIELD_WIDTH = { width: "100%", minWidth: 0 } as const;
-const GROW = { flex: "1 1 auto", minWidth: 0 } as const;
-const ADD_COMPONENT_ROW_SX = { width: "100%", pt: SPACING.sm, pb: SPACING.md, borderTop: 1, borderColor: "divider" } as const;
 const AXES = ["X", "Y", "Z", "W"] as const;
 
 function isObjectSchema(schema: FieldSchema): boolean {
@@ -113,7 +109,7 @@ function trackCurve(easing: string): string {
 
 /** A label and value row with the field's error under it. */
 function FieldRow({ label, htmlFor, error, trailing, children }: { label: ReactNode; htmlFor?: string; error?: string; trailing?: ReactNode; children: ReactNode }) {
-  return <FlexColumn gap={SPACING.micro} sx={FIELD_WIDTH}>
+  return <FlexColumn gap={SPACING.micro} className="nt-schema-fields-full-width">
     <InspectorFieldRow label={label} htmlFor={htmlFor}>{children}{trailing}</InspectorFieldRow>
     {error && <FieldError>{error}</FieldError>}
   </FlexColumn>;
@@ -129,7 +125,7 @@ function StringField({ label, value, schema, error, trailing, onChange }: { labe
   return <FieldRow label={label} error={localError ?? error} trailing={trailing}>
     <FieldDensityContext.Provider value="compact">
       <TextInput label={label} hideLabel compact type={schema.pattern === "^#[0-9a-fA-F]{6}$" || /^#[0-9a-fA-F]{6}$/.test(local) ? "color" : "text"}
-        sx={GROW} value={local} onChange={(event) => {
+        className="nt-schema-fields-grow" value={local} onChange={(event) => {
           const next = event.target.value;
           setLocal(next);
           if (next.length >= (schema.minLength ?? 0) && (!schema.pattern || new RegExp(schema.pattern).test(next))) onChange(next);
@@ -160,7 +156,7 @@ function NumberField({ label, value, schema, degrees, error, axis, trailing, onC
   }} />;
   const message = invalid ? t("game.inspector.errors.outOfRange") : error;
   if (axis) {
-    return <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>{control}{message && <FieldError>{message}</FieldError>}</FlexColumn>;
+    return <FlexColumn gap={SPACING.micro} className="nt-web-schema-fields-891ce4-sx-1">{control}{message && <FieldError>{message}</FieldError>}</FlexColumn>;
   }
   return <FieldRow label={label} error={message} trailing={trailing}>{control}</FieldRow>;
 }
@@ -168,8 +164,8 @@ function NumberField({ label, value, schema, degrees, error, axis, trailing, onC
 function BooleanField({ label, value, error, trailing, onChange }: { label: string; value: boolean; error?: string; trailing?: ReactNode; onChange: (value: boolean) => void }) {
   const id = useId();
   return <FieldRow label={label} htmlFor={id} error={error} trailing={trailing}>
-    <Checkbox compact size="small" id={id} checked={value} onChange={(_event, checked) => onChange(checked)} sx={{ ml: -SPACING.micro }} />
-    <Box sx={{ flex: 1 }} />
+    <Checkbox compact size="small" id={id} checked={value} onChange={(_event, checked) => onChange(checked)} className="nt-schema-fields-checkbox" />
+    <Box className="nt-web-schema-fields-891ce4-sx-2" />
   </FieldRow>;
 }
 
@@ -261,7 +257,7 @@ export default function SchemaFields({ schema, value, onChange, path = "", issue
   if (selected !== schema) {
     const variants = schema.oneOf ?? schema.anyOf ?? [];
     const discriminator = Object.entries(selected.properties ?? {}).find(([, child]) => child.const !== undefined)?.[0];
-    return <FlexColumn gap={SPACING.xs} sx={FIELD_WIDTH}>
+    return <FlexColumn gap={SPACING.xs} className="nt-schema-fields-full-width">
       {discriminator && variants.length > 1 && <FieldRow label={localizedFieldLabel(discriminator, t)}><InspectorSelect grow label={localizedFieldLabel(discriminator, t)} value={String(asRecord(value)[discriminator] ?? "")}
         options={variants.map((option) => ({ value: String(option.properties?.[discriminator]?.const ?? ""), label: String(option.properties?.[discriminator]?.const ?? "") }))}
         onChange={(next) => {
@@ -318,7 +314,7 @@ export default function SchemaFields({ schema, value, onChange, path = "", issue
       const field = <SchemaFields schema={child} value={record[key]} path={label} issuePath={[...issuePath, key]} {...shared} {...editorProps}
         trailing={group ? undefined : removeAction} hideAdd={nested} onChange={childChange} />;
       if (!group) {
-        rows.push(<Box key={key} sx={FIELD_WIDTH}>{field}</Box>);
+        rows.push(<Box key={key} className="nt-schema-fields-full-width">{field}</Box>);
       } else if (componentSections) {
         groups.push(<InspectorSection key={key} title={localizedFieldLabel(key, t)}
           action={optional ? { icon: <CloseIcon />, label: t("game.inspector.actions.removeField", { field: localizedFieldLabel(key, t) }), onClick: remove } : undefined}>{field}</InspectorSection>);
@@ -332,12 +328,12 @@ export default function SchemaFields({ schema, value, onChange, path = "", issue
     const additions = objectAdditions(schema, record, path, references, t);
     const add = (key: string): void => onChange(additions.add(key));
     const addOptions = hideAdd ? [] : additions.options;
-    return <FlexColumn gap={SPACING.xs} sx={FIELD_WIDTH}>
+    return <FlexColumn gap={SPACING.xs} className="nt-schema-fields-full-width">
       {rows}
       {beforeSections}
       {groups}
       {addOptions.length > 0 && (componentSections
-        ? <Box sx={ADD_COMPONENT_ROW_SX}><InspectorAddMenu label={addLabel ?? t("game.inspector.actions.addComponent")} options={addOptions} onSelect={add} /></Box>
+        ? <Box className="nt-schema-fields-add-component-row"><InspectorAddMenu label={addLabel ?? t("game.inspector.actions.addComponent")} options={addOptions} onSelect={add} /></Box>
         : <InspectorAddMenu label={t("game.inspector.actions.addProperty")} options={addOptions} onSelect={add} />)}
       {fieldError(issues, issuePath) && <FieldError>{fieldError(issues, issuePath)}</FieldError>}
     </FlexColumn>;
@@ -358,7 +354,7 @@ export default function SchemaFields({ schema, value, onChange, path = "", issue
   if (schema.type === "array") {
     const items = Array.isArray(value) ? value : [];
     const fixedLength = Boolean(schema.prefixItems?.length);
-    return <FlexColumn gap={SPACING.xs} sx={FIELD_WIDTH}>
+    return <FlexColumn gap={SPACING.xs} className="nt-schema-fields-full-width">
       {items.map((item, index) => {
         const itemSchema = schema.prefixItems?.[index] ?? schema.items ?? { type: "string" };
         const move = (to: number): void => { const copy = [...items]; [copy[to], copy[index]] = [copy[index], copy[to]]; onChange(copy); };
@@ -373,7 +369,7 @@ export default function SchemaFields({ schema, value, onChange, path = "", issue
         const field = <SchemaFields schema={itemSchema} value={item} path={`${path}.${index}`} issuePath={[...issuePath, index]} {...shared}
           trailing={group ? undefined : actions} hideAdd={group} onChange={itemChange} />;
         const key = typeof asRecord(item).id === "string" ? String(asRecord(item).id) : index;
-        if (!group) return <Box key={key} sx={FIELD_WIDTH}>{field}</Box>;
+        if (!group) return <Box key={key} className="nt-schema-fields-full-width">{field}</Box>;
         const title = typeof kind === "string" ? `${index + 1}. ${localizedFieldLabel(kind, t)}` : t("game.inspector.fields.item", { count: index + 1 });
         return <FieldGroup key={key} title={title} actions={<>{headerAddMenu(title, itemSchema, item, `${path}.${index}`, references, itemChange, t)}{actions}</>}>
           {path.endsWith("tracks") && <svg role="img" aria-label={`${String(asRecord(item).easing ?? "linear")} curve`} width="64" height="40" viewBox="0 0 40 40">
@@ -388,12 +384,12 @@ export default function SchemaFields({ schema, value, onChange, path = "", issue
     </FlexColumn>;
   }
   if ((path.endsWith("collider2d.category") || path.endsWith("collider2d.mask") || path.endsWith("collider3d.category") || path.endsWith("collider3d.mask")) && typeof value === "number") {
-    return <FlexColumn gap={SPACING.xs} sx={FIELD_WIDTH}>
-      <FlexRow align="center" sx={{ minHeight: CONTROL.height.xs }}>
-        <Label component="span" sx={{ mb: 0, flex: 1 }}>{path.endsWith("category") ? t("game.inspector.fields.category") : t("game.inspector.fields.mask")}</Label>
+    return <FlexColumn gap={SPACING.xs} className="nt-schema-fields-full-width">
+      <FlexRow align="center" className="nt-web-schema-fields-891ce4-sx-3">
+        <Label component="span" className="nt-web-schema-fields-891ce4-sx-4">{path.endsWith("category") ? t("game.inspector.fields.category") : t("game.inspector.fields.mask")}</Label>
         {trailing}
       </FlexRow>
-      <Box sx={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${CONTROL.height.xl + CONTROL.height.xs}px, 1fr))`, columnGap: SPACING.xs }}>
+      <Box className="nt-web-schema-fields-891ce4-sx-5">
         {Array.from({ length: path.includes("collider3d") ? 16 : 32 }, (_, bit) => <Checkbox key={bit} compact size="small" label={collisionLayers?.[bit] ?? String(bit + 1)}
           checked={((value >>> bit) & 1) === 1} onChange={() => onChange(((value ^ (1 << bit)) >>> 0))}
           title={t("game.inspector.accessibility.bit", { bit: bit + 1 })} />)}

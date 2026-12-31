@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import type { Message } from "../../../stores/ApiTypes";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";
@@ -33,9 +32,9 @@ const prompt = (mode: string | null): Message =>
 
 const renderTab = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TabContent tab={tab} active />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("TabContent thread routing", () => {

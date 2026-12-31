@@ -1,0 +1,142 @@
+@layer nt.editors {
+  .nt-web-crop-body-5fedb4-styles.crop-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro);
+    min-height: 0;
+  }
+  .nt-web-crop-body-5fedb4-styles > .handle-column {
+    top: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    left: 0;
+  }
+  .nt-web-crop-body-5fedb4-styles .preview-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 96px;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nt-web-crop-body-5fedb4-styles .image-stage {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+  }
+  .nt-web-crop-body-5fedb4-styles .image-stage img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    user-select: none;
+    pointer-events: none;
+  }
+  .nt-web-crop-body-5fedb4-styles .crop-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .nt-web-crop-body-5fedb4-styles .crop-overlay .darken {
+    fill: var(--nt-color-scrim);
+    fill-rule: evenodd;
+    pointer-events: none;
+  }
+  .nt-web-crop-body-5fedb4-styles .crop-overlay .crop-rect {
+    fill: transparent;
+    stroke: var(--nt-color-secondary);
+    stroke-width: 1.5;
+    pointer-events: auto;
+    cursor: move;
+  }
+  .nt-web-crop-body-5fedb4-styles .crop-overlay .grid-line {
+    stroke: var(--nt-color-overlay-strong);
+    stroke-width: 0.5;
+    pointer-events: none;
+  }
+  .nt-web-crop-body-5fedb4-styles .crop-overlay .handle {
+    fill: var(--nt-color-secondary);
+    stroke: white;
+    stroke-width: 1;
+    pointer-events: auto;
+  }
+  .nt-web-crop-body-5fedb4-styles .dim-badge {
+    position: absolute;
+    top: var(--nt-space-micro);
+    left: var(--nt-space-micro);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    background: var(--nt-color-scrim);
+    color: white;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    border-radius: var(--nt-radius-sm);
+    pointer-events: none;
+  }
+  .nt-web-crop-body-5fedb4-styles .controls {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(40px, 1fr) auto;
+    column-gap: var(--nt-space-xs);
+    row-gap: var(--nt-space-xs);
+    align-items: center;
+    padding: var(--nt-space-micro) var(--nt-space-xs) var(--nt-space-micro);
+  }
+  .nt-web-crop-body-5fedb4-styles .ctrl-label {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    letter-spacing: normal;
+    line-height: 1;
+  }
+  .nt-web-crop-body-5fedb4-styles .aspect-select {
+    grid-column: 2 / span 2;
+    width: 100%;
+  }
+  .nt-web-crop-body-5fedb4-styles .dims-cluster {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    min-width: 0;
+  }
+  .nt-web-crop-body-5fedb4-styles .dims-cluster .dim-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .nt-web-crop-body-5fedb4-styles .dims-cluster .dim-x {
+    flex: 0 0 auto;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    user-select: none;
+  }
+  .nt-web-crop-body-5fedb4-styles .reset-btn {
+    grid-column: 3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    background: transparent;
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+  }
+  .nt-web-crop-body-5fedb4-styles .reset-btn:hover {
+    background: var(--nt-color-action-hover);
+    color: var(--nt-color-text);
+  }
+  .nt-web-crop-body-5fedb4-styles .reset-btn svg {
+    font-size: var(--nt-icon-size-xs);
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+  .nt-web-crop-body-5fedb4-styles .outputs-row {
+    flex: 0 0 auto;
+  }
+}

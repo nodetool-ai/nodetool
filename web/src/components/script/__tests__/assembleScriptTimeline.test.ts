@@ -5,12 +5,12 @@ import type {
   ScriptDraft,
   ScriptLine,
   ScriptTake
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import {
   buildScriptTimelineDocument,
   isAssemblableLine,
   currentTake
-} from "../assembleScriptTimeline";
+} from "../../../editor_host/script/assembleScriptTimeline";
 
 const take = (overrides: Partial<ScriptTake> = {}): ScriptTake => ({
   id: "take-0",

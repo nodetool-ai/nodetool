@@ -17,7 +17,7 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
-import { useExtractScript } from "../useExtractScript";
+import { useExtractScript } from "../../../editor_host/script/useExtractScript";
 
 const voiced = (word: string): TimelineClip =>
   makeClip({

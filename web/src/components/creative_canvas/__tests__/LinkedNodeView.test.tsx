@@ -1,18 +1,17 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import type { NodeProps } from "@xyflow/react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { ScriptDocumentSchema } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   CreativeCanvasStoreContext,
   createCreativeCanvasStore,
   emptyDocument
 } from "../CreativeCanvasStore";
-import type { CanvasNode } from "../CanvasNodes";
+import type { CanvasNodeProps } from "../CanvasNodes";
+import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import { LinkedNodeView } from "../LinkedNodeView";
 import {
   buildUpdatedScriptDocument,
@@ -23,16 +22,10 @@ import { trpc, trpcClient } from "../../../trpc/client";
 import { useResolvedMedia } from "../../../hooks/useResolvedMediaUri";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { getActiveSketchInstance } from "../../../stores/sketch/SketchInstance";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { getActiveSketchInstance } from "../../../editor_host/sketch/stores/SketchInstance";
 import { asMock } from "../../../test-utils/doubles";
-
-jest.mock("@xyflow/react", () => ({
-  Handle: () => null,
-  NodeResizer: () => null,
-  Position: { Top: "top" }
-}));
 
 jest.mock("../../../hooks/useResolvedMediaUri", () => ({
   useResolvedMedia: jest.fn()
@@ -96,17 +89,17 @@ const renderLinked = (item: LinkedItem, editing = false) => {
   if (editing) {
     store.getState().setEditing(item.id);
   }
-  const nodeProps = {
+  const nodeProps: CanvasNodeProps = {
     id: item.id,
     data: { item },
     selected: false
-  } as NodeProps<CanvasNode>;
+  };
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CreativeCanvasStoreContext.Provider value={store}>
         <LinkedNodeView {...nodeProps} />
       </CreativeCanvasStoreContext.Provider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { store, view, nodeProps };
 };
@@ -124,6 +117,7 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    registerWebCreativeCanvasHost();
     fetchMock = jest.fn<typeof global.fetch>();
     global.fetch = fetchMock;
     useNotificationStore.setState({ notifications: [] });
@@ -227,11 +221,11 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
         refetch: jest.fn()
       });
       view.rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CreativeCanvasStoreContext.Provider value={store}>
             <LinkedNodeView {...nodeProps} data={{ item: { ...item } }} />
           </CreativeCanvasStoreContext.Provider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       await waitFor(() => {
@@ -587,11 +581,11 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
         refetch: refetchMock
       });
       view.rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CreativeCanvasStoreContext.Provider value={store}>
             <LinkedNodeView {...nodeProps} data={{ item: { ...item } }} />
           </CreativeCanvasStoreContext.Provider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       // Editor must stay open, draft must stay intact, and load ErrorBanner must not replace it.

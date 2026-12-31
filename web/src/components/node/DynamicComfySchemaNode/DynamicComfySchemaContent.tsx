@@ -6,6 +6,7 @@ import { NodeOutputs } from "../NodeOutputs";
 import NodeProgress from "../NodeProgress";
 import type { NodeMetadata, Property } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import "./DynamicComfySchemaContent.css";
 
 const EMPTY_PROPERTIES: Property[] = [];
 
@@ -48,10 +49,10 @@ export const DynamicComfySchemaContent: React.FC<DynamicComfySchemaContentProps>
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ position: "relative", minHeight: 0 }}
+          className="nt-web-dynamic-comfy-schema-content-e7dbce-sx-1"
         >
           {!hasWorkflow && !hasOutputs && (
-            <Box sx={{ px: 1.5, py: 1, opacity: 0.7 }}>
+            <Box className="nt-web-dynamic-comfy-schema-content-e7dbce-sx-2">
               <Text size="small" color="secondary">
                 {t("i18n-next78.nodeEditor.dynamicSchema.comfy.description")}
               </Text>
@@ -61,20 +62,8 @@ export const DynamicComfySchemaContent: React.FC<DynamicComfySchemaContentProps>
             </Box>
           )}
           <FlexColumn
-            className="dynamic-comfy-schema-inputs"
-            sx={{
-              flex: "1 1 auto",
-              minHeight: 80,
-              overflow: "visible",
-              visibility: "visible",
-              "& .node-property": { visibility: "visible", opacity: 1 },
-              "& .node-property *": { visibility: "visible", opacity: 1 },
-              "& .node-property .react-flow__handle": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .action-icons": { display: "none" }
-            }}
+            className="dynamic-comfy-schema-inputs nt-web-dynamic-comfy-schema-content-e7dbce-sx-3"
+           
           >
             {/* Static props differ per runner (the local node's `endpoint`,
                 none on Cloud) and are
@@ -91,7 +80,7 @@ export const DynamicComfySchemaContent: React.FC<DynamicComfySchemaContentProps>
             />
           </FlexColumn>
           {!isOutputNode && (
-            <Box sx={{ flexShrink: 0 }}>
+            <Box className="nt-web-dynamic-comfy-schema-content-e7dbce-sx-4">
               <NodeOutputs id={id} outputs={nodeMetadata.outputs} />
             </Box>
           )}

@@ -46,13 +46,7 @@ import {
   EditorButton,
   SPACING
 } from "../../ui_primitives";
-import type { SvgIconComponent } from "@mui/icons-material";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { type IconComponent as SvgIconComponent, ExpandMoreIcon, DragIndicatorIcon, EditOutlinedIcon, RefreshIcon, ChevronLeftIcon, ChevronRightIcon } from "@nodetool-ai/ui/icons";
 import { getToolIcon } from "./toolCallIcon";
 
 import AgentExecutionView from "./AgentExecutionView";
@@ -78,6 +72,7 @@ import {
 } from "./groupToolCalls";
 import { toolCallPhrase, toolCallRunDisplay } from "./toolCallPhrase";
 import type { MessageVersionNav } from "../../../serverState/useThreadVersions";
+import "./MessageView.css";
 
 /**
  * PrettyJson - Memoized component for displaying formatted JSON.
@@ -1177,7 +1172,7 @@ export const MessageView: React.FC<MessageViewProps> = React.memo(
             />
             <FlexRow align="center" justify="flex-end" gap={SPACING.sm}>
               {editRemovesLaterTurns && (
-                <Caption color="muted" sx={{ mr: "auto" }}>
+                <Caption color="muted" className="nt-web-message-view-cd6ce1-sx-1">
                   {t("i18n-next54.message.editWarning")}
                 </Caption>
               )}

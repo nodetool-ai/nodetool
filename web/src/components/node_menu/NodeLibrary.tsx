@@ -1,7 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import {
   isValidElement,
   memo,
@@ -12,21 +8,12 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
-import SearchIcon from "@mui/icons-material/Search";
-import ClearIcon from "@mui/icons-material/Clear";
-
 import {
   Box,
-  thinScrollbarStyles,
-  MOTION,
-  FONT_WEIGHT,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  reducedMotion,
   PanelHeader,
   EmptyState,
   ScrollArea,
+  SearchInput,
   TabGroup,
   type TabItem
 } from "../ui_primitives";
@@ -58,247 +45,10 @@ import {
 } from "../../config/quickAccessCategories";
 import type { NodeCategoryId } from "../../stores/PanelStore";
 import type { NodeMetadata } from "../../stores/ApiTypes";
+import "./NodeLibrary.css";
 
 const ROW_HEIGHT = 40;
-
-const styles = (theme: Theme, isMobile: boolean) =>
-  css({
-    "&.nl-root": {
-      display: "flex",
-      flexDirection: "column",
-      width: "100%",
-      height: "100%",
-      minHeight: 0,
-      overflow: "hidden"
-    },
-
-    ".nl-search": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.xs),
-      margin: theme.spacing(
-        SPACING.none,
-        isMobile ? SPACING.xs : SPACING.lg,
-        SPACING.xs,
-        isMobile ? SPACING.xs : SPACING.lg
-      ),
-      padding: theme.spacing(SPACING.xs, SPACING.xs),
-      borderRadius: BORDER_RADIUS.md,
-      backgroundColor: theme.vars.palette.c_overlay_subtle,
-      border: "1px solid transparent",
-      transition: `border-color ${MOTION.fast}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      "&:hover": {
-        borderColor: theme.vars.palette.divider
-      },
-      "&:focus-within": {
-        borderColor: theme.vars.palette.primary.main,
-        outline: `1px solid ${theme.vars.palette.primary.main}`
-      },
-      "& .nl-search-icon": {
-        fontSize: 17,
-        color: theme.vars.palette.text.secondary,
-        flexShrink: 0
-      },
-      "& input": {
-        flex: 1,
-        minWidth: 0,
-        background: "transparent",
-        border: "none",
-        outline: "none",
-        color: theme.vars.palette.text.primary,
-        fontFamily: theme.fontFamily1,
-        fontSize: theme.fontSizeSmall
-      },
-      "& .nl-search-clear": {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: getSpacingPx(SPACING.micro),
-        minWidth: 24,
-        minHeight: 24,
-        border: "none",
-        background: "transparent",
-        borderRadius: BORDER_RADIUS.sm,
-        color: theme.vars.palette.text.secondary,
-        cursor: "pointer",
-        "&:hover": { color: theme.vars.palette.text.primary },
-        "&:focus-visible": {
-          outline: `2px solid ${theme.vars.palette.primary.main}`,
-          outlineOffset: -2
-        },
-        "& svg": { fontSize: 15 }
-      }
-    },
-
-    ".nl-kbd": {
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`, // was 1px 6px
-      height: "18px",
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.action.hover,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      color: theme.vars.palette.text.secondary,
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: FONT_WEIGHT.semibold,
-      lineHeight: 1,
-      flexShrink: 0
-    },
-
-    ".nl-missing-key": {
-      margin: theme.spacing(
-        SPACING.none,
-        isMobile ? SPACING.xs : SPACING.lg,
-        SPACING.xs,
-        isMobile ? SPACING.xs : SPACING.lg
-      )
-    },
-
-    ".nl-body": {
-      display: "flex",
-      flexDirection: "column",
-      flex: 1,
-      minHeight: 0,
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".nl-browse": {
-      display: "flex",
-      flex: 1,
-      minHeight: 0
-    },
-    ".nl-info": {
-      flex: "0 0 128px",
-      display: "flex",
-      height: 128,
-      overflow: "hidden",
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      // NodeInfo pins its own width/maxHeight for the floating menu; here it
-      // fills the width and scrolls within this fixed-height bottom strip, so
-      // the node list above keeps the rest of the height.
-      "& > div": {
-        width: "100% !important",
-        height: "128px",
-        maxHeight: "128px",
-        flex: 1,
-        minHeight: 0
-      }
-    },
-    ".nl-info-empty": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      textAlign: "center",
-      padding: theme.spacing(SPACING.lg),
-      color: theme.vars.palette.text.secondary,
-      fontSize: "var(--fontSizeSmall)",
-      lineHeight: 1.5
-    },
-
-    ".nl-rail": {
-      width: isMobile ? "116px" : "136px",
-      maxWidth: "38%",
-      flexShrink: 0,
-      padding: theme.spacing(
-        SPACING.xs,
-        SPACING.xs,
-        SPACING.xs,
-        isMobile ? SPACING.xs : SPACING.lg
-      ),
-      "& .MuiTabs-scroller": thinScrollbarStyles(theme),
-      "& .MuiTabs-flexContainer": { gap: getSpacingPx(SPACING.micro) },
-      // The selected row draws its own bar, so the sliding indicator goes.
-      "& .MuiTabs-indicator": { display: "none" },
-      "& .MuiTab-root": {
-        position: "relative",
-        justifyContent: "flex-start",
-        gap: theme.spacing(SPACING.xs),
-        width: "100%",
-        maxWidth: "none",
-        minHeight: 0,
-        padding: theme.spacing(SPACING.xs),
-        borderRadius: BORDER_RADIUS.md,
-        color: theme.vars.palette.text.secondary,
-        lineHeight: 1.2,
-        textAlign: "left",
-        transition: `${MOTION.background}, color ${MOTION.fast}`,
-        ...reducedMotion({ transition: MOTION.none }),
-        "& .MuiTab-iconWrapper": {
-          display: "inline-flex",
-          flexShrink: 0,
-          margin: 0,
-          "& svg": { fontSize: "var(--fontSizeBig)" }
-        },
-        "& .tab-group-label": {
-          flex: 1,
-          minWidth: 0,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis"
-        },
-        "& .tab-group-count": {
-          marginLeft: 0,
-          color: "inherit",
-          opacity: 0.7
-        },
-        "&:hover": {
-          backgroundColor: theme.vars.palette.action.hover,
-          color: theme.vars.palette.text.primary
-        },
-        "&.Mui-selected": {
-          backgroundColor: theme.vars.palette.action.selected,
-          color: theme.vars.palette.text.primary,
-          "& .tab-group-count": { color: "inherit" },
-          "& .MuiTab-iconWrapper svg": {
-            color: theme.vars.palette.primary.main
-          },
-          "&::before": {
-            content: '""',
-            position: "absolute",
-            left: 0,
-            top: "22%",
-            bottom: "22%",
-            width: "2px",
-            borderRadius: `0 ${BORDER_RADIUS.xs} ${BORDER_RADIUS.xs} 0`,
-            backgroundColor: theme.vars.palette.primary.main
-          }
-        },
-        "&.Mui-focusVisible": {
-          outline: `2px solid ${theme.vars.palette.primary.main}`,
-          outlineOffset: "-2px"
-        }
-      }
-    },
-
-    ".nl-list": {
-      flex: 1,
-      minWidth: 0,
-      overflowY: "auto",
-      padding: theme.spacing(
-        SPACING.xs,
-        isMobile ? SPACING.xs : SPACING.lg,
-        SPACING.xs,
-        SPACING.xs
-      ),
-      ...thinScrollbarStyles(theme)
-    },
-
-    ".nl-footer": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: theme.spacing(SPACING.xs, isMobile ? SPACING.sm : SPACING.lg),
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      color: theme.vars.palette.text.secondary,
-      fontSize: "var(--fontSizeSmall)"
-    },
-    ".nl-footer-hint": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.xs)
-    }
-  });
+const VIRTUAL_OVERSCAN_SMALL = 5;
 
 type NodeLibraryView = "all" | "favorites" | "recent";
 
@@ -317,8 +67,6 @@ interface NodeLibraryProps {
 const NodeLibrary = memo<NodeLibraryProps>(
   ({ activeSubcategory, onSubcategoryChange, onClose, isMobile = false }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
-    const cssStyles = useMemo(() => styles(theme, isMobile), [theme, isMobile]);
     const [viewMode, setViewMode] = useState<NodeLibraryView>("all");
     const [query, setQuery] = useState("");
     const [providerId, setProviderId] = useState<string | null>(null);
@@ -480,7 +228,7 @@ const NodeLibrary = memo<NodeLibraryProps>(
       count: nodes.length,
       getScrollElement: () => scrollRef.current,
       estimateSize: () => ROW_HEIGHT,
-      overscan: theme.virtualScroll.overscan.small
+      overscan: VIRTUAL_OVERSCAN_SMALL
     });
 
     const handleDragStart = useCallback(
@@ -542,7 +290,7 @@ const NodeLibrary = memo<NodeLibraryProps>(
           : recentCount;
 
     return (
-      <div css={cssStyles} className="nl-root">
+      <div className="nl-root" data-mobile={isMobile ? "true" : undefined}>
         {!isMobile && (
           <PanelHeader
             title={t("nodeLibrary.title")}
@@ -559,44 +307,32 @@ const NodeLibrary = memo<NodeLibraryProps>(
           tabs={viewTabs}
           value={viewMode}
           onChange={handleViewModeChange}
-          sx={{
-            borderBottom: 1,
-            borderColor: "divider",
-            flexShrink: 0,
-            mb: viewMode === "all" ? SPACING.xs : 0
-          }}
+          data-view={viewMode}
+          className="nt-web-node-library-be027f-sx-1"
         />
 
         {viewMode === "favorites" ? (
-          <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0 }}>
+          <ScrollArea fullHeight className="nt-web-node-library-be027f-sx-2">
             <FavoritesTiles showEmpty hideHeader />
           </ScrollArea>
         ) : viewMode === "recent" ? (
-          <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+          <Box className="nt-web-node-library-be027f-sx-3">
             <HistoryTilesPanel />
           </Box>
         ) : (
           <>
             <div className="nl-search">
-              <SearchIcon className="nl-search-icon" />
-              <input
+              <SearchInput
                 ref={searchRef}
-                type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={setQuery}
+                onClear={() => setQuery("")}
                 placeholder={t("nodeLibrary.search")}
-                aria-label={t("nodeLibrary.search")}
+                ariaLabel={t("nodeLibrary.search")}
+                clearTooltip={t("nodeLibrary.clearSearch")}
+                fullWidth
+                className="nl-search-input"
               />
-              {query && (
-                <button
-                  type="button"
-                  className="nl-search-clear"
-                  onClick={() => setQuery("")}
-                  aria-label={t("nodeLibrary.clearSearch")}
-                >
-                  <ClearIcon />
-                </button>
-              )}
               {providerOptions.length > 1 && (
                 <NodeProviderFilter
                   options={providerOptions}

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * HandleOnlyField
  *
@@ -14,20 +13,13 @@ import React, { memo, useMemo } from "react";
 import isEqual from "../../utils/isEqual";
 import { Handle, Position } from "@xyflow/react";
 import { useShallow } from "zustand/react/shallow";
-import { css } from "@emotion/react";
 
 import useConnectionStore from "../../stores/ConnectionStore";
 import { Property } from "../../stores/ApiTypes";
 import { Slugify, isCollectType } from "../../utils/TypeHandler";
 import { isConnectableCached } from "../node_menu/typeFilterUtils";
 import HandleTooltip from "../HandleTooltip";
-
-const styles = css({
-  position: "relative",
-  width: "100%",
-  height: "100%",
-  pointerEvents: "auto"
-});
+import "./HandleOnlyField.css";
 
 interface HandleOnlyFieldProps {
   /** Node id this handle belongs to */
@@ -73,7 +65,7 @@ const HandleOnlyFieldImpl: React.FC<HandleOnlyFieldProps> = ({
   }`;
 
   return (
-    <div className={fieldClass} css={styles}>
+    <div className={[fieldClass, "nt-web-handle-only-field-d3119e-styles"].filter(Boolean).join(" ")}>
       <HandleTooltip
         typeMetadata={property.type}
         paramName={property.name}

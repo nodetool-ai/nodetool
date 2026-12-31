@@ -23,7 +23,7 @@ import {
   getThumbnails,
   requestThumbnailsFrom,
   subscribeThumbnails
-} from "../components/timeline/Tracks/clipThumbnails";
+} from "@nodetool-ai/timeline-editor/tracks";
 import { withApiBase } from "../stores/BASE_URL";
 import { trpcClient } from "../trpc/client";
 

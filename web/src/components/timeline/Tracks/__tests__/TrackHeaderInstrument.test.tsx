@@ -5,37 +5,38 @@
  * that picking a voice writes the track and that the editor panel opens on the
  * Edit toggle — the sound itself is `preview/audition.ts`'s own test.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "../../../../stores/timeline/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineInstrumentsPanel } from "../../TimelineInstrumentsPanel";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { maxTrackHeaderWidthForViewport } from "../../../../stores/timeline/TimelineUIStore";
+import { TimelineInstrumentsPanel } from "../../../../editor_host/timeline/components/TimelineInstrumentsPanel";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { maxTrackHeaderWidthForViewport } from "../../../../editor_host/timeline/TimelineUIStore";
 
 // These drive the built-in instrument editor, which the panel shows when no
 // device view is registered for the instrument.
-jest.mock("../../daw/devices/registerDeviceViews", () => ({}));
-jest.mock("../../daw/devices/deviceViews", () => ({
+jest.mock("@nodetool-ai/timeline-editor/daw", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/daw")>(
+    "@nodetool-ai/timeline-editor/daw"
+  ),
   instrumentView: () => null,
   fxView: () => null
 }));
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(async () => undefined),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
 
-import { playAuditionNote } from "../../preview/audition";
+import { playAuditionNote } from "../../../../editor_host/timeline/components/preview/audition";
 
 function InstrumentDock() {
   const tab = useTimelineUIStore(s => s.panelTab);
@@ -43,11 +44,11 @@ function InstrumentDock() {
 }
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} /><InstrumentDock />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** The header's selects — the toolbar has a combobox of its own. */

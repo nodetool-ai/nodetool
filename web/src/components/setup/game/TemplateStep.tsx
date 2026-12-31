@@ -21,6 +21,7 @@ import LanguageModelSelect from "../../properties/LanguageModelSelect";
 import { OptionCardGrid } from "../OptionCardGrid";
 import type { OptionCardItem } from "../OptionCardGrid";
 import { SetupFooterField } from "../SetupFooterField";
+import "./TemplateStep.css";
 
 const describeSlot = (
   slot: (typeof NATIVE_GAME_TEMPLATES)[number]["manifest"]["slots"][number],
@@ -121,7 +122,7 @@ const TemplateStepInternal: React.FC<GameTemplateStepProps> = ({
           gap={GAP.tight}
           component="ul"
           aria-label={t("pass3_6.game.template.assetsLabel")}
-          sx={{ listStyle: "none", m: 0, p: 0, "& li": { listStyle: "none" } }}
+          className="nt-web-template-step-85659c-sx-1"
         >
           {chosen.manifest.slots.map((slot) => (
             <Caption key={slot.id} component="li" color="secondary">

@@ -1,40 +1,18 @@
-/**
- * Read-only timeline editor for the marketing site (web/timeline-embed.html).
- *
- * Mounts the production `PreviewArea` and `TracksRegion` in Simple mode over
- * one of the shipped example timelines, with no backend. A visitor can play,
- * scrub, zoom and select clips. Edits are restored at once by
- * `guardReadOnly`, and a note says the demo is read-only.
- *
- *   ?film=<slug>   one of EMBED_FILMS (default "kite")
- *
- * Built by `npm run build:timeline-embed` into
- * marketing/public/embed/timeline/, which the marketing site loads in an
- * iframe when the visitor asks for it.
- */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+/** The marketing iframe loads its film and fonts from /embed/timeline/. */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
-import type { TimelineSequence } from "@nodetool-ai/timeline";
-
-import "../../../styles/vars.css";
-import "../../../styles/base.css";
-import "../../../components/timeline/fonts.css";
-
-import ThemeNodetool from "../../../components/themes/ThemeNodetool";
-import { Caption, FlexColumn, LoadingSpinner, ThemeRoot } from "../../../components/ui_primitives";
-import { TRPCProvider } from "../../../trpc/Provider";
-import TranslationProvider from "../../../contexts/TranslationProvider";
 import {
-  createTimelineInstance,
-  TimelineProvider,
-  type TimelineInstance
-} from "../../../stores/timeline/TimelineInstance";
-import { TimelineSimpleModeContext } from "../../../stores/timeline/TimelineEditorMode";
-import { PreviewArea } from "../../../components/timeline/preview/PreviewArea";
-import { TracksRegion } from "../../../components/timeline/Tracks/TracksRegion";
-import { ensureBundledFontsLoaded } from "../../../components/timeline/preview/fontLoading";
-import { guardReadOnly } from "./readOnlyGuard";
+  createReadOnlyMemoryHost, type ReadOnlyMemoryHost
+} from "@nodetool-ai/editor-host-memory/readOnly";
+import type { TimelineSequence } from "@nodetool-ai/timeline";
+import { TimelineViewer } from "@nodetool-ai/timeline-editor/viewer";
+import { Caption, FlexColumn, LoadingSpinner, ThemeRoot } from "@nodetool-ai/ui";
+import "@nodetool-ai/ui/fonts";
+
+import "../../../styles/bootstrap.css";
+import "../../../styles/base.css";
+import "@nodetool-ai/timeline-editor/fonts.css";
+import "./timelineEmbedEntry.css";
 
 interface ExampleBundle {
   name: string;
@@ -91,99 +69,93 @@ function useViewportHeight(): number {
   return height;
 }
 
-function Embed({ instance }: { instance: TimelineInstance }): React.JSX.Element {
+interface Film {
+  readonly slug: string;
+  readonly id: string;
+  readonly host: ReadOnlyMemoryHost;
+}
+
+function Embed({ slug, id, host }: Film): React.JSX.Element {
   const viewportHeight = useViewportHeight();
   const [noteShown, setNoteShown] = useState(false);
   const hideTimer = useRef<number | undefined>(undefined);
-  const { fps, width, height } = instance.doc.getState();
 
   const showNote = useCallback(() => {
     setNoteShown(true);
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => setNoteShown(false), NOTE_VISIBLE_MS);
   }, []);
+  const services = useMemo(() => ({ onReadOnlyAttempt: showNote }), [showNote]);
 
-  useEffect(() => {
-    void ensureBundledFontsLoaded();
-    const stop = guardReadOnly(instance.doc, showNote);
-    return () => {
-      stop();
-      window.clearTimeout(hideTimer.current);
-    };
-  }, [instance, showNote]);
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
 
   const tracksHeight = Math.round(
     Math.min(MAX_TRACKS_PX, Math.max(MIN_TRACKS_PX, viewportHeight * TRACKS_SHARE))
   );
 
   return (
-    <TimelineSimpleModeContext.Provider value={true}>
-      <TimelineProvider instance={instance}>
-        <FlexColumn fullWidth fullHeight sx={{ overflow: "hidden", position: "relative" }}>
-          <FlexColumn sx={{ flex: "1 1 0", minHeight: 0 }}>
-            <PreviewArea fps={fps} sequenceWidth={width} sequenceHeight={height} />
-          </FlexColumn>
-          <TracksRegion heightPx={tracksHeight} />
-          <FlexColumn
-            role="status"
-            aria-live="polite"
-            sx={{
-              position: "absolute",
-              left: "50%",
-              top: (theme) => theme.spacing(2),
-              transform: "translateX(-50%)",
-              pointerEvents: "none",
-              opacity: noteShown ? 1 : 0,
-              transition: (theme) => theme.transitions.create("opacity"),
-              bgcolor: "background.paper",
-              border: 1,
-              borderColor: "divider",
-              borderRadius: 1,
-              px: 2,
-              py: 1
-            }}
-          >
-            {noteShown ? <Caption>This demo is read-only. Edit for real in NodeTool.</Caption> : null}
-          </FlexColumn>
-        </FlexColumn>
-      </TimelineProvider>
-    </TimelineSimpleModeContext.Provider>
+    <FlexColumn fullWidth fullHeight className="nt-web-timeline-embed-entry-36c740-sx-1">
+      <TimelineViewer
+        host={host}
+        documentId={id}
+        services={services}
+        tracksHeight={tracksHeight}
+        initialTimeMs={START_MS[slug]}
+      />
+      <FlexColumn
+        role="status"
+        aria-live="polite"
+        data-shown={noteShown ? "true" : undefined}
+        className="nt-web-timeline-embed-entry-36c740-sx-2"
+      >
+        {noteShown && <Caption>This demo is read-only. Open NodeTool to edit a copy.</Caption>}
+      </FlexColumn>
+    </FlexColumn>
   );
 }
 
 function App(): React.JSX.Element {
-  const [instance, setInstance] = useState<TimelineInstance | null>(null);
+  const [film, setFilm] = useState<Film | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("film") ?? "kite";
-    const slug = requested in EMBED_FILMS ? requested : "kite";
-    EMBED_FILMS[slug]()
+    const slug = Object.hasOwn(EMBED_FILMS, requested) ? requested : "kite";
+    let host: ReadOnlyMemoryHost | undefined;
+    let cancelled = false;
+    void EMBED_FILMS[slug]()
       .then((module) => {
-        const created = createTimelineInstance();
-        created.doc.getState().loadSequence(toSequence(slug, module.default as ExampleBundle));
-        created.playback.getState().seek(START_MS[slug] ?? 0);
-        setInstance(created);
+        if (cancelled) {
+          return;
+        }
+        const sequence = toSequence(slug, module.default as ExampleBundle);
+        host = createReadOnlyMemoryHost({
+          projectId: sequence.projectId,
+          documents: [{ id: sequence.id, kind: "timeline", document: sequence }]
+        });
+        setFilm({ slug, id: sequence.id, host });
       })
-      .catch(() => setFailed(true));
+      .catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+      host?.dispose();
+    };
   }, []);
 
   return (
-    <MemoryRouter>
-      <TranslationProvider>
-        <TRPCProvider>
-          <ThemeRoot theme={ThemeNodetool}>
-            {instance ? (
-              <Embed instance={instance} />
-            ) : (
-              <FlexColumn fullWidth fullHeight align="center" justify="center">
-                {failed ? <Caption>The timeline couldn&apos;t load. Reload the page to try again.</Caption> : <LoadingSpinner />}
-              </FlexColumn>
-            )}
-          </ThemeRoot>
-        </TRPCProvider>
-      </TranslationProvider>
-    </MemoryRouter>
+    <ThemeRoot>
+      {film ? (
+        <Embed {...film} />
+      ) : (
+        <FlexColumn fullWidth fullHeight align="center" justify="center">
+          {failed ? <Caption role="alert">The timeline couldn&apos;t load. Reload the page to try again.</Caption> : <LoadingSpinner />}
+        </FlexColumn>
+      )}
+    </ThemeRoot>
   );
 }
 

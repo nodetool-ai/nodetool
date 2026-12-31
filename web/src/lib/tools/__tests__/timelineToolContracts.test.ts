@@ -24,7 +24,7 @@ import {
   setTimelineAgentHandler,
   type TimelineAgentHandler,
   type TimelineClipNode
-} from "../../../components/timeline/timelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
 import "../builtin/timeline";
 
 /**

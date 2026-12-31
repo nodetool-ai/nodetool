@@ -1,115 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Text, Caption, Box, BORDER_RADIUS, SPACING, getSpacingPx, ICON_SIZE } from "../ui_primitives";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import CancelIcon from "@mui/icons-material/Cancel";
+import { Text, Caption, Box } from "../ui_primitives";
+import { CheckCircleIcon, CancelIcon } from "@nodetool-ai/ui/icons";
 import {
   hexToRgb,
   getWcagCompliance,
   rgbToHex,
   simulateColorBlindness
 } from "../../utils/colorConversion";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.lg)
-    },
-    ".preview-section": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".preview-box": {
-      padding: getSpacingPx(SPACING.xl),
-      borderRadius: BORDER_RADIUS.lg,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs)
-    },
-    ".preview-label": {
-      fontSize: "var(--fontSizeSmaller)",
-      textTransform: "uppercase",
-      opacity: 0.8
-    },
-    ".preview-text": {
-      fontSize: "var(--fontSizeNormal)",
-      fontWeight: 500
-    },
-    ".preview-text-large": {
-      fontSize: "var(--fontSizeBig)",
-      fontWeight: 600
-    },
-    ".contrast-ratio": {
-      fontSize: "var(--fontSizeBig)",
-      fontWeight: 600,
-      textAlign: "center",
-      margin: `${getSpacingPx(SPACING.md)} 0`
-    },
-    ".compliance-grid": {
-      display: "grid",
-      gridTemplateColumns: "1fr 1fr",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".compliance-item": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".compliance-label": {
-      fontSize: "var(--fontSizeSmaller)",
-      flex: 1
-    },
-    ".color-blindness-section": {
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    ".color-blindness-title": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 600,
-      color: theme.vars.palette.grey[400],
-      marginBottom: getSpacingPx(SPACING.md),
-      textTransform: "uppercase"
-    },
-    ".color-blindness-grid": {
-      display: "grid",
-      gridTemplateColumns: "repeat(3, 1fr)",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".color-blindness-preview": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      padding: getSpacingPx(SPACING.md),
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".cb-label": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.grey[500],
-      textAlign: "center"
-    },
-    ".cb-colors": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.xs),
-      justifyContent: "center"
-    },
-    ".cb-swatch": {
-      width: "24px",
-      height: "24px",
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`
-    }
-  });
+import "./ContrastChecker.css";
 
 interface ContrastCheckerProps {
   foregroundColor: string; // hex
@@ -120,7 +19,6 @@ const ContrastChecker: React.FC<ContrastCheckerProps> = React.memo(({
   foregroundColor,
   backgroundColor
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   const foregroundRgb = useMemo(() => hexToRgb(foregroundColor), [foregroundColor]);
@@ -162,13 +60,13 @@ const ContrastChecker: React.FC<ContrastCheckerProps> = React.memo(({
 
   const ComplianceIcon = ({ passed }: { passed: boolean }) =>
     passed ? (
-      <CheckCircleIcon sx={{ fontSize: ICON_SIZE.sm, color: "success.main" }} />
+      <CheckCircleIcon className="nt-web-contrast-checker-6e291e-sx-1" />
     ) : (
-      <CancelIcon sx={{ fontSize: ICON_SIZE.sm, color: "error.main" }} />
+      <CancelIcon className="nt-web-contrast-checker-6e291e-sx-2" />
     );
 
   return (
-    <Box css={styles(theme)}>
+    <Box className="nt-web-contrast-checker-6e291e-styles">
       <div className="preview-section">
         <div
           className="preview-box"
@@ -191,20 +89,18 @@ const ContrastChecker: React.FC<ContrastCheckerProps> = React.memo(({
 
       <div>
         <Text
-          className="contrast-ratio"
-          sx={{
-            color:
-              compliance.ratio >= 4.5
-                ? "success.main"
-                : compliance.ratio >= 3
-                  ? "warning.main"
-                  : "error.main"
-          }}
+          className={`contrast-ratio ${
+            compliance.ratio >= 4.5
+              ? "contrast-ratio--pass"
+              : compliance.ratio >= 3
+                ? "contrast-ratio--warn"
+                : "contrast-ratio--fail"
+          }`}
         >
           {compliance.ratio}:1
         </Text>
         <Caption
-          sx={{ textAlign: "center", display: "block", color: "grey.500" }}
+          className="nt-web-contrast-checker-6e291e-sx-3"
         >
           {t("i18n-cont-color-07.contrast.contrastRatio")}
         </Caption>

@@ -1,0 +1,114 @@
+@layer nt.editors {
+  .nt-web-workspace-tree-4a2196-sx-1 {
+    margin-left: var(--nt-space-md);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-workspace-tree-4a2196-workspace-tree-styles {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: var(--nt-space-lg);
+    overflow: hidden;
+    gap: var(--nt-space-lg);
+  }
+  .nt-web-workspace-tree-4a2196-workspace-tree-styles .file-tree-container {
+    flex: 1;
+    overflow-y: auto;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    padding: var(--nt-space-md);
+    background-color: var(--nt-color-bg);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+  .nt-web-workspace-tree-4a2196-workspace-tree-styles .file-tree-container.drop-active {
+    border-color: var(--nt-color-primary);
+  }
+  .nt-web-workspace-tree-4a2196-workspace-tree-styles .tree-actions {
+    display: flex;
+    gap: var(--nt-space-md);
+  }
+  .nt-web-workspace-tree-4a2196-workspace-tree-styles .open-folder-button {
+    text-transform: none;
+    font-size: var(--nt-font-size-label);
+    border-color: var(--nt-color-scroll-hover);
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-workspace-tree-4a2196-workspace-tree-styles .open-folder-button:hover {
+    border-color: var(--nt-color-primary);
+    color: var(--nt-color-primary);
+  }
+  .nt-web-workspace-tree-4a2196-workspace-tree-styles .skeleton-tree {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-xs) 0;
+  }
+
+  .nt-web-workspace-tree-4a2196-tree-list-styles {
+    position: relative;
+    width: 100%;
+    --tree-indent: var(--nt-space-lg);
+    outline: none;
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .tree-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    padding-right: var(--nt-space-sm);
+    border-radius: var(--nt-radius-xs);
+    cursor: pointer;
+    user-select: none;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .tree-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .tree-row.selected {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-primary);
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .tree-row.placeholder {
+    color: var(--nt-color-text-disabled);
+    font-style: italic;
+    cursor: default;
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .tree-label {
+    font-size: inherit;
+    color: inherit;
+    min-width: 0;
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .tree-chevron {
+    display: inline-flex;
+    width: var(--nt-font-size-body);
+    flex-shrink: 0;
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .row-icon {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+    transition: transform var(--nt-motion-fast) ease;
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .row-icon.expanded {
+    transform: rotate(90deg);
+  }
+  .nt-web-workspace-tree-4a2196-tree-list-styles .folder-icon {
+    color: var(--nt-color-info);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workspace-tree-4a2196-workspace-tree-styles .file-tree-container {
+      transition: none;
+    }
+    .nt-web-workspace-tree-4a2196-tree-list-styles .row-icon {
+      transition: none;
+    }
+  }
+}

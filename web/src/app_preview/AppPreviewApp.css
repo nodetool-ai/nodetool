@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-app-preview-app-4a7002-sx-1 {
+    width: 980px;
+    margin-inline: auto;
+    margin-block: var(--nt-space-xl);
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+    box-shadow: var(--nt-shadow-xl);
+  }
+}

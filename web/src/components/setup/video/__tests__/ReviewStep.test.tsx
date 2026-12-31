@@ -3,13 +3,12 @@
  * and edits round-trip to `setup.beats`.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { createAppI18n } from "../../../../i18n/i18n";
-import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import type { TimelineBeat } from "@nodetool-ai/timeline";
 import { KNOWN_TRANSITION_TYPE_LIST } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { ReviewStep, formatSeconds, secondsText } from "../ReviewStep";
@@ -34,9 +33,9 @@ const seed = (plan: TimelineBeat[], format = "ad-15") => {
 // fresh, empty instance instead.
 const renderStep = (replan = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ReviewStep onReplan={replan} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -100,12 +99,12 @@ describe("video ReviewStep (criterion 4)", () => {
     );
     const onValidationChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           onReplan={jest.fn()}
           onValidationChange={onValidationChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.clear(screen.getAllByLabelText("Voiceover")[1]);
     expect(onValidationChange).toHaveBeenLastCalledWith(
@@ -121,9 +120,9 @@ describe("video ReviewStep (criterion 4)", () => {
   it("shows why the last re-plan failed", () => {
     seed(beats());
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep onReplan={jest.fn()} error="The provider refused." />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The provider refused."
@@ -133,9 +132,9 @@ describe("video ReviewStep (criterion 4)", () => {
   it("offers Report beside a failed re-plan (V4)", () => {
     seed(beats());
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep onReplan={jest.fn()} error="The provider refused." />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
   });
@@ -143,7 +142,7 @@ describe("video ReviewStep (criterion 4)", () => {
   it("shows the model and price of a re-plan beside Re-plan (V3)", () => {
     seed(beats());
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           onReplan={jest.fn()}
           generation={{
@@ -158,7 +157,7 @@ describe("video ReviewStep (criterion 4)", () => {
             maxOutputTokens: 8192
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const summary = screen.getByRole("region", { name: "Draft 2 beats" });
     expect(summary).toHaveTextContent("Model: GPT-4o (openai)");

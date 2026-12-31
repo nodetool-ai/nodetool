@@ -1,3 +1,4 @@
+@layer app {
 /* SPECIAL NODE STYLES */
 
 /**
@@ -7,12 +8,13 @@
 /* Loop + Group node */
 .react-flow__node-nodetool\.group\.Loop,
 .react-flow__node-nodetool\.workflows\.base_node\.Group {
+  /* Override React Flow inline z-index on nodes */
   z-index: -1 !important;
   min-width: 100px;
   min-height: 100px;
   background-color: transparent;
   box-shadow: none;
-  pointer-events: none !important; /* allow selection rectangle inside node*/
+  pointer-events: none; /* allow selection rectangle inside node*/
 }
 .react-flow__node-nodetool\.group\.Loop .node-header,
 .react-flow__node-nodetool\.group\.Loop .node-resizer,
@@ -25,6 +27,7 @@
 
 /* Comment node */
 .react-flow__node-nodetool\.workflows\.base_node\.Comment {
+  /* Override React Flow inline z-index on nodes */
   z-index: -1 !important;
   width: auto;
   min-width: 100px;
@@ -33,7 +36,7 @@
   max-height: 5000px;
   padding: 0;
   overflow: hidden;
-  border-radius: var(--rounded-lg);
+  border-radius: var(--nt-radius-lg);
   border: none;
   background-color: var(--palette-grey-700);
   box-shadow: none;
@@ -50,14 +53,14 @@
 /* Light scheme: a white note with a hairline edge reads cleaner on the
    pale canvas than a filled grey block. */
 .light .react-flow__node-nodetool\.workflows\.base_node\.Comment {
-  background-color: var(--palette-background-paper);
-  box-shadow: 0 0 0 1px var(--palette-divider), var(--shadow-sm);
+  background-color: var(--nt-color-surface);
+  box-shadow: 0 0 0 1px var(--nt-color-divider), var(--nt-shadow-sm);
 }
 
 .react-flow__node-nodetool\.workflows\.base_node\.Comment.selected {
   border: 0;
-  outline: 1px solid var(--palette-grey-300) !important;
-  box-shadow: none !important;
+  outline: 1px solid var(--palette-grey-300);
+  box-shadow: none;
 }
 
 .comment-node label {
@@ -73,7 +76,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  background-color: transparent !important;
+  background-color: transparent;
 }
 
 .comment-node textarea {
@@ -86,24 +89,6 @@
 .react-flow .input-node .node-header,
 .react-flow .output-node .node-header {
   margin: 0;
-}
-
-.react-flow__node-nodetool\.workflows\.base_node\.Preview.collapsed
-  .preview-node
-  .react-flow__handle-left:not(.control-handle) {
-  top: calc(
-    var(--node-collapsed-handle-mid-y) + var(--preview-target-handle-extra-top-collapsed)
-  ) !important;
-}
-
-.react-flow__node-nodetool\.workflows\.base_node\.Preview.collapsed
-  .preview-node
-  .react-flow__handle-left:not(.control-handle):hover {
-  top: calc(
-    var(--node-collapsed-handle-mid-y) + var(--preview-target-handle-extra-top-collapsed)
-  ) !important;
-  transform: translate(0, calc(-50% - var(--node-collapsed-handle-y-nudge)))
-    scale(1.3) !important;
 }
 
 /* Constant node */
@@ -132,8 +117,8 @@
 }
 
 .react-flow__node-nodetool\.constant\.Model3D .node-inputs {
-  margin: var(--spacing-xs) 0 0 !important;
-  padding: 0 !important;
+  margin: var(--nt-space-xs) 0 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -195,17 +180,7 @@
   padding: 0;
 }
 
-.react-flow__node-nodetool\.constant\.Model3D
-  .node-property.model_3d
-  .dropzone,
-.react-flow__node-nodetool\.constant\.Model3D
-  .node-property.model_3d
-  .dropzone.dropped,
-.react-flow__node-nodetool\.constant\.Model3D
-  .node-property.model_3d
-  .model-container {
-  border-radius: 0 !important;
-}
+/* Constant.Model3D dropzone/model-container border-radius override lives in @layer nt.overrides below */
 
 /* Let Constant.Image use the full body area — image fills the resizable node. */
 .react-flow__node-nodetool\.constant\.Image .node-content-container,
@@ -218,8 +193,8 @@
 }
 
 .react-flow__node-nodetool\.constant\.Image .node-inputs {
-  margin: var(--spacing-xs) 0 0 !important;
-  padding: 0 !important;
+  margin: var(--nt-space-xs) 0 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -244,32 +219,7 @@
   display: none;
 }
 
-.react-flow__node-nodetool\.constant\.Image .node-property.image .image-property,
-.react-flow__node-nodetool\.constant\.Image .node-property.image .drop-container,
-.react-flow__node-nodetool\.constant\.Image .node-property.image .dropzone,
-.react-flow__node-nodetool\.constant\.Image
-  .node-property.image
-  .dropzone.dropped,
-.react-flow__node-nodetool\.constant\.Image
-  .node-property.image
-  .image-preview-surface {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0 !important;
-  padding: 0 !important;
-}
-
-.react-flow__node-nodetool\.constant\.Image .node-property.image .dropzone img {
-  width: 100% !important;
-  height: 100% !important;
-  max-height: none !important;
-  object-fit: contain !important;
-  border-radius: 0 !important;
-}
+/* Constant.Image dropzone and img overrides live in @layer nt.overrides below */
 
 /* Let Constant.Video use the full body area — video fills the resizable node. */
 .react-flow__node-nodetool\.constant\.Video .node-content-container,
@@ -282,8 +232,8 @@
 }
 
 .react-flow__node-nodetool\.constant\.Video .node-inputs {
-  margin: var(--spacing-xs) 0 0 !important;
-  padding: 0 !important;
+  margin: var(--nt-space-xs) 0 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -308,33 +258,7 @@
   display: none;
 }
 
-.react-flow__node-nodetool\.constant\.Video .node-property.video .video-property,
-.react-flow__node-nodetool\.constant\.Video .node-property.video .drop-container,
-.react-flow__node-nodetool\.constant\.Video .node-property.video .dropzone,
-.react-flow__node-nodetool\.constant\.Video
-  .node-property.video
-  .dropzone.dropped {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0 !important;
-  padding: 0 !important;
-}
-
-.react-flow__node-nodetool\.constant\.Video
-  .node-property.video
-  .dropzone
-  video {
-  width: 100% !important;
-  height: 100% !important;
-  max-height: none !important;
-  object-fit: contain !important;
-  border-radius: 0 !important;
-  background: var(--palette-c_scrim_strong);
-}
+/* Constant.Video dropzone and video overrides live in @layer nt.overrides below */
 
 /* Hide filename caption to maximize video area */
 .react-flow__node-nodetool\.constant\.Video
@@ -354,10 +278,100 @@
 /* Selected node - handled in nodes.css */
 
 .react-flow__node-default .react-flow__handle-left {
-  left: -6px !important;
+  left: -6px;
 }
 
 .react-flow__node-default .node-header {
   border: 0;
   background-color: transparent;
+}
+}
+
+@layer nt.overrides {
+/* Constant media node dropzone overrides (beat PropertyDropzone.css / Model3DViewer.css in @layer nt.editors). */
+.react-flow__node-nodetool\.constant\.Model3D
+  .node-property.model_3d
+  .dropzone,
+.react-flow__node-nodetool\.constant\.Model3D
+  .node-property.model_3d
+  .dropzone.dropped,
+.react-flow__node-nodetool\.constant\.Model3D
+  .node-property.model_3d
+  .model-container {
+  border-radius: 0;
+}
+
+.react-flow__node-nodetool\.constant\.Image .node-property.image .image-property,
+.react-flow__node-nodetool\.constant\.Image .node-property.image .drop-container,
+.react-flow__node-nodetool\.constant\.Image .node-property.image .dropzone,
+.react-flow__node-nodetool\.constant\.Image
+  .node-property.image
+  .dropzone.dropped,
+.react-flow__node-nodetool\.constant\.Image
+  .node-property.image
+  .image-preview-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.react-flow__node-nodetool\.constant\.Image .node-property.image .dropzone img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  border-radius: 0;
+}
+
+.react-flow__node-nodetool\.constant\.Video .node-property.video .video-property,
+.react-flow__node-nodetool\.constant\.Video .node-property.video .drop-container,
+.react-flow__node-nodetool\.constant\.Video .node-property.video .dropzone,
+.react-flow__node-nodetool\.constant\.Video
+  .node-property.video
+  .dropzone.dropped {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.react-flow__node-nodetool\.constant\.Video
+  .node-property.video
+  .dropzone
+  video {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  border-radius: 0;
+  background: var(--nt-color-scrim-strong);
+}
+
+/* Collapsed Preview node target handle offset (ordered after collapsed.css in @layer nt.overrides). */
+.react-flow__node-nodetool\.workflows\.base_node\.Preview.collapsed
+  .preview-node
+  .react-flow__handle-left:not(.control-handle) {
+  top: calc(
+    var(--node-collapsed-handle-mid-y) + var(--preview-target-handle-extra-top-collapsed)
+  );
+}
+
+.react-flow__node-nodetool\.workflows\.base_node\.Preview.collapsed
+  .preview-node
+  .react-flow__handle-left:not(.control-handle):hover {
+  top: calc(
+    var(--node-collapsed-handle-mid-y) + var(--preview-target-handle-extra-top-collapsed)
+  );
+  transform: translate(0, calc(-50% - var(--node-collapsed-handle-y-nudge)))
+    scale(1.3);
+}
 }

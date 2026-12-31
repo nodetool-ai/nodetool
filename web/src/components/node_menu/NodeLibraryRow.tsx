@@ -1,73 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Caption, Text, MOTION, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import { Caption, Text, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
 import { FavoriteButton } from "../ui_primitives";
 import { IconForType } from "../../config/IconForType";
 import { colorForType } from "../../config/data_types";
 import { useFavoriteNodesStore } from "../../stores/FavoriteNodesStore";
 import type { NodeMetadata } from "../../stores/ApiTypes";
 import { nodeTypeDisplayName } from "../../constants/nodeTypes";
-
-const rowStyles = (theme: Theme) =>
-  css({
-    "&.nl-row": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.xs),
-      width: "100%",
-      height: "100%",
-      padding: theme.spacing(SPACING.xs),
-      borderRadius: BORDER_RADIUS.md,
-      cursor: "grab",
-      userSelect: "none",
-      boxSizing: "border-box",
-      transition: `background-color ${MOTION.fast}`,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&:active": {
-        cursor: "grabbing"
-      },
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: "-2px"
-      }
-    },
-    ".nl-row-text": {
-      flex: 1,
-      minWidth: 0,
-      display: "flex",
-      flexDirection: "column"
-    },
-    ".nl-row-title, .nl-row-namespace": {
-      whiteSpace: "nowrap",
-      overflow: "hidden",
-      textOverflow: "ellipsis"
-    },
-    ".nl-row-title": {
-      fontSize: "var(--fontSizeSmall)",
-      lineHeight: 1.3,
-      color: theme.vars.palette.text.primary
-    },
-    ".nl-fav": {
-      flexShrink: 0,
-      display: "inline-flex",
-      opacity: 0,
-      transition: `opacity ${MOTION.fast}`
-    },
-    "&:hover .nl-fav, &:focus-within .nl-fav, &.is-favorite .nl-fav": {
-      opacity: 1
-    },
-    // Touch devices have no hover; keep the favorite toggle reachable.
-    "@media (pointer: coarse)": {
-      ".nl-fav": { opacity: 1 }
-    }
-  });
+import "./NodeLibraryRow.css";
 
 const NODE_ROW_SVG_PROPS = { width: 12, height: 12, style: { opacity: 0.4 } } as const;
 
@@ -91,7 +32,6 @@ interface NodeLibraryRowProps {
 const NodeLibraryRow = memo<NodeLibraryRowProps>(
   ({ node, onDragStart, onDragEnd, onClick, onHover }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const outputType =
       node.outputs.length > 0 ? node.outputs[0].type.type : "";
     const typeColor = outputType ? colorForType(outputType) : null;
@@ -122,19 +62,17 @@ const NodeLibraryRow = memo<NodeLibraryRowProps>(
       [onClick, node]
     );
 
-    const tileColor = typeColor ?? theme.vars.palette.text.secondary;
+    const tileColor = typeColor ?? "var(--nt-color-text-secondary)";
     const tileBg = typeColor
       ? `color-mix(in srgb, ${typeColor} 8%, transparent)`
-      : theme.vars.palette.action.hover;
+      : "var(--nt-color-action-hover)";
     const tileBorder = typeColor
       ? `1px solid color-mix(in srgb, ${typeColor} 14%, transparent)`
-      : `1px solid ${theme.vars.palette.divider}`;
+      : "1px solid var(--nt-color-divider)";
 
     const replacementTitle = node.replaced_by
       ? nodeTypeDisplayName(node.replaced_by)
       : null;
-
-    const cssStyles = useMemo(() => rowStyles(theme), [theme]);
 
     const containerStyle = useMemo(
       () => ({
@@ -158,8 +96,8 @@ const NodeLibraryRow = memo<NodeLibraryRowProps>(
 
     return (
       <div
-        css={cssStyles}
-        className={`nl-row ${isFavorite ? "is-favorite" : ""}`}
+       
+        className={`nl-row ${isFavorite ? "is-favorite" : ""} nt-web-node-library-row-a3626a-row-styles`}
         role="button"
         tabIndex={0}
         draggable
@@ -193,7 +131,7 @@ const NodeLibraryRow = memo<NodeLibraryRowProps>(
           <Text className="nl-row-title" component="div">
             {node.title}
             {node.deprecated && (
-              <Caption component="span" sx={{ marginLeft: getSpacingPx(SPACING.sm), color: "warning.main" }}>
+              <Caption component="span" className="nt-web-node-library-row-a3626a-sx-1">
                 {t("i18n-next50-node-menu.library.deprecated")}
               </Caption>
             )}

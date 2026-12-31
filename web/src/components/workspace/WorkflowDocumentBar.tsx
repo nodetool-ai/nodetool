@@ -8,19 +8,9 @@
 
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useShallow } from "zustand/react/shallow";
-import BoltIcon from "@mui/icons-material/Bolt";
-import DownloadIcon from "@mui/icons-material/Download";
-import LinearScaleIcon from "@mui/icons-material/LinearScale";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
-import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
-import TerminalIcon from "@mui/icons-material/Terminal";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import HistoryIcon from "@mui/icons-material/History";
+import { BoltIcon, DownloadIcon, LinearScaleIcon, AccountTreeIcon, DashboardCustomizeOutlinedIcon, DataObjectOutlinedIcon, SettingsOutlinedIcon, TerminalIcon, TuneOutlinedIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
 
 import { useNodes, useTemporalNodes } from "../../contexts/NodeContext";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
@@ -36,24 +26,12 @@ import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
 import { effectiveLeftDrawerWidth } from "../../config/constants";
-import {
-  AssistantToggle,
-  Box,
-  MenuItemPrimitive,
-  ModeSwitch,
-  MOTION,
-  PanelHeader,
-  Popover,
-  reducedMotion,
-  SaveStatus,
-  SPACING,
-  ToolbarIconButton,
-  UndoRedoButtons
-} from "../ui_primitives";
+import { AssistantToggle, Box, MenuItemPrimitive, ModeSwitch, PanelHeader, Popover, SaveStatus, ToolbarIconButton, UndoRedoButtons } from "../ui_primitives";
 import type { SaveStatusValue } from "../ui_primitives";
 import WorkflowForm from "../workflows/WorkflowForm";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
 import { DocumentMoreMenu } from "./documentBarParts";
+import "./WorkflowDocumentBar.css";
 
 type EditorViewMode = "graph" | "chain";
 
@@ -98,9 +76,8 @@ interface WorkflowDocumentBarProps {
 
 const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   // A phone keeps the bar to one row: no history pair, an icon-only switch.
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const workflowId = tab.ref;
   const { status, retry } = useWorkflowSaveStatus(workflowId);
 
@@ -229,15 +206,8 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
     <>
       <Box
         style={{ paddingLeft: leftDrawerOffset }}
-        sx={{
-          flexShrink: 0,
-          backgroundColor: "background.paper",
-          borderBottom: 1,
-          borderColor: "divider",
-          transition: leftPanelDragging ? "none" : `padding-left ${MOTION.slow}`,
-          ...reducedMotion({ transition: MOTION.none }),
-          "& > .document-bar": { borderBottom: "none" }
-        }}
+        data-dragging={leftPanelDragging ? "true" : undefined}
+        className="nt-web-workflow-document-bar-e6684b-sx-1"
       >
         <WorkspaceDocumentBar
           tab={tab}
@@ -368,7 +338,7 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
           title={t("i18n-cont-panels-12.left.workflowSettings")}
           onClose={handleCloseSettings}
         />
-        <Box sx={{ p: SPACING.lg }}>
+        <Box className="nt-web-workflow-document-bar-e6684b-sx-2">
           {activeWorkflow && <WorkflowForm workflow={activeWorkflow} />}
         </Box>
       </Popover>

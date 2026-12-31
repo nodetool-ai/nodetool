@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { asMock } from "../../../../test-utils/doubles";
 import "@testing-library/jest-dom";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MessageView } from "../MessageView";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { Message, ToolCall } from "../../../../stores/ApiTypes";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 
@@ -31,13 +30,13 @@ jest.mock("../ChatMarkdown", () => ({
 
 const renderView = (message: Message) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MessageView
         message={message}
         isThoughtExpanded={() => false}
         onToggleThought={() => {}}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const toolCall = (id: string, name: string): ToolCall => ({
@@ -72,7 +71,7 @@ describe("MessageView tool-call timeline", () => {
     const user = userEvent.setup();
     let expanded = false;
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MessageView
           message={
             {
@@ -86,7 +85,7 @@ describe("MessageView tool-call timeline", () => {
             expanded = !expanded;
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByText("Private reasoning")).not.toBeInTheDocument();
@@ -115,7 +114,7 @@ describe("MessageView tool-call timeline", () => {
 
   it("counts a call with an empty result as completed in the footer", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MessageView
           message={
             {
@@ -131,7 +130,7 @@ describe("MessageView tool-call timeline", () => {
             a: { name: "search", content: "" }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("2 steps")).toBeInTheDocument();
@@ -368,7 +367,7 @@ describe("MessageView tool-call result copy", () => {
   it("copies a string result from the Result header", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MessageView
           message={
             {
@@ -383,7 +382,7 @@ describe("MessageView tool-call result copy", () => {
             a: { name: "read_file", content: "file body" }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: /read file/i }));
@@ -397,7 +396,7 @@ describe("MessageView tool-call result copy", () => {
   it("copies a JSON result as pretty-printed text", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MessageView
           message={
             {
@@ -412,7 +411,7 @@ describe("MessageView tool-call result copy", () => {
             a: { name: "search", content: { hits: [1, 2] } }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: /search/i }));
@@ -427,7 +426,7 @@ describe("MessageView tool-call result copy", () => {
 describe("MessageView create_plan", () => {
   it("renders the plan in the thread, not as collapsed JSON", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MessageView
           message={
             {
@@ -468,7 +467,7 @@ describe("MessageView create_plan", () => {
             }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Planned")).toBeInTheDocument();

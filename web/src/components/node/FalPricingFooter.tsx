@@ -16,27 +16,12 @@ import React, {
   memo,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import LaunchIcon from "@mui/icons-material/Launch";
-import {
-  Popover,
-  Divider,
-  Text,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  ExternalLink,
-  MenuItemPrimitive,
-  BORDER_RADIUS,
-  Z_INDEX,
-  EYEBROW
-} from "../ui_primitives";
+import { LaunchIcon } from "@nodetool-ai/ui/icons";
+import { Popover, Divider, Text, Caption, FlexColumn, FlexRow, LoadingSpinner, ExternalLink, MenuItemPrimitive } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
 import type { NodeMetadata } from "../../stores/ApiTypes";
 import {
@@ -56,6 +41,7 @@ import {
   fetchFalPricingEstimate,
   type FalPricingEstimate
 } from "../../utils/fetchFalPricingEstimate";
+import "./FalPricingFooter.css";
 
 interface FalPricingFooterProps {
   metadata: NodeMetadata;
@@ -80,7 +66,6 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
   popoverResetDep
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [creditsLoading, setCreditsLoading] = useState(false);
   const [creditsData, setCreditsData] = useState<FalCredits | null | "error">(
@@ -145,48 +130,9 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
   const pricing = metadata.fal_unit_pricing ?? null;
   const vaguePrice =
     pricing != null ? isFalVagueBillingSummary(pricing) : false;
-  const tier = vaguePrice
-    ? theme.vars.palette.warning
-    : theme.vars.palette.success;
+  const tierName = vaguePrice ? "warning" : "success";
 
   const placement = variant === "inline" ? "bottom-left" : "top-right";
-
-  const chipSx = useMemo(
-    () => ({
-      bgcolor: tier.dark,
-      color: tier.contrastText,
-      px: 1,
-      py: 0,
-      height: 20,
-      borderRadius: BORDER_RADIUS.xs,
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 600,
-      lineHeight: 1.4,
-      minHeight: 0,
-      textTransform: "none",
-      border: "1px solid",
-      borderColor: "transparent",
-      whiteSpace: "nowrap",
-      cursor: "pointer",
-      ...(variant === "nodeFooter"
-        ? {
-            position: "absolute" as const,
-            bottom: -25,
-            right: 4,
-            left: "auto",
-            flexShrink: 0,
-            zIndex: Z_INDEX.toast
-          }
-        : {
-            position: "static" as const,
-            flexShrink: 0
-          }),
-      "&:hover": {
-        bgcolor: tier.main
-      }
-    }),
-    [tier.dark, tier.contrastText, tier.main, variant]
-  );
 
   if (!selected || !pricing) {
     return null;
@@ -196,15 +142,15 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
     <>
       <EditorButton
         variant="text"
-        className={`node-fal-pricing nodrag nopan fal-pricing-${variant}`}
+        className={`node-fal-pricing nodrag nopan fal-pricing-${variant} nt-web-fal-pricing-footer-chip`}
+        data-tier={tierName}
         aria-haspopup="true"
         aria-expanded={menuOpen}
         onClick={handleClick}
-        sx={chipSx}
       >
         {pricing.source === "live" && (
           <span
-            style={{ marginRight: 3, fontSize: "var(--fontSizeSmaller)", opacity: 0.85 }}
+            className="nt-web-fal-pricing-footer-live-dot"
             aria-label={t("i18n-next66.node.falPricingFooter.livePrice")}
           >
             ●
@@ -218,35 +164,27 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
         open={menuOpen}
         onClose={handleClose}
         placement={placement}
-        paperSx={{ minWidth: 220 }}
+        paperStyle={{ minWidth: 220 }}
       >
-        <FlexColumn gap={0} sx={{ px: 2, py: 1 }}>
+        <FlexColumn gap={0} className="nt-web-fal-pricing-footer-50dd26-sx-1">
           <Caption
-            sx={{
-              ...EYEBROW,
-              color: tier.main,
-            }}
+            data-tier={tierName}
+            className="nt-web-fal-pricing-footer-50dd26-sx-2 nt-web-fal-pricing-footer-tier-text"
           >
             {t("i18n-next66.node.falPricingFooter.falPricing")}
           </Caption>
           <Text
             size="small"
-            sx={{
-              mt: 0.5,
-              whiteSpace: "pre-line",
-              color: theme.vars.palette.text.secondary
-            }}
+            className="nt-web-fal-pricing-footer-50dd26-sx-3 nt-web-fal-pricing-footer-text-secondary"
           >
             {formatFalUnitPricingTooltip(pricing)}
           </Text>
           {estimateLoading ? (
-            <FlexRow gap={1} align="center" sx={{ mt: 1 }}>
+            <FlexRow gap={1} align="center" className="nt-web-fal-pricing-footer-50dd26-sx-4">
               <LoadingSpinner inline size={14} />
               <Text
                 size="small"
-                sx={{
-                  color: theme.vars.palette.text.secondary
-                }}
+                className="nt-web-fal-pricing-footer-text-secondary"
               >
                 {t("i18n-next66.node.falPricingFooter.loadingEstimate")}
               </Text>
@@ -254,11 +192,7 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
           ) : estimateData != null ? (
             <Text
               size="small"
-              sx={{
-                mt: 1,
-                fontWeight: 600,
-                color: theme.vars.palette.text.primary
-              }}
+              className="nt-web-fal-pricing-footer-50dd26-sx-5 nt-web-fal-pricing-footer-text-primary"
             >
               {formatFalPerRunEstimate(
                 estimateData.total_cost,
@@ -270,23 +204,18 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
 
         <Divider />
 
-        <FlexColumn gap={0} sx={{ px: 2, py: 1 }}>
+        <FlexColumn gap={0} className="nt-web-fal-pricing-footer-50dd26-sx-1">
           <Caption
-            sx={{
-              ...EYEBROW,
-              color: theme.vars.palette.text.secondary,
-            }}
+            className="nt-web-fal-pricing-footer-50dd26-sx-2 nt-web-fal-pricing-footer-text-secondary"
           >
             {t("i18n-next66.node.falPricingFooter.accountCredits")}
           </Caption>
           {creditsLoading ? (
-            <FlexRow gap={1} align="center" sx={{ mt: 0.5 }}>
+            <FlexRow gap={1} align="center" className="nt-web-fal-pricing-footer-50dd26-sx-6">
               <LoadingSpinner inline size={14} />
               <Text
                 size="small"
-                sx={{
-                  color: theme.vars.palette.text.secondary
-                }}
+                className="nt-web-fal-pricing-footer-text-secondary"
               >
                 {t("i18n-next66.node.falPricingFooter.loading")}
               </Text>
@@ -294,24 +223,17 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
           ) : creditsData === "error" || creditsData === null ? (
             <Text
               size="small"
-              sx={{
-                color: theme.vars.palette.text.disabled,
-                mt: 0.5
-              }}
+              className="nt-web-fal-pricing-footer-50dd26-sx-6 nt-web-fal-pricing-footer-text-disabled"
             >
               {creditsData === "error"
                 ? t("i18n-next66.node.falPricingFooter.creditsLoadFailed")
                 : "—"}
             </Text>
           ) : creditsData.unavailable ? (
-            <FlexColumn gap={0.5} sx={{ mt: 0.5 }}>
+            <FlexColumn gap={0.5} className="nt-web-fal-pricing-footer-50dd26-sx-6">
               <Text
                 size="small"
-                sx={{
-                  color: theme.vars.palette.warning.main,
-                  lineHeight: 1.4,
-                  wordBreak: "break-word"
-                }}
+                className="nt-web-fal-pricing-footer-50dd26-sx-7 nt-web-fal-pricing-footer-text-warning"
               >
                 {creditsData.detail ?? t("i18n-next66.node.falPricingFooter.creditsUnavailable")}
               </Text>
@@ -328,11 +250,7 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
           ) : (
             <Text
               size="small"
-              sx={{
-                fontWeight: 600,
-                color: theme.vars.palette.success.main,
-                mt: 0.5
-              }}
+              className="nt-web-fal-pricing-footer-50dd26-sx-8 nt-web-fal-pricing-footer-text-success"
             >
               {t("i18n-next66.node.falPricingFooter.creditsRemaining", {
                 credits: formatCredits(creditsData)

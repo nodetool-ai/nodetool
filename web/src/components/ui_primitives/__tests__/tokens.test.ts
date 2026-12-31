@@ -1,4 +1,4 @@
-import type { Theme } from "@mui/material/styles";
+type Theme = Parameters<typeof SHADOW>[0];
 import {
   FONT_WEIGHT,
   FONT_SIZE_SANS,

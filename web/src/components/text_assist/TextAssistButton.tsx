@@ -11,38 +11,20 @@
 
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import { AutoAwesomeOutlinedIcon, ArrowUpwardIcon } from "@nodetool-ai/ui/icons";
 
 import useGlobalChatStore from "../../stores/GlobalChatStore";
 import LanguageModelSelect from "../properties/LanguageModelSelect";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Chip,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING,
-  Popover,
-  ScrollArea,
-  Text,
-  TextInput,
-  ThinkingIndicator,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { Box, Caption, Chip, EditorButton, FlexColumn, FlexRow, GAP, PADDING, Popover, ScrollArea, Text, TextInput, ThinkingIndicator, ToolbarIconButton } from "../ui_primitives";
 import { useTextAssist } from "../../hooks/useTextAssist";
 import type { LanguageModel } from "../../stores/ApiTypes";
 import {
   TEXT_ASSIST_ACTIONS,
   type TextAssistField
 } from "../../utils/textAssist";
+import "./TextAssistButton.css";
 
-const PANEL_WIDTH = 380;
 const SUGGESTION_MAX_HEIGHT = 240;
 
 export interface TextAssistButtonProps {
@@ -78,7 +60,6 @@ const TextAssistButtonInternal: React.FC<TextAssistButtonProps> = ({
   onOpenChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
@@ -141,7 +122,7 @@ const TextAssistButtonInternal: React.FC<TextAssistButtonProps> = ({
         anchorEl={anchorRef.current}
         onClose={close}
         placement="bottom-right"
-        paperSx={{ width: PANEL_WIDTH, maxWidth: "calc(100vw - 32px)" }}
+        paperClassName="nt-text-assist-popover-paper"
         slotProps={{
           paper: {
             role: "dialog",
@@ -149,7 +130,7 @@ const TextAssistButtonInternal: React.FC<TextAssistButtonProps> = ({
           }
         }}
       >
-        <FlexColumn gap={GAP.comfortable} sx={{ p: PADDING.comfortable }}>
+        <FlexColumn gap={GAP.comfortable} padding={PADDING.comfortable}>
           <FlexRow gap={GAP.tight} align="center">
             <AutoAwesomeOutlinedIcon fontSize="small" color="primary" />
             <Text weight={500}>{t("screen_chat.textAssist.title")}</Text>
@@ -160,12 +141,7 @@ const TextAssistButtonInternal: React.FC<TextAssistButtonProps> = ({
               <Caption>{t("screen_chat.textAssist.suggestion")}</Caption>
               <Box
                 aria-live="polite"
-                sx={{
-                  borderRadius: BORDER_RADIUS.md,
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  backgroundColor: theme.vars.palette.background.default,
-                  whiteSpace: "pre-wrap"
-                }}
+                className="nt-web-text-assist-button-daf7b7-sx-1"
               >
                 <ScrollArea
                   thin

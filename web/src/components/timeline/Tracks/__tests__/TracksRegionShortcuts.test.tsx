@@ -8,50 +8,45 @@
  * `window` rather than a specific element. Store state is seeded AFTER render
  * so `getState()` routes to the mounted provider's instance (not the default).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, afterEach } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
+import { createTimelineInstance as createPortableInstance } from "@nodetool-ai/timeline-editor/instance";
+import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import {
-  TimelineProvider,
   createTimelineInstance,
   getTimelineTemporal
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 import { useSettingsStore } from "../../../../stores/SettingsStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 import { usePanelStore } from "../../../../stores/PanelStore";
-import { performSourceEdit } from "../../sourceEdit";
+import { revealAssetInExplorer } from "../../../../stores/AssetGridStore";
+import type { Asset } from "../../../../stores/ApiTypes";
 
 afterEach(() => {
   useSettingsStore.getState().updateSettings({ timelineKeyboardPreset: "premiere" });
   usePanelStore.getState().setActiveView("documents");
-  mockedPerformSourceEdit.mockClear();
 });
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
 }));
-jest.mock("../../sourceEdit", () => ({
-  performSourceEdit: jest.fn(() => null)
-}));
-
-const mockedPerformSourceEdit = jest.mocked(performSourceEdit);
 
 /** Render the region, then seed three clips and a clean UI baseline into the
  *  mounted instance's stores. */
 const setup = () => {
   const result = render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider>
+    <ThemeRoot>
+      <WebTimelineTestProvider>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
-    </ThemeProvider>
+      </WebTimelineTestProvider>
+    </ThemeRoot>
   );
   act(() => {
     useTimelineStore.getState().reset();
@@ -292,18 +287,35 @@ describe("TracksRegion keyboard shortcuts", () => {
   });
 
   it("passes the transient playback time to source edits", () => {
-    act(() => usePanelStore.getState().setActiveView("assets"));
+    act(() => {
+      usePanelStore.getState().setActiveView("assets");
+      revealAssetInExplorer({
+        id: "src-asset-1",
+        user_id: "u1",
+        parent_id: "p1",
+        name: "Source Clip",
+        content_type: "video/mp4",
+        duration: 2,
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z"
+      } as Asset);
+    });
     setup();
     act(() => {
+      useTimelineStore.setState({
+        tracks: [makeTrack({ id: "t1", type: "video", name: "V" })],
+        clips: []
+      });
       useTimelinePlaybackStore.getState().seek(1000);
       useTimelinePlaybackStore.getState().setTimeMs(5000);
       fireEvent.keyDown(window, { key: "," });
     });
 
-    expect(mockedPerformSourceEdit).toHaveBeenCalledWith(
-      "insert",
-      expect.objectContaining({ playheadMs: 5000 })
-    );
+    const inserted = useTimelineStore
+      .getState()
+      .clips.find((candidate) => candidate.currentAssetId === "src-asset-1");
+    expect(inserted).toBeDefined();
+    expect(inserted?.startMs).toBe(5000);
   });
 });
 
@@ -342,6 +354,38 @@ describe.each(["premiere", "fcp"] as const)("%s frame stepping", (preset) => {
 });
 
 
+it.each([
+  { label: "standalone editors", create: createPortableInstance, count: 0 },
+  { label: "tabs on the same web host", create: createTimelineInstance, count: 1 }
+])("respects the clipboard scope of $label", ({ create, count }) => {
+  const source = create();
+  const destination = create();
+  const track = makeTrack({ id: "v1", type: "video", name: "Video" });
+  const clip = makeClip({ trackId: track.id, name: "Source", durationMs: 1000 });
+  source.doc.setState({ tracks: [track], clips: [clip] });
+  source.ui.getState().setSelection([clip.id]);
+  destination.doc.setState({ tracks: [track], clips: [] });
+
+  const tree = (firstActive: boolean) => (
+    <ThemeRoot>
+      <WebTimelineTestProvider instance={source} active={firstActive}>
+        <TracksRegion heightPx={400} />
+      </WebTimelineTestProvider>
+      <WebTimelineTestProvider instance={destination} active={!firstActive}>
+        <TracksRegion heightPx={400} />
+      </WebTimelineTestProvider>
+    </ThemeRoot>
+  );
+
+  const { rerender } = render(tree(true));
+  fireEvent.keyDown(window, { key: "c", ctrlKey: true });
+  rerender(tree(false));
+  fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+  expect(destination.doc.getState().clips.map((item) => item.name)).toEqual(
+    count ? ["Source"] : []
+  );
+});
+
 it("routes editing shortcuts only to the active timeline", () => {
   const hidden = createTimelineInstance();
   const visible = createTimelineInstance();
@@ -351,14 +395,14 @@ it("routes editing shortcuts only to the active timeline", () => {
     instance.ui.getState().setSelection([clip.id]);
   }
   const tree = (firstActive: boolean) => (
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={hidden} active={firstActive}>
+    <ThemeRoot>
+      <WebTimelineTestProvider instance={hidden} active={firstActive}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
-      <TimelineProvider instance={visible} active={!firstActive}>
+      </WebTimelineTestProvider>
+      <WebTimelineTestProvider instance={visible} active={!firstActive}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
-    </ThemeProvider>
+      </WebTimelineTestProvider>
+    </ThemeRoot>
   );
   const { rerender } = render(tree(false));
   act(() => fireEvent.keyDown(window, { key: "Delete" }));
@@ -383,15 +427,15 @@ it("Ctrl+Z undoes this editor's history when another instance is on top (F30)", 
     instance.doc.getState().patchClip(id, { opacity: 0.5 });
   }
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={editor}>
+    <ThemeRoot>
+      <WebTimelineTestProvider instance={editor}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
+      </WebTimelineTestProvider>
       {/* Mounted later, so it sits on top of the activation stack. */}
-      <TimelineProvider instance={other}>
+      <WebTimelineTestProvider instance={other}>
         <div />
-      </TimelineProvider>
-    </ThemeProvider>
+      </WebTimelineTestProvider>
+    </ThemeRoot>
   );
   act(() => fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
   expect(editor.doc.getState().clips[0].opacity).not.toBe(0.5);

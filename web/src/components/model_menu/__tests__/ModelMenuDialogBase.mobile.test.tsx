@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { mockMatchMedia } from "../../../test-utils/matchMedia";
 import userEvent from "@testing-library/user-event";
 import { useProviders } from "../../../hooks/useProviders";
 import { useProviderOnboardingStore } from "../../../stores/ProviderOnboardingStore";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import ModelMenuDialogBase from "../shared/ModelMenuDialogBase";
 import { useLanguageModelMenuStore } from "../../../stores/ModelMenuStore";
 import type { LanguageModel } from "../../../stores/ApiTypes";
@@ -35,7 +34,7 @@ const renderMenu = (modelType?: string, menuModels = models, onClose = jest.fn()
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ModelMenuDialogBase<LanguageModel>
             open
             onClose={onClose}
@@ -44,7 +43,7 @@ const renderMenu = (modelType?: string, menuModels = models, onClose = jest.fn()
             modelData={{ models: menuModels, isLoading: false, error: null }}
             storeHook={useLanguageModelMenuStore}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -64,7 +63,7 @@ describe("ModelMenuDialogBase responsive layout", () => {
     expect(screen.getByText("Select language model")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /close/i })).toBeInTheDocument();
 
-    const paper = document.querySelector(".MuiPopover-paper") as HTMLElement;
+    const paper = document.querySelector(".nt-popover-popup") as HTMLElement;
     expect(paper.style.width).toBe("100vw");
     expect(paper.style.height).toBe("100dvh");
 
@@ -79,7 +78,7 @@ describe("ModelMenuDialogBase responsive layout", () => {
 
     expect(screen.queryByText("Select language model")).not.toBeInTheDocument();
 
-    const paper = document.querySelector(".MuiPopover-paper") as HTMLElement;
+    const paper = document.querySelector(".nt-popover-popup") as HTMLElement;
     expect(paper.style.width).toBe("640px");
 
     expect(

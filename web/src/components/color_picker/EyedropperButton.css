@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-eyedropper-button {
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-eyedropper-button:hover {
+    background-color: var(--nt-color-action-hover);
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-eyedropper-button:disabled {
+    opacity: 0.5;
+  }
+}

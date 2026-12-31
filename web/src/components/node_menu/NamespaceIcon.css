@@ -1,0 +1,40 @@
+@layer nt.editors {
+  .nt-web-namespace-icon-c078ea-badge-styles {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-action-hover);
+    border: 1px solid var(--nt-color-divider);
+    transition: background-color var(--nt-motion-medium) ease, border-color var(--nt-motion-fast) ease;
+  }
+
+  .namespace-icon-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    line-height: 0;
+  }
+
+  .namespace-icon-glyph img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .namespace-icon-glyph .nt-icon {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-namespace-icon-c078ea-badge-styles {
+      transition: none;
+    }
+  }
+}

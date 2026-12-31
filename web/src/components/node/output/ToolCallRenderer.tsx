@@ -1,91 +1,15 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import Prism from "../../../prismCore";
 import "prismjs/components/prism-json";
 import DOMPurify from "dompurify";
 import type { Chunk } from "../../../stores/ApiTypes";
-import { MOTION, BORDER_RADIUS, getSpacingPx, SPACING } from "../../ui_primitives";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
+import "./ToolCallRenderer.css";
 
 type Props = {
   chunk: Chunk;
 };
-
-const toolCallStyles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-      margin: `${getSpacingPx(SPACING.xs)} 0`,
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.default,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.vars.fontSizeSmaller,
-      lineHeight: 1.4,
-      width: "100%",
-      boxSizing: "border-box"
-    },
-    ".header": {
-      display: "flex",
-      alignItems: "baseline",
-      gap: getSpacingPx(SPACING.md),
-      cursor: "pointer",
-      userSelect: "none"
-    },
-    ".badge": {
-      flexShrink: 0,
-      padding: `0 ${getSpacingPx(SPACING.sm)}`,
-      borderRadius: BORDER_RADIUS.xs,
-      backgroundColor: theme.vars.palette.primary.main,
-      color: theme.vars.palette.primary.contrastText,
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 600,
-      letterSpacing: "0.05em",
-      textTransform: "uppercase"
-    },
-    ".name": {
-      fontWeight: 600,
-      color: theme.vars.palette.grey[100],
-      wordBreak: "break-all"
-    },
-    ".id": {
-      marginLeft: "auto",
-      color: theme.vars.palette.grey[500],
-      fontSize: "var(--fontSizeSmaller)",
-      flexShrink: 0
-    },
-    ".caret": {
-      color: theme.vars.palette.grey[400],
-      transition: MOTION.transform,
-      flexShrink: 0
-    },
-    ".caret.open": {
-      transform: "rotate(90deg)"
-    },
-    ".args": {
-      margin: 0,
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.xs,
-      backgroundColor: theme.vars.palette.background.default,
-      color: theme.vars.palette.grey[100],
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word",
-      overflowX: "auto"
-    },
-    ".token.property": { color: "#9cdcfe" },
-    ".token.string": { color: "#ce9178" },
-    ".token.number": { color: "#b5cea8" },
-    ".token.boolean": { color: "#569cd6" },
-    ".token.null": { color: "#569cd6" },
-    ".token.punctuation": { color: "#d4d4d4" }
-  });
 
 const stringifyArgs = (args: unknown): string => {
   try {
@@ -105,8 +29,6 @@ const summarizeArgs = (args: unknown): string => {
 
 export const ToolCallRenderer: React.FC<Props> = memo(({ chunk }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => toolCallStyles(theme), [theme]);
   const [open, setOpen] = useState(false);
 
   const meta = chunk.content_metadata ?? {};
@@ -131,7 +53,7 @@ export const ToolCallRenderer: React.FC<Props> = memo(({ chunk }) => {
   }, [argsJson]);
 
   return (
-    <div css={cssStyles} className="tool-call">
+    <div className="tool-call nt-web-tool-call-renderer-ef1e6e-tool-call-styles">
       <div
         className="header"
         onClick={() => setOpen((v) => !v)}
@@ -148,7 +70,7 @@ export const ToolCallRenderer: React.FC<Props> = memo(({ chunk }) => {
         <span className="badge">{t("i18n-next37.toolCallRenderer.tool")}</span>
         <span className="name">{toolName}</span>
         {!open && (
-          <span style={{ color: theme.vars.palette.grey[400] }}>
+          <span className="args-summary">
             {summarizeArgs(args)}
           </span>
         )}

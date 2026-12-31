@@ -1,0 +1,107 @@
+@layer nt.editors {
+  .nt-web-game-profiler-panel-761c4f-sx-1 {
+    width: 100%;
+    height: var(--nt-control-height-xl);
+    flex-shrink: 0;
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-game-profiler-budget-line {
+    stroke: var(--nt-color-text-disabled);
+  }
+  .nt-game-profiler-budget-line[data-over="true"] {
+    stroke: var(--nt-color-warning);
+  }
+
+  .nt-game-profiler-sparkline-path {
+    stroke: var(--nt-color-primary);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-2 {
+    min-width: 0;
+    padding-block: var(--nt-space-micro);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-3 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-4 {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-5 {
+    min-width: 0;
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-6 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    margin: 0;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-7 {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-8 {
+    flex: 1;
+    min-width: 0;
+    padding-left: var(--nt-space-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-9 {
+    height: var(--nt-control-height-sm);
+    padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-10 {
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  .nt-game-profiler-record-icon {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-11 {
+    height: var(--nt-control-height-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-12 {
+    height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-13 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-14 {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--nt-space-xxl) * 10), 1fr));
+    gap: var(--nt-space-lg);
+    padding: var(--nt-space-md);
+    align-items: start;
+  }
+
+  .nt-web-game-profiler-panel-761c4f-sx-15 {
+    height: var(--nt-space-micro);
+    border-radius: var(--nt-radius-pill);
+    background-color: var(--nt-color-primary);
+    width: var(--nt-profiler-bar-width);
+  }
+}

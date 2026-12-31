@@ -1,14 +1,5 @@
 import { DropZone } from "../ui_primitives";
-
-const rootSx = {
-  display: "flex",
-  flexDirection: "column",
-  flex: 1,
-  minHeight: 0,
-  overflow: "hidden",
-  height: "100%",
-  position: "relative"
-} as const;
+import "./Dropzone.css";
 
 interface DropzoneProps {
   onDrop: (files: File[]) => void;
@@ -19,10 +10,9 @@ const Dropzone: React.FC<DropzoneProps> = (props) => {
   return (
     <DropZone
       overlay
-      className="dropzone"
+      className="dropzone asset-dropzone-root"
       onFilesDrop={props.onDrop}
       leaveDelayMs={50}
-      sx={rootSx}
     >
       {/* Upload button moved into the toolbar; keep drag-and-drop active here */}
       {props.children}

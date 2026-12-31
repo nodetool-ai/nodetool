@@ -1,22 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Handle, NodeProps, Position } from "@xyflow/react";
 import { getCopySource, getOutputFromResult } from "../outputResult";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import {
-  CheckerDropzone,
-  Container,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX
-} from "../../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { VisibilityIcon } from "@nodetool-ai/ui/icons";
+import { CheckerDropzone, Container } from "../../ui_primitives";
 import isEqual from "../../../utils/isEqual";
 
 import { NodeData } from "../../../stores/NodeData";
@@ -27,193 +14,23 @@ import { outputOf } from "../../../utils/nodeGenerations";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { createAssetFile } from "../../../utils/createAssetFile";
-import { tableStyles } from "../../../styles/TableStyles";
 import OutputRenderer from "../OutputRenderer";
 import { getPreviewNodeSelectionSx } from "../selectionStyles";
-import { NodeHeader, NODE_HEADER_MIN_HEIGHT } from "../NodeHeader";
+import { NodeHeader } from "../NodeHeader";
 import NodeResizeHandle from "../NodeResizeHandle";
 import { NodeOutputs } from "../NodeOutputs";
 import PreviewActions from "./PreviewActions";
 import { downloadPreviewAssets } from "../../../utils/downloadPreviewAssets";
 import { useSyncEdgeSelection } from "../../../hooks/nodes/useSyncEdgeSelection";
 import useMetadataStore from "../../../stores/MetadataStore";
-import { NODE_COLLAPSED_LAYOUT } from "../../../styles/collapsedNodeTokens";
 import {
   assetsToPreviewValue,
   useNodeResultHistory
 } from "../../../hooks/nodes/useNodeResultHistory";
 import { useNodes } from "../../../contexts/NodeContext";
 import { isObjectLike } from "../../../utils/typePredicates";
-
-const styles = (theme: Theme) =>
-  css([
-    {
-      "&": {
-        display: "flex",
-        flexDirection: "column",
-        overflow: "visible",
-        padding: 0,
-        width: "100%",
-        height: "100%",
-        minWidth: "150px",
-        maxWidth: "unset",
-        minHeight: "80px",
-        borderRadius: theme.rounded.node
-      },
-      // The body padding of every other node. `.react-flow__node .node-body`
-      // (nodes.base.css) resets it at equal specificity, so the class is
-      // doubled to outrank it.
-      ".react-flow__node &&": {
-        "--node-body-padding": getSpacingPx(SPACING.md),
-        padding: "var(--node-body-padding)"
-      },
-      "&.preview-node": {
-        margin: 0,
-        "&.collapsed": {
-          ...NODE_COLLAPSED_LAYOUT,
-          "--node-body-padding": "0px",
-          padding: "0 !important"
-        },
-        /* Fragment children flatten: hide everything except target handle + header strip */
-        "&.collapsed .preview-node-content > *:not(.react-flow__handle):not(.node-header)": {
-          display: "none !important"
-        },
-        label: {
-          display: "none"
-        }
-      },
-      ".preview-node-content": {
-        height: "100%",
-        width: "100%",
-        backgroundColor: "transparent",
-        display: "flex",
-        position: "relative",
-        overflow: "visible",
-        flexDirection: "column"
-      },
-      ".preview-node-content .content": {
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        width: "100%",
-        height: "100%",
-        minHeight: 0
-      },
-      ".preview-node-content > .content": {
-        marginTop: getSpacingPx(SPACING.xs),
-        flex: 1,
-        minHeight: 0,
-        height: "100%"
-      },
-      ".preview-node-content > .content > *": {
-        flex: 1,
-        minHeight: 0,
-        width: "100%"
-      },
-      ".preview-node-content > .output": {
-        flex: 1,
-        minHeight: 0,
-        height: 0,
-        overflow: "hidden"
-      },
-      ".preview-node-content .content .output": {
-        fontSize: theme.vars.fontSizeSmaller + " !important"
-      },
-      ".preview-node-content > .content.scrollable": {
-        overflowY: "auto",
-        overflowX: "hidden"
-      },
-      ".preview-node-content > .content.scrollable::-webkit-scrollbar": {
-        width: "6px"
-      },
-      ".preview-node-content > .content.scrollable::-webkit-scrollbar-thumb": {
-        backgroundColor: theme.vars.palette.grey[500],
-        borderRadius: BORDER_RADIUS.md
-      },
-      ".preview-node-content > .content.scrollable::-webkit-scrollbar-track": {
-        backgroundColor: "transparent"
-      },
-      // table
-      ".preview-node-content .content .tabulator-cell": {
-        fontSize: theme.vars.fontSizeSmaller + " !important"
-      },
-      ".preview-node-content .content .tabulator-col-resize-handle,.preview-node-content .content .tabulator-row":
-        {
-          height: "fit-content !important"
-        },
-      // header — keep full hit target; stack above NodeOutputs' right column (z-index 3).
-      ".node-header": {
-        position: "relative",
-        zIndex: Z_INDEX.raised,
-        width: "100%",
-        margin: 0,
-        border: 0
-      },
-      // Input and output sit on the header line, centered on its 24px row.
-      ".preview-node-content > .react-flow__handle-left": {
-        top: NODE_HEADER_MIN_HEIGHT / 2
-      },
-      ".output-handle-column.output-handle-column": {
-        top: (NODE_HEADER_MIN_HEIGHT - 18) / 2
-      },
-      "& .react-flow__resize-control.handle.bottom.right": {
-        opacity: 0,
-        position: "absolute",
-        right: "-8px",
-        bottom: "-9px",
-        transition: `opacity ${MOTION.normal}`
-      },
-      "&:hover .react-flow__resize-control.handle.bottom.right": {
-        opacity: 1
-      },
-      "&:hover .actions": {
-        opacity: 1
-      },
-      ".actions": {
-        opacity: 0,
-        position: "absolute",
-        display: "flex",
-        gap: getSpacingPx(SPACING.md),
-        top: "unset",
-        bottom: ".1em",
-        left: "1em",
-        width: "calc(100% - 2em)",
-        zIndex: Z_INDEX.dropdown,
-        transition: `opacity ${MOTION.normal}`
-      },
-      ".actions .action-button.copy": {
-        marginLeft: "auto"
-      },
-      ".preview-node-content > .actions button": {
-        color: theme.vars.palette.grey[200],
-        borderRadius: ".1em",
-        backgroundColor: theme.vars.palette.grey[600],
-        width: "17px",
-        height: "17px",
-        margin: 0,
-        padding: 0,
-        minWidth: "unset",
-        "&:hover": {
-          color: "var(--palette-primary-main)"
-        },
-        "& svg": {
-          width: "100%",
-          height: "100%"
-        }
-      },
-      "& .tensor": {
-        width: "100%",
-        maxHeight: "500px",
-        overflowY: "auto",
-        padding: getSpacingPx(SPACING.xl)
-      },
-      // Touch devices have no hover; keep the preview action buttons reachable.
-      "@media (pointer: coarse)": {
-        ".actions": { opacity: 1 }
-      }
-    },
-    tableStyles(theme)
-  ]);
+import "../nodeTableStyles.css";
+import "./PreviewNode.css";
 
 interface PreviewNodeProps extends NodeProps {
   data: NodeData;
@@ -222,8 +39,6 @@ interface PreviewNodeProps extends NodeProps {
 
 const PreviewNode: React.FC<PreviewNodeProps> = (props) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const addNotification = useNotificationStore(
     (state) => state.addNotification
   );
@@ -428,16 +243,15 @@ const PreviewNode: React.FC<PreviewNodeProps> = (props) => {
 
   useSyncEdgeSelection(props.id, Boolean(props.selected));
 
-  const selectionSx = useMemo(
-    () => getPreviewNodeSelectionSx(theme, Boolean(props.selected)),
-    [theme, props.selected]
+  const selectionStyle = useMemo(
+    () => getPreviewNodeSelectionSx(Boolean(props.selected)),
+    [props.selected]
   );
 
   return (
     <Container
-      css={cssStyles}
-      sx={selectionSx}
-      className={`preview-node nopan node-drag-handle node-body ${
+      style={selectionStyle}
+      className={`nt-web-preview-node nt-node-table-host preview-node nopan node-drag-handle node-body ${
         hasParent ? "hasParent " : ""
       }${props.data.collapsed ? "collapsed " : ""}`}
     >
@@ -483,7 +297,6 @@ const PreviewNode: React.FC<PreviewNodeProps> = (props) => {
           } nodrag`}
           role="region"
           aria-label={t("i18n-next37.previewNode.ariaLabel")}
-          style={{ width: "100%", height: "100%" }}
           tabIndex={0}
           onFocus={handleContentFocus}
           onBlur={handleContentBlur}

@@ -6,14 +6,20 @@
  * properly set for external links.
  */
 
+import fs from "fs";
+import path from "path";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import ExternalLink from "../ExternalLink";
-import mockTheme from "../../../__mocks__/themeMock";
+
+const externalLinkCss = fs.readFileSync(
+  path.resolve(__dirname, "../ExternalLink.css"),
+  "utf8"
+);
 
 const renderWithTheme = (component: React.ReactNode) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("ExternalLink", () => {
@@ -94,7 +100,10 @@ describe("ExternalLink", () => {
 
       const link = screen.getByRole("link");
       expect(link).toBeInTheDocument();
-      expect(link).toHaveStyle({ fontSize: mockTheme.fontSizeSmaller });
+      expect(link).toHaveClass("nt-web-external-link--small");
+      expect(externalLinkCss).toMatch(
+        /\.nt-web-external-link--small\s*\{[^}]*font-size:\s*var\(--nt-font-size-caption\)/
+      );
     });
 
     it("should render with medium size prop", () => {
@@ -106,7 +115,10 @@ describe("ExternalLink", () => {
 
       const link = screen.getByRole("link");
       expect(link).toBeInTheDocument();
-      expect(link).toHaveStyle({ fontSize: mockTheme.fontSizeSmall });
+      expect(link).toHaveClass("nt-web-external-link--medium");
+      expect(externalLinkCss).toMatch(
+        /\.nt-web-external-link--medium\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\)/
+      );
     });
 
     it("should render with large size prop", () => {
@@ -118,7 +130,10 @@ describe("ExternalLink", () => {
 
       const link = screen.getByRole("link");
       expect(link).toBeInTheDocument();
-      expect(link).toHaveStyle({ fontSize: mockTheme.fontSizeNormal });
+      expect(link).toHaveClass("nt-web-external-link--large");
+      expect(externalLinkCss).toMatch(
+        /\.nt-web-external-link--large\s*\{[^}]*font-size:\s*var\(--nt-font-size-body\)/
+      );
     });
   });
 
@@ -275,9 +290,10 @@ describe("ExternalLink", () => {
       );
 
       const link = screen.getByRole("link");
-      expect(link).toHaveStyle({
-        color: mockTheme.vars.palette.grey[400],
-      });
+      expect(link).toHaveClass("nt-web-external-link-5c6e27-link-styles");
+      expect(externalLinkCss).toMatch(
+        /\.nt-web-external-link-5c6e27-link-styles\s*\{[^}]*color:\s*var\(--nt-color-text-secondary\)/
+      );
     });
 
     it("should have no text decoration by default", () => {
@@ -286,9 +302,10 @@ describe("ExternalLink", () => {
       );
 
       const link = screen.getByRole("link");
-      expect(link).toHaveStyle({
-        textDecoration: "none",
-      });
+      expect(link).toHaveClass("nt-web-external-link-5c6e27-link-styles");
+      expect(externalLinkCss).toMatch(
+        /\.nt-web-external-link-5c6e27-link-styles\s*\{[^}]*text-decoration:\s*none/
+      );
     });
 
     it("should render with inline-flex display", () => {
@@ -297,9 +314,10 @@ describe("ExternalLink", () => {
       );
 
       const link = screen.getByRole("link");
-      expect(link).toHaveStyle({
-        display: "inline-flex",
-      });
+      expect(link).toHaveClass("nt-web-external-link-5c6e27-link-styles");
+      expect(externalLinkCss).toMatch(
+        /\.nt-web-external-link-5c6e27-link-styles\s*\{[^}]*display:\s*inline-flex/
+      );
     });
 
     it("should align items to center", () => {
@@ -308,9 +326,10 @@ describe("ExternalLink", () => {
       );
 
       const link = screen.getByRole("link");
-      expect(link).toHaveStyle({
-        alignItems: "center",
-      });
+      expect(link).toHaveClass("nt-web-external-link-5c6e27-link-styles");
+      expect(externalLinkCss).toMatch(
+        /\.nt-web-external-link-5c6e27-link-styles\s*\{[^}]*align-items:\s*center/
+      );
     });
   });
 

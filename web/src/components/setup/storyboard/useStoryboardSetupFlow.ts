@@ -31,14 +31,14 @@ import type {
   StoryboardSetupStage
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useDirectScreenplay } from "../../../hooks/storyboard/useDirectScreenplay";
-import { useGenerateBeatSheet } from "../../../hooks/storyboard/useGenerateBeatSheet";
-import { useImportSource } from "../../../hooks/storyboard/useImportSource";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useDirectScreenplay } from "../../../editor_host/storyboard/useDirectScreenplay";
+import { useGenerateBeatSheet } from "../../../editor_host/storyboard/useGenerateBeatSheet";
+import { useImportSource } from "../../../editor_host/storyboard/useImportSource";
 import {
   cancelBoardDirecting,
   useBoardDirecting
-} from "../../../hooks/storyboard/directorRuns";
+} from "../../../editor_host/storyboard/directorRuns";
 import { openPageTab } from "../../workspace/openPageTab";
 import type { SetupFlowConfig, SetupStep } from "../types";
 import { BeatSheetStep } from "./BeatSheetStep";
@@ -46,7 +46,7 @@ import { GenreFooterControls, GenreStep } from "./GenreStep";
 import { EntitiesStep, type EntityCreation } from "./EntitiesStep";
 import { IdeaStep } from "./IdeaStep";
 import { ReviewStep } from "./ReviewStep";
-import { beatsFromShots } from "../../storyboard/beatSheetMentions";
+import { beatsFromShots } from "../../../editor_host/storyboard/beatSheetMentions";
 import {
   DEFAULT_SETUP_SHOT_COUNT,
   boardScreenplaySnapshot,
@@ -58,7 +58,7 @@ import {
 import {
   boardDirectionFingerprint,
   storyboardCreativeContextOf
-} from "../../../hooks/storyboard/directionFingerprint";
+} from "../../../editor_host/storyboard/directionFingerprint";
 import {
   productionAuthoringBlocker,
   productionBlockerText,

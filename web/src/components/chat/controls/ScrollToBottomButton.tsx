@@ -1,11 +1,12 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import { ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
 import {
   CircularActionButton,
   SPACING_PX,
   Z_INDEX
 } from "../../ui_primitives";
+import "./ScrollToBottomButton.css";
 
 interface ScrollToBottomButtonProps {
   isVisible: boolean;
@@ -38,13 +39,7 @@ export const ScrollToBottomButton: React.FC<ScrollToBottomButtonProps> = ({
       color="text.primary"
       isVisible={isVisible}
       opacity={isVisible ? 1 : 0}
-      className="scroll-to-bottom-button"
-      sx={{
-        border: 1,
-        borderColor: "divider",
-        boxShadow: (theme) =>
-          `0 4px 12px ${theme.vars.palette.c_scrim_soft}`
-      }}
+      className="scroll-to-bottom-button nt-web-scroll-to-bottom-button-d64bcf-sx-1"
     />
   );
 };

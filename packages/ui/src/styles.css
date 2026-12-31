@@ -1,0 +1,102 @@
+/* @nodetool-ai/ui canonical cascade order, tokens, and theme bridges.
+ * Source of truth: packages/ui/src/tokenSource.ts. */
+@layer reset, vendor, app, mui, nt.tokens, nt.stage, nt.components, nt.editors, nt.overrides;
+@import "./tokens.css";
+@import "./styles/layoutText.css";
+@import "./styles/surfacesFeedback.css";
+@import "./styles/controlParts.css";
+@import "./styles/overlaysPop.css";
+@import "./styles/dialogsTabs.css";
+@import "./styles/interactiveControls.css";
+@import "./styles/selectControls.css";
+@import "./styles/formInputs.css";
+@import "./styles/actionButtons.css";
+@import "./styles/compositeSurfaces.css";
+@import "./styles/specializedMedia.css";
+
+@layer nt.components {
+  /* Opt-in bridge mapping --nt-* tokens onto @nodetool-ai/canvas-stage --nt-canvas-* tokens.
+   * Keeps Layer FS independent of Layer F1 (Pi Roam never loads @nodetool-ai/ui). */
+  .nt-canvas-theme {
+    --nt-canvas-bg: var(--nt-color-bg);
+    --nt-canvas-surface: var(--nt-color-surface);
+    --nt-canvas-ink: var(--nt-color-text);
+    --nt-canvas-dot: var(--nt-color-text-secondary);
+    --nt-canvas-line: var(--nt-color-divider);
+    --nt-canvas-accent: var(--nt-color-primary);
+    --nt-canvas-focus: var(--nt-color-primary);
+    --nt-canvas-font-family: var(--nt-font-sans);
+    --nt-canvas-radius: var(--nt-radius-lg);
+    --nt-canvas-radius-sm: var(--nt-radius-xs);
+    --nt-canvas-space-sm: var(--nt-space-sm);
+    --nt-canvas-space-lg: var(--nt-space-lg);
+    --nt-canvas-handle-size: 10px;
+    --nt-canvas-shadow: var(--nt-shadow-sm);
+    --nt-canvas-note-font-size: var(--nt-font-size-body);
+    --nt-canvas-text-font-size: var(--nt-font-size-title);
+  }
+
+  /* Framework-free Material SVG icons (@nodetool-ai/ui/icons). */
+  .nt-icon {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    font-size: var(--nt-icon-size, 1em);
+    fill: currentColor;
+    flex-shrink: 0;
+    user-select: none;
+    vertical-align: middle;
+  }
+
+  .nt-icon--xs {
+    font-size: var(--nt-icon-size, var(--nt-icon-size-xs));
+  }
+
+  .nt-icon--sm {
+    font-size: var(--nt-icon-size, var(--nt-icon-size-sm));
+  }
+
+  .nt-icon--md {
+    font-size: var(--nt-icon-size, var(--nt-icon-size-md));
+  }
+
+  .nt-icon--lg {
+    font-size: var(--nt-icon-size, var(--nt-icon-size-lg));
+  }
+
+  .nt-icon--inherit {
+    font-size: var(--nt-icon-size, inherit);
+  }
+
+  .nt-icon--tone-primary {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-icon--tone-secondary {
+    color: var(--nt-color-secondary);
+  }
+
+  .nt-icon--tone-muted {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-icon--tone-disabled {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-icon--tone-error {
+    color: var(--nt-color-error);
+  }
+
+  .nt-icon--tone-warning {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-icon--tone-success {
+    color: var(--nt-color-success);
+  }
+
+  .nt-icon--tone-info {
+    color: var(--nt-color-info);
+  }
+}

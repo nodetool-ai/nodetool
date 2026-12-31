@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import InstallRuntimePackageDialog from "../InstallRuntimePackageDialog";
 import useRuntimePackagePromptStore from "../../../stores/RuntimePackagePromptStore";
 import useRuntimePackagesStore from "../../../stores/RuntimePackagesStore";
@@ -10,9 +9,9 @@ import useRuntimePackagesStore from "../../../stores/RuntimePackagesStore";
 const renderDialog = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <InstallRuntimePackageDialog />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

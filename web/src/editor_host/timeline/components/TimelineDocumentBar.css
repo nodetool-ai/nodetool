@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-timeline-doc-bar-assistant {
+    color: var(--nt-color-text-secondary);
+    background-color: transparent;
+  }
+
+  .nt-timeline-doc-bar-assistant:hover {
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-timeline-doc-bar-assistant[aria-pressed="true"],
+  .nt-timeline-doc-bar-assistant[aria-pressed="true"]:hover {
+    color: var(--nt-color-primary);
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-timeline-doc-bar-panels[data-has-selection="true"] {
+    color: var(--nt-color-primary);
+  }
+}

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useMemo } from "react";
 
 import { BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";

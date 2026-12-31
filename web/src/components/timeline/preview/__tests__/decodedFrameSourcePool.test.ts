@@ -8,9 +8,9 @@ import {
   MAX_OPEN_DECODERS,
   type DecodedSourceRequest,
   type OpenDecodedSource
-} from "../decodedFrameSourcePool";
-import { DecodedFrameSource, type FrameSampleSink } from "../DecodedFrameSource";
-import { decodeRejection } from "../../render/clipDecoder";
+} from "@nodetool-ai/timeline-editor/preview";
+import { DecodedFrameSource, type FrameSampleSink } from "@nodetool-ai/timeline-editor/preview";
+import { decodeRejection } from "@nodetool-ai/timeline-editor/render";
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));

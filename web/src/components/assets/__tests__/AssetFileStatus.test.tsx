@@ -2,11 +2,10 @@
  * The Missing and Linked badges, and Relink and Remove on a missing asset
  * (project folders PRD US7), through the real relink and delete hooks.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import AssetFileStatus from "../AssetFileStatus";
 import { useAssetStore } from "../../../stores/AssetStore";
 
@@ -47,9 +46,9 @@ function renderStatus(
   useAssetStore.setState({ queryClient });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetFileStatus asset={missing} {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

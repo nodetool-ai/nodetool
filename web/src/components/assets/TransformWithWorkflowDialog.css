@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-web-transform-with-workflow-dialog-594ae1-sx-1 {
+    width: 56px;
+    flex-shrink: 0;
+  }
+
+  .nt-web-transform-with-workflow-dialog-594ae1-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-transform-with-workflow-dialog-594ae1-sx-3 {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .nt-web-transform-with-workflow-dialog-594ae1-sx-4 {
+    flex: 1;
+  }
+
+  .nt-web-transform-with-workflow-dialog-594ae1-sx-5 {
+    display: grid;
+    gap: var(--nt-space-md);
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+
+  .nt-web-transform-with-workflow-dialog-594ae1-sx-6 {
+    padding-block: var(--nt-space-lg);
+  }
+
+  .nt-web-transform-with-workflow-dialog-594ae1-sx-7 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .transform-dialog-above-floating {
+    z-index: calc(var(--nt-z-modal) + 10);
+  }
+}

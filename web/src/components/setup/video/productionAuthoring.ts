@@ -5,7 +5,7 @@ import {
 import {
   productionRequirementsFrom,
   deterministicFingerprint
-} from "../../../hooks/storyboard/productionContext";
+} from "../../../editor_host/storyboard/productionContext";
 import type { PlanReviewField } from "../PlanReview";
 import type { TFunction } from "i18next";
 

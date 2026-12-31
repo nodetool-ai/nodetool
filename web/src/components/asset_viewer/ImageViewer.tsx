@@ -1,39 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import React, { useState, useEffect, useRef, MouseEventHandler, useCallback, memo, useMemo } from "react";
+import React, { useState, useEffect, useRef, MouseEventHandler, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Text, Z_INDEX } from "../ui_primitives";
+import { Text } from "../ui_primitives";
 import { Asset } from "../../stores/ApiTypes";
-import { getAlphaSurfaceBg } from "../../styles/AlphaSurface";
+import "./ImageViewer.css";
 
 interface ImageViewerProps {
   asset?: Asset;
   url?: string;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      width: "100%",
-      height: "calc(100% - 120px)",
-      overflow: "hidden",
-      margin: "0",
-      position: "relative",
-      zIndex: Z_INDEX.base,
-      pointerEvents: "auto"
-    },
-    ".image-info": {
-      position: "absolute",
-      bottom: "0",
-      right: theme.spacing(2),
-      zIndex: Z_INDEX.overlay,
-      color: theme.vars.palette.text.primary,
-      textShadow: `${theme.spacing(0, 0, 0.5)} ${theme.vars.palette.background.default}`,
-      textAlign: "right"
-    }
-  });
 
 /**
  * ImageViewer component, used to display an image viewer for a given asset.
@@ -42,9 +16,6 @@ const styles = (theme: Theme) =>
  */
 const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const viewerStyles = styles(theme);
-
   const imageRef = useRef<HTMLImageElement>(null);
   const [zoom, setZoom] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
@@ -175,28 +146,9 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
     setZoom(1);
   }, []);
 
-  const containerStyle = useMemo(() => ({
-    margin: "0",
-    height: "100%",
-    width: "100%",
-    top: "0",
-    display: "block" as const,
-    ...getAlphaSurfaceBg(theme)
-  }), [theme]);
-
-  const imageStyle = useMemo(() => ({
-    position: "absolute" as const,
-    transform: `translate(0px, 0px)`,
-    cursor: "grab" as const,
-    objectFit: "contain" as const,
-    width: "100%",
-    height: "100%"
-  }), []);
-
   return (
     <div
-      css={viewerStyles}
-      className="image-viewer"
+      className="image-viewer nt-web-image-viewer-c22357-styles"
       // A zoomed image pans under a finger, so the viewer's swipe leaves it.
       data-zoomed={zoom > 1}
     >
@@ -204,11 +156,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
         <div className="image-info">
           <Text
             size="small"
-            sx={{
-              color: "inherit",
-              textAlign: "inherit",
-              textShadow: "inherit"
-            }}
+            className="nt-web-image-viewer-c22357-sx-1"
           >
             {t("i18n-next68.assetViewer.imageViewer.dimensions", {
               width: imageWidth,
@@ -218,7 +166,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
         </div>
       )}
       <div
-        style={containerStyle}
+        className="image-viewer-surface"
         onMouseMove={handleMouseMove}
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
@@ -228,6 +176,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
       >
         <img
           ref={imageRef}
+          className="image-viewer-img"
           src={asset?.get_url || url}
           alt=""
           onLoad={() => {
@@ -236,7 +185,6 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
               setImageHeight(imageRef.current.naturalHeight);
             }
           }}
-          style={imageStyle}
         />
       </div>
     </div>

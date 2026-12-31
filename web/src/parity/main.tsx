@@ -5,18 +5,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { useColorScheme } from "@mui/material/styles";
 import { useEffect, type ReactElement } from "react";
 import { WorkflowManagerProvider } from "../contexts/WorkflowManagerContext";
 import TranslationProvider from "../contexts/TranslationProvider";
-import ThemeNodetool from "../components/themes/ThemeNodetool";
-import { ThemeRoot } from "../components/ui_primitives";
+import { ThemeRoot, useColorScheme } from "../components/ui_primitives";
 import { trpc } from "../trpc/client";
 import { createTrpcLinks } from "../trpc/links";
 import { MOUNTS, type ParityFixture, type ParityIntent, type ParityMount } from "./mounts";
-import "@xyflow/react/dist/style.css";
-import "../styles/vars.css";
-import "../styles/index.css";
+import "../styles/bootstrap.css";
 import "../styles/base.css";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
@@ -56,7 +52,7 @@ const parity = {
     return new Promise((resolve) => {
       root?.render(
         <MemoryRouter><trpc.Provider client={trpcClient} queryClient={queryClient}><QueryClientProvider client={queryClient}><WorkflowManagerProvider queryClient={queryClient}><TranslationProvider>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <Scheme scheme={scheme} onReady={() => resolve(mount.size)}>{mount.element}</Scheme>
           </ThemeRoot>
         </TranslationProvider></WorkflowManagerProvider></QueryClientProvider></trpc.Provider></MemoryRouter>

@@ -5,19 +5,34 @@
  * Tests rendering, accessibility, icon variants, sizes, tooltips, and styling.
  */
 
+import { ThemeRoot, ExternalLink } from "@nodetool-ai/ui";
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import { ExternalLink } from "../ExternalLink";
 import mockTheme from "../../../__mocks__/themeMock";
-import { asElement } from "../../../test-utils/doubles";
+
+const actionButtonsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/actionButtons.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("ExternalLink", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -167,9 +182,13 @@ describe("ExternalLink", () => {
       );
 
       const link = container.querySelector("a.external-link");
-      expect(link).toBeInTheDocument();
-      const styles = window.getComputedStyle(asElement(link));
-      expect(styles.fontSize).toBe(mockTheme.fontSizeSmaller);
+      expect(link).toHaveClass("nt-external-link", "nt-external-link--size-small");
+      expect(
+        cssRuleBody(actionButtonsCss, ".nt-external-link--size-small")
+      ).toContain("font-size: var(--nt-font-size-caption)");
+      expect(uiTokensCss).toContain(
+        `--nt-font-size-caption: ${mockTheme.fontSizeSmaller};`
+      );
     });
 
     it("renders with medium size (default)", () => {
@@ -180,9 +199,13 @@ describe("ExternalLink", () => {
       );
 
       const link = container.querySelector("a.external-link");
-      expect(link).toBeInTheDocument();
-      const styles = window.getComputedStyle(asElement(link));
-      expect(styles.fontSize).toBe(mockTheme.fontSizeSmall);
+      expect(link).toHaveClass("nt-external-link", "nt-external-link--size-medium");
+      expect(
+        cssRuleBody(actionButtonsCss, ".nt-external-link--size-medium")
+      ).toContain("font-size: var(--nt-font-size-label)");
+      expect(uiTokensCss).toContain(
+        `--nt-font-size-label: ${mockTheme.fontSizeSmall};`
+      );
     });
 
     it("renders with large size", () => {
@@ -193,9 +216,13 @@ describe("ExternalLink", () => {
       );
 
       const link = container.querySelector("a.external-link");
-      expect(link).toBeInTheDocument();
-      const styles = window.getComputedStyle(asElement(link));
-      expect(styles.fontSize).toBe(mockTheme.fontSizeNormal);
+      expect(link).toHaveClass("nt-external-link", "nt-external-link--size-large");
+      expect(
+        cssRuleBody(actionButtonsCss, ".nt-external-link--size-large")
+      ).toContain("font-size: var(--nt-font-size-body)");
+      expect(uiTokensCss).toContain(
+        `--nt-font-size-body: ${mockTheme.fontSizeNormal};`
+      );
     });
 
     it("defaults to medium size when size is not specified", () => {
@@ -204,21 +231,17 @@ describe("ExternalLink", () => {
       );
 
       const link = container.querySelector("a.external-link");
-      expect(link).toBeInTheDocument();
-      const styles = window.getComputedStyle(asElement(link));
-      expect(styles.fontSize).toBe(mockTheme.fontSizeSmall);
+      expect(link).toHaveClass("nt-external-link", "nt-external-link--size-medium");
     });
   });
 
   describe("Tooltip", () => {
     it("renders without tooltip by default", () => {
-      const { container } = renderWithTheme(
+      renderWithTheme(
         <ExternalLink href="https://example.com">Link without tooltip</ExternalLink>
       );
 
-      // Should not have tooltip wrapper
-      const tooltip = container.querySelector(".MuiTooltip-popper");
-      expect(tooltip).not.toBeInTheDocument();
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     });
 
     it("renders with tooltip when tooltip prop is provided", () => {
@@ -315,10 +338,10 @@ describe("ExternalLink", () => {
       );
 
       const link = container.querySelector("a.external-link");
-      if (link) {
-        const styles = window.getComputedStyle(link);
-        expect(styles.textDecoration).toBe("none");
-      }
+      expect(link).toHaveClass("nt-external-link");
+      expect(cssRuleBody(actionButtonsCss, ".nt-external-link")).toContain(
+        "text-decoration: none"
+      );
     });
 
     it("displays as inline-flex", () => {
@@ -327,10 +350,10 @@ describe("ExternalLink", () => {
       );
 
       const link = container.querySelector("a.external-link");
-      if (link) {
-        const styles = window.getComputedStyle(link);
-        expect(styles.display).toBe("inline-flex");
-      }
+      expect(link).toHaveClass("nt-external-link");
+      expect(cssRuleBody(actionButtonsCss, ".nt-external-link")).toContain(
+        "display: inline-flex"
+      );
     });
 
     it("aligns items center", () => {
@@ -339,10 +362,10 @@ describe("ExternalLink", () => {
       );
 
       const link = container.querySelector("a.external-link");
-      if (link) {
-        const styles = window.getComputedStyle(link);
-        expect(styles.alignItems).toBe("center");
-      }
+      expect(link).toHaveClass("nt-external-link");
+      expect(cssRuleBody(actionButtonsCss, ".nt-external-link")).toContain(
+        "align-items: center"
+      );
     });
   });
 
@@ -453,11 +476,7 @@ describe("ExternalLink", () => {
 
       const link = container.querySelector("a.external-link");
       expect(link).toBeInTheDocument();
-
-      if (link) {
-        const styles = window.getComputedStyle(link);
-        expect(styles.fontSize).toBe(mockTheme.fontSizeSmaller);
-      }
+      expect(link).toHaveClass("nt-external-link", "nt-external-link--size-small");
     });
 
     it("renders large link without icon", () => {

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Grid over a bound collection: every member is a tile, and picking one sets
  * the binding's `ResourceRef` — the same selection a `ResourcePicker` makes,
@@ -10,23 +9,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  AutoGrid,
-  Box,
-  Caption,
-  EmptyState,
-  FlexColumn,
-  Label,
-  LoadingSpinner,
-  TruncatedText,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY,
-  selectableTileStyles
-} from "../../ui_primitives";
+import { AutoGrid, Box, Caption, EmptyState, FlexColumn, Label, LoadingSpinner, TruncatedText, SPACING } from "../../ui_primitives";
 import { trpc } from "../../../trpc/client";
 import { useImageThumbnail } from "../../../hooks/useImageThumbnail";
 import { useBoundResource, type ResourceItem } from "./useBoundResource";
+import "./ResourceGalleryWidget.css";
 
 interface ResourceGalleryProps {
   /** Puck injects the placed widget's id. */
@@ -61,12 +48,7 @@ const AssetThumbnail: React.FC<{ id: string; enabled: boolean }> = ({
   if (!src) {
     return (
       <Box
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          borderRadius: BORDER_RADIUS.sm,
-          backgroundColor: "action.hover"
-        }}
+        className="nt-web-resource-gallery-widget-a9da8f-sx-1"
       />
     );
   }
@@ -75,13 +57,7 @@ const AssetThumbnail: React.FC<{ id: string; enabled: boolean }> = ({
       component="img"
       src={src}
       alt=""
-      sx={{
-        flex: 1,
-        minHeight: 0,
-        width: "100%",
-        objectFit: "cover",
-        borderRadius: BORDER_RADIUS.sm
-      }}
+      className="nt-web-resource-gallery-widget-a9da8f-sx-2"
     />
   );
 };
@@ -115,16 +91,13 @@ const GalleryTile: React.FC<TileProps> = ({
     onClick={onSelect}
     onFocus={onFocus}
     gap={SPACING.xs}
-    sx={(theme) => ({
-      height: size,
-      p: SPACING.xs,
-      cursor: "pointer",
-      ...selectableTileStyles(theme, { selected })
-    })}
+    data-selected={selected ? "true" : undefined}
+    className="nt-resource-gallery-tile"
+    style={{ height: size }}
   >
     {isAsset ? <AssetThumbnail id={item.ref.id} enabled /> : null}
     <TruncatedText
-      sx={{ ...TYPOGRAPHY.sans.label, color: "text.primary" }}
+      className="nt-web-resource-gallery-widget-a9da8f-sx-3"
       title={item.name}
     >
       {item.name}
@@ -237,7 +210,7 @@ export const ResourceGalleryWidget: React.FC<ResourceGalleryProps> = ({
           aria-label={title}
           aria-disabled={disabled || undefined}
           onKeyDown={onKeyDown}
-          sx={{ width: "100%" }}
+          className="nt-web-resource-gallery-widget-a9da8f-sx-4"
         >
           <AutoGrid minItemWidth={tileSize ?? TILE_SIZE} gap={SPACING.sm}>
             {items.map((item, index) => (

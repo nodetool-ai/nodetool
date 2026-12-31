@@ -13,9 +13,8 @@
  */
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
-import mockTheme from "../../__mocks__/themeMock";
 import OpenMenu from "./OpenMenu";
 
 /** Set by a suite that renders the storyboard submenu; undefined otherwise. */
@@ -56,7 +55,7 @@ export const mockOpenMenu = {
   createSkill: jest.fn()
 };
 
-jest.mock("../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboards", () => ({
   useCreateStoryboard: () => ({ mutateAsync: mockOpenMenu.createStoryboard }),
   useExampleStoryboards: (enabled?: boolean) => ({
     data: enabled === false ? undefined : mockExampleStoryboards.value,
@@ -115,11 +114,11 @@ jest.mock("../../hooks/useApplications", () => ({
   useCreateApplication: () => ({ mutateAsync: mockOpenMenu.createApplication })
 }));
 
-jest.mock("../../hooks/script/useScripts", () => ({
+jest.mock("../../editor_host/script/useScripts", () => ({
   useCreateScript: () => ({ mutateAsync: mockOpenMenu.createScript })
 }));
 
-jest.mock("../../hooks/jsScript/useJsScripts", () => ({
+jest.mock("../../editor_host/jsScript/useJsScripts", () => ({
   useCreateJsScript: () => ({ mutateAsync: mockOpenMenu.createJsScript })
 }));
 
@@ -133,8 +132,8 @@ jest.mock("../../lib/newDocumentId", () => ({
 
 export const renderOpenMenu = (onClose: () => void = jest.fn()): void => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OpenMenu anchorEl={document.body} open onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };

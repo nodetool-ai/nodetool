@@ -7,22 +7,15 @@ import React from "react";
 import { act, renderHook } from "@testing-library/react";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
+import { createMemoryStepPatternLibrary } from "@nodetool-ai/timeline/ops";
 import type { StepRow, TimelineClip } from "@nodetool-ai/timeline";
 
-import { TimelineProvider, createTimelineInstance } from "../../../../stores/timeline/TimelineInstance";
-import { useStepPatternOps } from "../useStepPatternOps";
+import { TimelineProvider, createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
+import { useStepPatternOps } from "@nodetool-ai/timeline-editor/midi";
 
-type SlowGlobal = { __slowList?: Promise<never[]> };
-
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({
-    list: () => (globalThis as SlowGlobal).__slowList ?? Promise.resolve([]),
-    save: async () => ({ id: "u1" })
-  })
-}));
 
 function makeInstance() {
-  const instance = createTimelineInstance();
+  const instance = createTimelineInstance({ stepPatternLibrary: createMemoryStepPatternLibrary() });
   const track = makeTrack({ type: "midi", name: "Keys", instrument: DEFAULT_MIDI_INSTRUMENT });
   const rows = [60, 64].map((pitch) => ({ id: `n${pitch}`, assignment: { type: "note", pitch } })) as StepRow[];
   const clip = { id: "c", trackId: track.id, name: "P", startMs: 0, durationMs: 2000, inPointMs: 0, mediaType: "midi", sourceType: "imported", status: "generated", locked: false, versions: [], pattern: normalizePattern({ lengthSteps: 16, rows }) } as TimelineClip;
@@ -40,23 +33,20 @@ const stepOn = (instance: ReturnType<typeof createTimelineInstance>, row: string
   instance.doc.getState().clips[0]!.pattern!.rows.find((r) => r.id === row)!.steps[0]?.on;
 
 describe("F55: a slow run never overwrites a later edit", () => {
-  afterEach(() => {
-    delete (globalThis as SlowGlobal).__slowList;
-  });
-
   it("serializes runs from two hooks on one document", async () => {
     const instance = makeInstance();
     const lane = hookOn(instance);
     const editor = hookOn(instance);
     await act(async () => {
       let release: (v: never[]) => void = () => {};
-      (globalThis as SlowGlobal).__slowList = new Promise((r) => { release = r; });
+      const blocked = new Promise<never[]>((resolve) => { release = resolve; });
+      const list = jest.spyOn(instance.services.stepPatternLibrary!, "list").mockReturnValueOnce(blocked);
       const slow = lane.current.run([
         { op: "list_step_patterns" },
         { op: "set_steps", clipId: "c", row: "n60", steps: [1], values: { on: true } }
       ]);
       await new Promise((r) => setTimeout(r, 0));
-      delete (globalThis as SlowGlobal).__slowList;
+      expect(list).toHaveBeenCalled();
       const edit = editor.current.run([{ op: "set_steps", clipId: "c", row: "n64", steps: [1], values: { on: true } }]);
       await new Promise((r) => setTimeout(r, 0));
       release([]);
@@ -71,13 +61,14 @@ describe("F55: a slow run never overwrites a later edit", () => {
     const lane = hookOn(instance);
     await act(async () => {
       let release: (v: never[]) => void = () => {};
-      (globalThis as SlowGlobal).__slowList = new Promise((r) => { release = r; });
+      const blocked = new Promise<never[]>((resolve) => { release = resolve; });
+      const list = jest.spyOn(instance.services.stepPatternLibrary!, "list").mockReturnValueOnce(blocked);
       const slow = lane.current.run([
         { op: "list_step_patterns" },
         { op: "set_steps", clipId: "c", row: "n60", steps: [1], values: { on: true } }
       ]);
       await new Promise((r) => setTimeout(r, 0));
-      delete (globalThis as SlowGlobal).__slowList;
+      expect(list).toHaveBeenCalled();
       const s = instance.doc.getState();
       instance.doc.setState({ clips: s.clips.map((c) => ({ ...c, name: "Renamed" })) });
       release([]);

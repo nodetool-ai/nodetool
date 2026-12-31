@@ -26,8 +26,7 @@ import {
   type Rect
 } from "./layout";
 import type { CanvasItem, CanvasRelationship, TakeItem } from "./types";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { markTake } from "../../stores/storyboard/takeActions";
+import { getCanvasStoryboardStore, getCreativeCanvasHost } from "./creativeCanvasHost";
 
 type Store = StoreApi<CreativeCanvasState>;
 
@@ -152,7 +151,7 @@ export const showTakes = (
   shotId: string
 ): string[] => {
   const shot = clipOwnerOf(
-    useStoryboardStore.getState().getBoard(boardId)?.shots ?? [],
+    getCanvasStoryboardStore().getState().getBoard(boardId)?.shots ?? [],
     shotId
   );
   if (!shot) {
@@ -238,20 +237,30 @@ export const TAKE_PICTURE_ATTRIBUTE = "data-take-picture";
 
 /**
  * A stroke of the canvas pen over a take card is a note on the moment that is
- * showing. Points are screen coordinates. Returns the note's id, or null when
- * the stroke missed the picture.
+ * showing. Points are screen coordinates. `root` scopes the DOM lookup to the
+ * active canvas stage so an inactive mounted workspace tab with a copied take
+ * id is never paused or sampled. Returns the note's id, or null when the
+ * stroke missed the picture.
  */
 export const strokeOnTake = (
   item: TakeItem,
-  points: readonly [number, number][]
+  points: readonly [number, number][],
+  root: ParentNode | null = document
 ): string | null => {
-  const shot = useStoryboardStore
+  if (!root) {
+    return null;
+  }
+  const shot = getCanvasStoryboardStore()
     .getState()
     .getBoard(item.storyboardId)
     ?.shots.find((candidate) => candidate.id === item.shotId);
   const assetId = shownTake(item, shot)?.version.asset_id;
-  const picture = document.querySelector(
-    `[${TAKE_PICTURE_ATTRIBUTE}="${item.id}"]`
+  const escapedId =
+    typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape(item.id)
+      : item.id.replace(/["\\]/g, "\\$&");
+  const picture = root.querySelector(
+    `[${TAKE_PICTURE_ATTRIBUTE}="${escapedId}"]`
   );
   const video = picture?.querySelector("video");
   if (!assetId || !picture || !video) {
@@ -271,7 +280,7 @@ export const strokeOnTake = (
     return null;
   }
   video.pause();
-  return markTake(
+  return getCreativeCanvasHost().markTake(
     { boardId: item.storyboardId, shotId: item.shotId },
     assetId,
     video.currentTime,

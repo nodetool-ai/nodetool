@@ -1,9 +1,8 @@
 /** The design review's Re-design, when there is no model to write with. */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppSpec } from "../../../../utils/applicationBuild";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { AppReviewStep } from "../ReviewStep";
 
 const SPEC = {
@@ -16,7 +15,7 @@ const SPEC = {
 
 const renderStep = (redesignBlockedReason?: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppReviewStep
         spec={SPEC}
         onSpecChange={jest.fn()}
@@ -26,7 +25,7 @@ const renderStep = (redesignBlockedReason?: string) =>
         onCancelRedesign={jest.fn()}
         error={null}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("AppReviewStep Re-design", () => {

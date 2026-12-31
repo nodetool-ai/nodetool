@@ -1,24 +1,14 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import GlobalSearchResults from "../../../components/assets/GlobalSearchResults";
 import { AssetWithPath } from "../../../stores/ApiTypes";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../stores/BASE_URL", () => ({
   BASE_URL: "http://localhost:7777"
 }));
-
-// MUI Tooltip can access theme vars; keep Tooltip pass-through
-jest.mock("@mui/material", () => {
-  const actual = jest.requireActual("@mui/material");
-  return {
-    ...actual,
-    Tooltip: ({ children }: React.PropsWithChildren) => <>{children}</>
-  };
-});
 
 // Mock the stores and hooks
 jest.mock("../../../hooks/assets/useAssetSelection", () => ({
@@ -30,11 +20,6 @@ jest.mock("../../../hooks/assets/useAssetSelection", () => ({
 
 jest.mock("../../../config/IconForType", () => ({
   IconForType: () => <div>Icon</div>
-}));
-
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => mockTheme
 }));
 
 jest.mock("../../../stores/ContextMenuStore", () => ({
@@ -88,7 +73,7 @@ jest.mock("../../../stores/AssetGridStore", () => ({
 }));
 
 const renderWithTheme = (component: React.ReactElement) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("GlobalSearchResults - Stability", () => {

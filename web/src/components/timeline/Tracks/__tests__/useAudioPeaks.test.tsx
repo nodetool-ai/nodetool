@@ -1,11 +1,11 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
+import { renderHook } from "../../../../test-utils/renderTimeline";
 
 import { restFetch } from "../../../../lib/rest-fetch";
 import {
   FULL_ASSET_PEAK_COUNT,
-  resetAudioPeaksCache,
   useAudioPeaks
-} from "../useAudioPeaks";
+} from "@nodetool-ai/timeline-editor/tracks";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
@@ -25,7 +25,6 @@ describe("useAudioPeaks", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
-    resetAudioPeaksCache();
     mockedRestFetch.mockReset();
     // The audio file itself must never be fetched.
     global.fetch = jest.fn(() => {
@@ -49,14 +48,14 @@ describe("useAudioPeaks", () => {
     expect(result.current.peaks).toBeInstanceOf(Float32Array);
     expect(result.current.durationMs).toBe(3000);
     expect(mockedRestFetch).toHaveBeenCalledWith(
-      `/api/assets/asset-1/peaks?count=${FULL_ASSET_PEAK_COUNT}`
+      `/api/assets/asset-1/peaks?count=${FULL_ASSET_PEAK_COUNT}`, { signal: undefined }
     );
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it("shares one request between clips on the same media URL", async () => {
     mockedRestFetch.mockResolvedValue(peaksResponse([0.25], 1000));
-    const url = "/api/storage/u/asset-1.wav";
+    const url = "/api/storage/u/asset-2.wav";
 
     const first = renderHook(() => useAudioPeaks("asset-1", url));
     const second = renderHook(() => useAudioPeaks("asset-1", url));
@@ -95,7 +94,7 @@ describe("useAudioPeaks", () => {
     );
     expect(mockedRestFetch).not.toHaveBeenCalled();
 
-    rerender({ url: "/api/storage/u/asset-1.wav" });
+    rerender({ url: "/api/storage/u/asset-1.wav?v=offline" });
     await waitFor(() => expect(mockedRestFetch).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(warn).toHaveBeenCalled());
     expect(result.current).toEqual({ peaks: null, durationMs: null });

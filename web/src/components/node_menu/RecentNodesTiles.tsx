@@ -1,13 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { ConfirmDialog, Tooltip, Text, ToolbarIconButton, thinScrollbarStyles, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, EYEBROW } from "../ui_primitives";
-import ClearIcon from "@mui/icons-material/Clear";
+import { ConfirmDialog, Tooltip, Text, ToolbarIconButton } from "../ui_primitives";
+import { ClearIcon } from "@nodetool-ai/ui/icons";
 import { NOTIFICATION_TIMEOUT_MEDIUM } from "../../config/constants";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import useMetadataStore from "../../stores/MetadataStore";
@@ -18,143 +14,14 @@ import { useRecentNodesStore } from "../../stores/RecentNodesStore";
 import { QUICK_ACTION_BUTTONS } from "./QuickActionTiles.constants";
 import { colorForType } from "../../config/data_types";
 import { IconForType } from "../../config/IconForType";
+import "./RecentNodesTiles.css";
 
 const QUICK_ACTION_NODE_TYPES = new Set<string>(
   QUICK_ACTION_BUTTONS.map((action) => action.nodeType)
 );
 
-const tileStyles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      width: "100%",
-      height: "fit-content",
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.md)}`,
-      boxSizing: "border-box"
-    },
-    ".tiles-header": {
-      marginBottom: getSpacingPx(SPACING.xs),
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: `0 ${getSpacingPx(SPACING.xs)}`,
-      "& h5": {
-        margin: 0,
-        ...EYEBROW,
-        color: theme.vars.palette.text.secondary,
-        opacity: 0.8,
-        display: "flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.md)
-      }
-    },
-    ".tiles-container": {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(116px, 1fr))",
-      gridAutoRows: "1fr",
-      gap: getSpacingPx(SPACING.sm),
-      alignContent: "start",
-      overflowY: "auto",
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.micro)}`,
-      ...thinScrollbarStyles(theme),
-    },
-    ".recent-tile": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.sm)}`,
-      borderRadius: BORDER_RADIUS.xl,
-      cursor: "pointer",
-      position: "relative",
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: `all ${MOTION.slow}`,
-      minHeight: "46px",
-      background: theme.vars.palette.background.paper,
-      "&::before": {
-        content: '""',
-        position: "absolute",
-        inset: 0,
-        borderRadius: "inherit",
-        background:
-          `linear-gradient(180deg, ${theme.vars.palette.c_overlay}, transparent 80%)`,
-        opacity: 0,
-        transition: `opacity ${MOTION.slow}`,
-        pointerEvents: "none"
-      },
-      "&:hover": {
-        transform: "translateY(-3px)",
-        borderColor: theme.vars.palette.primary.main,
-        background: theme.vars.palette.action.hover,
-        boxShadow: "none",
-        "&::before": {
-          opacity: 1
-        },
-        "& .tile-icon": {
-          transform: "scale(1.1)"
-        },
-        "& .tile-label": {
-          opacity: 1
-        }
-      },
-      "&:active": {
-        transform: "scale(0.97) translateY(0)",
-        transition: `all ${MOTION.fast}`
-      }
-    },
-    ".tile-icon": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      marginBottom: getSpacingPx(SPACING.xs),
-      transition: `transform ${MOTION.slow}`,
-      "& svg": {
-        fontSize: "var(--fontSizeBig)",
-        filter: "none",
-        [theme.getColorSchemeSelector("dark")]: {
-          filter: `drop-shadow(0 3px 5px ${theme.vars.palette.c_scrim_soft})`
-        }
-      }
-    },
-    ".tile-label": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      textAlign: "center",
-      lineHeight: 1.3,
-      color: theme.vars.palette.text.primary,
-      opacity: 0.9,
-      transition: `opacity ${MOTION.slow}`,
-      maxWidth: "100%",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical"
-    },
-    ".empty-state": {
-      padding: getSpacingPx(SPACING.xl),
-      textAlign: "center",
-      color: theme.vars.palette.text.secondary,
-      fontSize: "var(--fontSizeNormal)",
-      opacity: 0.6
-    },
-    ".clear-button": {
-      padding: getSpacingPx(SPACING.xs),
-      minWidth: 0,
-      color: theme.vars.palette.text.secondary,
-      "&:hover": {
-        color: theme.vars.palette.text.primary,
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    }
-  });
-
 const RecentNodesTiles = memo(function RecentNodesTiles() {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const memoizedStyles = useMemo(() => tileStyles(theme), [theme]);
 
   const { recentNodes, clearRecentNodes } = useRecentNodesStore(
     useShallow((state) => ({
@@ -274,7 +141,7 @@ const RecentNodesTiles = memo(function RecentNodesTiles() {
   }
 
   return (
-    <div css={memoizedStyles}>
+    <div className="nt-recent-nodes-tiles">
       <div className="tiles-header">
         <Text size="normal" weight={600}>{t("i18n-next50-node-menu.recent.title")}</Text>
         <ToolbarIconButton
@@ -301,13 +168,7 @@ const RecentNodesTiles = memo(function RecentNodesTiles() {
               title={
                 <div>
                   <div>{nodeType}</div>
-                  <div
-                    style={{
-                      fontSize: "var(--fontSizeSmaller)",
-                      opacity: 0.75,
-                      marginTop: getSpacingPx(SPACING.xs)
-                    }}
-                  >
+                  <div className="nt-recent-nodes-tooltip-hint">
                     {t("i18n-next50-node-menu.common.placeHint")}
                   </div>
                 </div>

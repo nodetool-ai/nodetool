@@ -1,0 +1,94 @@
+@layer nt.editors {
+  .nt-web-review-step-192ef5-sx-1 {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr) auto;
+    column-gap: var(--nt-space-lg);
+    row-gap: var(--nt-space-sm);
+    align-items: start;
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+
+  .nt-web-review-step-192ef5-sx-1:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-review-step-192ef5-sx-1 .review-line-actions {
+    opacity: 0;
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+
+  .nt-web-review-step-192ef5-sx-1:hover .review-line-actions,
+  .nt-web-review-step-192ef5-sx-1:focus-within .review-line-actions {
+    opacity: 1;
+  }
+
+  @container script-review (max-width: 560px) {
+    .nt-web-review-step-192ef5-sx-1 {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .nt-web-review-step-192ef5-sx-1 > .review-line-speaker {
+      grid-column: 1 / 2;
+    }
+
+    .nt-web-review-step-192ef5-sx-1 > .review-line-words {
+      grid-column: 1 / 3;
+    }
+
+    .nt-web-review-step-192ef5-sx-1 > .review-line-actions {
+      grid-column: 2 / 3;
+      grid-row: 1;
+    }
+  }
+
+  .nt-web-review-step-192ef5-sx-2 {
+    min-width: 0;
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-review-step-192ef5-sx-3 {
+    min-width: 0;
+  }
+
+  .nt-web-review-step-192ef5-sx-4 {
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-review-step-192ef5-sx-5 {
+    container-type: inline-size;
+    container-name: script-review;
+  }
+
+  .nt-web-review-step-192ef5-sx-6 {
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-web-review-step-192ef5-sx-7 {
+    padding-inline: var(--nt-space-md);
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-review-step-192ef5-sx-8 {
+    width: 100%;
+    max-width: 880px;
+  }
+
+  .nt-web-review-step-192ef5-sx-9 {
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-script-review-model-picker {
+    width: 240px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-review-step-192ef5-sx-1,
+.nt-web-review-step-192ef5-sx-1 .review-line-actions {
+      transition: none;
+    }
+  }
+}

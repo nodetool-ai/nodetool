@@ -1,37 +1,35 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import HistoryIcon from "@mui/icons-material/History";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import TuneIcon from "@mui/icons-material/Tune";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import { Box } from "../components/ui_primitives/Box";
+import { AddOutlinedIcon as AddIcon, AutoAwesomeOutlinedIcon, HistoryIcon, MovieOutlinedIcon, TuneIcon, ImageOutlinedIcon } from "@nodetool-ai/ui/icons";
+import {
+  Box,
+  Caption,
+  Chip,
+  CollapsibleSection,
+  Divider,
+  EmptyState,
+  FieldDensityContext,
+  FlexColumn,
+  FlexRow,
+  InspectorFieldRow,
+  InspectorSelect,
+  InspectorToggleRow,
+  InspectorValueInput,
+  LabeledSwitch,
+  ListGroup,
+  ListItemRow,
+  PanelHeader,
+  SectionHeader,
+  SelectField,
+  TabGroup,
+  Text,
+  TextInput,
+  ToolbarIconButton
+} from "@nodetool-ai/ui";
 import { BORDER_RADIUS } from "../components/ui_primitives/tokens";
-import { Button } from "../components/ui_primitives/muiReexports";
-import { Caption } from "../components/ui_primitives/Caption";
-import { Chip } from "../components/ui_primitives/Chip";
-import { CollapsibleSection } from "../components/ui_primitives/CollapsibleSection";
-import { Divider } from "../components/ui_primitives/Divider";
-import { EmptyState } from "../components/ui_primitives/EmptyState";
-import { FieldDensityContext } from "../components/ui_primitives/fieldDensity";
-import { FlexColumn } from "../components/ui_primitives/FlexColumn";
-import { FlexRow } from "../components/ui_primitives/FlexRow";
-import { InspectorFieldRow } from "../components/ui_primitives/InspectorFieldRow";
-import { InspectorSelect } from "../components/ui_primitives/InspectorSelect";
-import { InspectorToggleRow } from "../components/ui_primitives/InspectorToggleRow";
-import { InspectorValueInput } from "../components/ui_primitives/InspectorValueInput";
-import { LabeledSwitch } from "../components/ui_primitives/LabeledSwitch";
-import { ListGroup, ListItemRow } from "../components/ui_primitives/ListGroup";
-import { PanelHeader } from "../components/ui_primitives/PanelHeader";
+import { EditorButton } from "../components/ui_primitives";
 import { SearchInput } from "../components/ui_primitives/SearchInput";
-import { SectionHeader } from "../components/ui_primitives/SectionHeader";
-import { SelectField } from "../components/ui_primitives/SelectField";
-import { TabGroup } from "../components/ui_primitives/TabGroup";
-import { Text } from "../components/ui_primitives/Text";
-import { TextInput } from "../components/ui_primitives/TextInput";
-import { ToolbarIconButton } from "../components/ui_primitives/ToolbarIconButton";
 
 /**
  * Typical panels composed from primitives only. Each story is a docked side
@@ -44,13 +42,12 @@ const PANEL_HEIGHT = 960;
 
 const PanelFrame = ({ children }: { children: ReactNode }) => (
   <FlexColumn
-    sx={{
+    style={{
       width: PANEL_WIDTH,
       height: PANEL_HEIGHT,
       overflow: "hidden",
-      bgcolor: "background.paper",
-      border: 1,
-      borderColor: "divider"
+      backgroundColor: "var(--nt-color-surface)",
+      border: "1px solid var(--nt-color-divider)"
     }}
   >
     {children}
@@ -58,7 +55,7 @@ const PanelFrame = ({ children }: { children: ReactNode }) => (
 );
 
 const PanelBody = ({ children }: { children: ReactNode }) => (
-  <FlexColumn gap={3} sx={{ flex: "1 1 auto", overflowY: "auto", px: 3, py: 2 }}>
+  <FlexColumn gap={3} style={{ flex: "1 1 auto", overflowY: "auto", paddingInline: 12, paddingBlock: 8 }}>
     {children}
   </FlexColumn>
 );
@@ -103,7 +100,7 @@ const GenerateAction = ({
   hint: string;
 }) => (
   <FlexColumn gap={1}>
-    <Button
+    <EditorButton
       fullWidth
       size="small"
       variant="contained"
@@ -112,7 +109,7 @@ const GenerateAction = ({
       startIcon={<AutoAwesomeOutlinedIcon />}
     >
       {label}
-    </Button>
+    </EditorButton>
     <FlexRow justify="space-between">
       <Caption color="secondary">{ready ? "" : hint}</Caption>
       <Caption color="secondary">≈ {cost}</Caption>
@@ -168,7 +165,7 @@ const InspectorPanel = () => {
                 size="small"
                 color="secondary"
                 compact
-                sx={{ borderRadius: BORDER_RADIUS.md }}
+                style={{ borderRadius: BORDER_RADIUS.md }}
               />
             </FlexRow>
           </FlexColumn>
@@ -230,7 +227,7 @@ const InspectorPanel = () => {
                 size="small"
               />
               <FlexRow gap={2} align="flex-start">
-                <Box sx={{ flex: "1 1 0", minWidth: 0 }}>
+                <Box style={{ flex: "1 1 0", minWidth: 0 }}>
                   <SelectField
                     label="Extend from"
                     value={extendFrom}
@@ -239,7 +236,7 @@ const InspectorPanel = () => {
                     size="small"
                   />
                 </Box>
-                <Box sx={{ flex: "1 1 0", minWidth: 0 }}>
+                <Box style={{ flex: "1 1 0", minWidth: 0 }}>
                   <TextInput label="Seconds to add" defaultValue="3" type="number" size="small" />
                 </Box>
               </FlexRow>
@@ -300,12 +297,12 @@ const ListPanel = ({ empty }: { empty: boolean }) => {
         actions={<ToolbarIconButton icon={<AddIcon />} tooltip="Save version" size="small" />}
         onClose={() => undefined}
       />
-      <FlexColumn gap={2} sx={{ flex: "1 1 auto", minHeight: 0, px: 3, py: 2 }}>
+      <FlexColumn gap={2} style={{ flex: "1 1 auto", minHeight: 0, paddingInline: 12, paddingBlock: 8 }}>
         {!empty && (
           <SearchInput value={query} onChange={setQuery} placeholder="Search versions" size="small" fullWidth />
         )}
         {items.length > 0 ? (
-          <ListGroup compact flush sx={{ overflowY: "auto" }}>
+          <ListGroup compact flush style={{ overflowY: "auto" }}>
             {items.map((v) => (
               <ListItemRow
                 key={v.id}
@@ -348,7 +345,7 @@ const SettingsGroup = ({ title, children }: { title: string; children: ReactNode
     <SectionHeader title={title} size="small" />
     <FlexColumn
       gap={2}
-      sx={{ p: 3, border: 1, borderColor: "divider", borderRadius: "var(--rounded-lg)" }}
+      style={{ padding: 12, border: "1px solid var(--nt-color-divider)", borderRadius: "var(--rounded-lg)" }}
     >
       {children}
     </FlexColumn>
@@ -419,7 +416,7 @@ const SettingsPanel = () => {
                 <Caption color="secondary">1.4 GB on disk</Caption>
               </FlexColumn>
             </FlexRow>
-            <Button size="small" variant="outlined">Clear</Button>
+            <EditorButton size="small" variant="outlined">Clear</EditorButton>
           </FlexRow>
         </SettingsGroup>
       </PanelBody>

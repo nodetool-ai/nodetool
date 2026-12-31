@@ -4,11 +4,7 @@ import { gameAssetBinding, gameBehavior, gameDocument, gameEntity, gameRenderEff
 import { gameParticles } from "@nodetool-ai/protocol";
 import { validateGame, type GameDocumentOp, type GameValidationIssue } from "@nodetool-ai/game-runtime";
 
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import CodeIcon from "@mui/icons-material/Code";
+import { AddOutlinedIcon as AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, CloseOutlinedIcon as CloseIcon, CodeIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, Divider, FieldDensityContext, FieldError, FlexColumn, InspectorFieldRow, InspectorSection, InspectorSelect, SPACING, TabGroup, Text, TextInput } from "../../../ui_primitives";
 import SchemaFields from "../../inspector/SchemaFields";
@@ -20,6 +16,7 @@ import ScriptParamsEditor from "../../inspector/editors/ScriptParamsEditor";
 import { gameSchemaFields, schemaVariant } from "../../inspector/schemaForm";
 
 import { parentCandidates, reparentTransform } from "../../viewport2d/viewportGeometry";
+import "./GameInspector.css";
 
 interface GameInspectorProps {
   document: GameDocument;
@@ -155,15 +152,15 @@ export default function GameInspector({ document, activeSceneId, selectedIds, is
   const inspectedName = tab === "game" ? t("i18n-cont-game-06.inspector.gameSettings") : entity?.name || entity?.id || scene?.name || t("i18n-cont-game-06.inspector.scene");
   const inspectedId = tab === "game" ? undefined : entity?.id ?? scene?.id;
 
-  return <FlexColumn sx={{ minHeight: 0, height: "100%" }}>
-    <FlexColumn gap={SPACING.micro} sx={{ px: SPACING.lg, py: SPACING.sm }}>
+  return <FlexColumn className="nt-web-game-inspector-a3c7f0-sx-1">
+    <FlexColumn gap={SPACING.micro} className="nt-web-game-inspector-a3c7f0-sx-2">
       <Text weight={500} truncate>{inspectedName}</Text>
-      {inspectedId && <Caption title={inspectedId} sx={{ overflowWrap: "anywhere" }}>{t("i18n-cont-game-06.inspector.id", { id: inspectedId })}</Caption>}
+      {inspectedId && <Caption title={inspectedId} className="nt-web-game-inspector-a3c7f0-sx-3">{t("i18n-cont-game-06.inspector.id", { id: inspectedId })}</Caption>}
     </FlexColumn>
     <TabGroup aria-label={t("i18n-cont-game-06.inspector.title")} size="small" fullWidth value={tab} onChange={(value) => setTab(value === "game" ? "game" : "selection")}
       tabs={[{ value: "selection", label: entity ? t("i18n-cont-game-06.inspector.entity") : t("i18n-cont-game-06.inspector.scene") }, { value: "game", label: t("i18n-cont-game-06.inspector.game") }]} />
     <Divider />
-    <FlexColumn gap={SPACING.xs} sx={{ minHeight: 0, overflowY: "auto", px: SPACING.lg, py: SPACING.sm }}>
+    <FlexColumn gap={SPACING.xs} className="nt-web-game-inspector-a3c7f0-sx-4">
     {tab === "game" ? <>
       <SchemaFields schema={DOCUMENT_SCHEMA.properties?.pixelsPerUnit ?? { type: "number" }} value={document.pixelsPerUnit} path="pixelsPerUnit"
         issuePath={["pixelsPerUnit"]} issues={issues} onChange={(value) => onOps([{ op: "set_game", pixels_per_unit: Number(value) }])} />
@@ -209,7 +206,7 @@ export default function GameInspector({ document, activeSceneId, selectedIds, is
         </FieldGroup>)}
         <InspectorFieldRow label={t("i18n-cont-game-06.inspector.newAssetSlot")}>
           <FieldDensityContext.Provider value="compact">
-            <TextInput label={t("i18n-cont-game-06.inspector.newAssetSlot")} hideLabel compact value={newSlot} sx={{ flex: 1, minWidth: 0 }} onChange={(event) => setNewSlot(event.target.value)}
+            <TextInput label={t("i18n-cont-game-06.inspector.newAssetSlot")} hideLabel compact value={newSlot} className="nt-web-game-inspector-a3c7f0-sx-5" onChange={(event) => setNewSlot(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Enter") addBinding(); }} />
           </FieldDensityContext.Provider>
           <RowAction icon={<AddIcon />} label={t("i18n-cont-game-06.inspector.addBinding")} disabled={!slotName || Boolean(document.assets[slotName]) || Object.keys(document.assets).length === 0} onClick={addBinding} />
@@ -236,7 +233,7 @@ export default function GameInspector({ document, activeSceneId, selectedIds, is
           issuePath={[...entityPath, component]} issues={issues} assets={document.assets} collisionLayers={document.collisionLayers}
           onChange={(value) => update({ [component]: value } as Extract<GameDocumentOp, { op: "update_entity" }>["set"])} />
       </InspectorSection>)}
-      <FlexColumn sx={{ pt: SPACING.xs, pb: SPACING.sm, borderTop: 1, borderColor: "divider" }}>
+      <FlexColumn className="nt-web-game-inspector-a3c7f0-sx-6">
         <InspectorAddMenu label={t("i18n-cont-game-06.inspector.addComponent")} options={COMPONENTS.filter((component) => !entity[component]).map((component) => ({ value: component, label: displayKind(component, t),
           disabled: (component === "particles" && document.schemaVersion < 2) || ((component === "sprite" || component === "tilemap") && !firstSlot(document, "image")) || (component === "audioSource" && !firstSlot(document, "audio")) }))}
           onSelect={(component) => update({ [component]: newComponent(component as ComponentKind, document) } as Extract<GameDocumentOp, { op: "update_entity" }>["set"])} />

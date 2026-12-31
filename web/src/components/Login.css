@@ -1,0 +1,66 @@
+@layer nt.editors {
+  .nt-login-page {
+    min-height: 100vh;
+    text-align: center;
+  }
+
+  .nt-login-page .login-card {
+    width: 100%;
+    max-width: 380px;
+  }
+
+  .nt-login-page .logo {
+    display: block;
+    width: 64px;
+    height: 64px;
+  }
+
+  .nt-login-page .alpha-badge {
+    color: var(--nt-color-warning);
+    border: 1px solid var(--nt-color-warning);
+    border-radius: var(--nt-radius-pill);
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .nt-login-page .headline {
+    color: var(--palette-grey-0, var(--nt-color-text));
+  }
+
+  .nt-login-page .subhead {
+    color: var(--nt-color-gray-7);
+  }
+
+  .nt-login-page .marketing-opt-in {
+    align-items: flex-start;
+    margin-left: 0;
+    margin-right: 0;
+    text-align: left;
+  }
+
+  .nt-login-page .footnotes {
+    max-width: 380px;
+  }
+
+  .nt-login-page .gsi-material-button {
+    width: 100%;
+    max-width: none;
+    height: var(--nt-control-height-xl);
+    border: none;
+    background: var(--palette-grey-0, var(--nt-color-text));
+  }
+
+  .nt-login-page .gsi-material-button:hover {
+    background: var(--palette-grey-100, var(--nt-color-text));
+  }
+
+  .nt-login-page .gsi-material-button .gsi-material-button-content-wrapper {
+    justify-content: center;
+  }
+
+  .nt-login-page .gsi-material-button .gsi-material-button-contents {
+    flex-grow: 0;
+    text-transform: none;
+  }
+}

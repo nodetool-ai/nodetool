@@ -3,15 +3,15 @@
  * fields changed here, in one undo step, and leaves a field someone else
  * changed meanwhile alone.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../../__mocks__/themeMock";
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
-import TimelineShotForm from "../TimelineShotForm";
+import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
+import TimelineShotForm from "../../../../editor_host/timeline/components/shot/TimelineShotForm";
 
 const BOARD = "board-shot-form";
 
@@ -53,9 +53,11 @@ const storedShot = (): Shot | undefined =>
 
 const renderForm = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
-      <TimelineShotForm boardId={BOARD} shot={storedShot() ?? SHOT} />
-    </ThemeProvider>
+    <ThemeRoot>
+      <WebTimelineCrossEditorProvider>
+        <TimelineShotForm boardId={BOARD} shot={storedShot() ?? SHOT} />
+      </WebTimelineCrossEditorProvider>
+    </ThemeRoot>
   );
 
 describe("TimelineShotForm", () => {

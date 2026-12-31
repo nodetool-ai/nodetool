@@ -1,4 +1,4 @@
-import { parseTimecodeEntry } from "../timecodeEntry";
+import { parseTimecodeEntry } from "@nodetool-ai/timeline-editor/tracks";
 
 describe("parseTimecodeEntry", () => {
   it("reads full and short timecodes from the right", () => {

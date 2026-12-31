@@ -9,9 +9,9 @@
  * itself is covered by `preview/__tests__/Model3DLayerSource.test.ts`.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -26,11 +26,10 @@ import {
   orbitCameraToFree
 } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineInspector } from "../TimelineInspector";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 import { useAssetRevisionStore } from "../../../../stores/AssetRevisionStore";
 
 const mockSession = {
@@ -45,7 +44,10 @@ let mockLoaded = false;
 let mockPending: Promise<void>;
 const mockInvalidated: string[] = [];
 
-jest.mock("../../preview/Model3DLayerSource", () => ({
+jest.mock("@nodetool-ai/timeline-editor/preview", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/preview")>(
+    "@nodetool-ai/timeline-editor/preview"
+  ),
   Model3DLayerSource: class {
     async load() {
       await mockPending;
@@ -70,14 +72,17 @@ jest.mock("../../preview/Model3DLayerSource", () => ({
 }));
 
 const mockAddModelDialog = jest.fn();
-jest.mock("../AddModelToSetDialog", () => ({
+jest.mock("../../../../editor_host/timeline/components/Inspector/AddModelToSetDialog", () => ({
   AddModelToSetDialog: (props: { setAssetId: string; position: number[] }) => {
     mockAddModelDialog(props);
     return <div role="dialog" aria-label="Add a model to the set" />;
   }
 }));
 
-jest.mock("../../Tracks/useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/tracks", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/tracks")>(
+    "@nodetool-ai/timeline-editor/tracks"
+  ),
   useAssetUrl: (assetId: string | undefined) =>
     assetId ? `https://assets.test/${assetId}.glb` : undefined
 }));
@@ -123,7 +128,7 @@ function seedVideoClip() {
 
 const renderInspector = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -135,7 +140,7 @@ const renderInspector = () =>
           </TimelineProvider>
         </MemoryRouter>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** Let the faked session resolve, and flush the state it settles. */

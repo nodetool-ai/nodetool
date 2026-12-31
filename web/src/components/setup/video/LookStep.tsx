@@ -33,14 +33,14 @@ import {
   SelectField,
   Text
 } from "../../ui_primitives";
-import { SETUP_FIELD_WIDTH } from "../layout";
-import { ASPECT_OPTIONS, aspectOf } from "../../storyboard/aspectOptions";
+import { ASPECT_OPTIONS, aspectOf } from "../../../editor_host/storyboard/aspectOptions";
+import "./LookStep.css";
 import { PresetTileGrid, type PresetTile } from "../PresetTileGrid";
 import ReportBugButton from "../../support/ReportBugButton";
 import VideoModelSelect from "../../properties/VideoModelSelect";
 import TTSModelSelect from "../../properties/TTSModelSelect";
 import type { TTSModelValue, VideoModelValue } from "../../../stores/ApiTypes";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import { useTTSModelsByProvider } from "../../../hooks/useModelsByProvider";
@@ -50,9 +50,9 @@ import {
   STUDIO_VOICES,
   forTasks
 } from "../../../studio/curatedModels";
-import { useGenerateFromBeats } from "../../../hooks/timeline/useGenerateFromBeats";
-import { useTimelineProjectSettings } from "../../../hooks/timeline/useTimelineProjectSettings";
-import { useBeatPlanCostEstimate } from "../../../hooks/timeline/useBeatPlanCostEstimate";
+import { useGenerateFromBeats } from "../../../editor_host/timeline/hooks/useGenerateFromBeats";
+import { useTimelineProjectSettings } from "../../../editor_host/timeline/hooks/useTimelineProjectSettings";
+import { useBeatPlanCostEstimate } from "../../../editor_host/timeline/hooks/useBeatPlanCostEstimate";
 import { videoFormatById } from "./formats";
 import { useModelSamples } from "../modelSamples";
 import {
@@ -754,7 +754,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
         </AlertBanner>
       ) : null}
 
-      <Box sx={{ maxWidth: SETUP_FIELD_WIDTH }}>
+      <Box className="nt-video-look-step-field">
         <SelectField
           label={t("pass3_13.video.look.fields.aspectRatio")}
           value={aspectOf(width, height)}
@@ -796,7 +796,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
           ) : clipModels.reported.length > 0 ? (
             <FormField
               helperText={t("pass3_13.video.look.fields.videoModelHelp")}
-              sx={{ maxWidth: SETUP_FIELD_WIDTH }}
+              className="nt-video-look-step-field"
             >
               <VideoModelSelect
                 value={settings.video?.model ?? ""}
@@ -853,7 +853,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
             <FormField
               label={t("pass3_13.video.look.fields.voiceModel")}
               helperText={t("pass3_13.video.look.fields.voiceModelHelp")}
-              sx={{ maxWidth: SETUP_FIELD_WIDTH }}
+              className="nt-video-look-step-field"
             >
               <TTSModelSelect
                 value={voiceValue}

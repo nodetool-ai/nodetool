@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from "@jest/globals";
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { ClipAnimation } from "@nodetool-ai/timeline";
 

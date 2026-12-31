@@ -11,7 +11,8 @@ import { useAssetGridStore } from "../../stores/AssetGridStore";
 import useLogsStore from "../../stores/LogStore";
 import { useSearchProviderCalloutStore } from "../../stores/SearchProviderCalloutStore";
 import type { Asset } from "../../stores/ApiTypes";
-import { Box, SPACING } from "../ui_primitives";
+import { Box } from "../ui_primitives";
+import "./DialogPreviews.css";
 
 const AssetRenameConfirmation = React.lazy(
   () => import("../assets/AssetRenameConfirmation")
@@ -25,10 +26,10 @@ const AddDynamicOutputDialog = React.lazy(
 const BugReportDialog = React.lazy(() => import("../support/BugReportDialog"));
 const Help = React.lazy(() => import("../content/Help/Help"));
 const ExportVideoDialog = React.lazy(
-  () => import("../timeline/ExportVideoDialog")
+  () => import("../../editor_host/timeline/components/ExportVideoDialog")
 );
 const TimelineShortcutsDialog = React.lazy(
-  () => import("../timeline/TimelineShortcutsDialog")
+  () => import("../../editor_host/timeline/components/TimelineShortcutsDialog")
 );
 const NewProjectDialog = React.lazy(
   () => import("../projects/NewProjectDialog")
@@ -37,10 +38,10 @@ const ShareWorkflowDialog = React.lazy(
   () => import("../workflows/ShareWorkflowDialog")
 );
 const JsScriptRunDialog = React.lazy(
-  () => import("../jsScript/JsScriptRunDialog")
+  () => import("../../editor_host/jsScript/JsScriptRunDialog")
 );
 const ModelShortcutsDialog = React.lazy(
-  () => import("../model_editor/ShortcutsDialog")
+  () => import("@nodetool-ai/model3d-editor/ShortcutsDialog")
 );
 const CollectionForm = React.lazy(
   () => import("../collections/CollectionForm")
@@ -84,7 +85,7 @@ const DialogFrame: React.FC<{ preview: string; children: React.ReactNode }> = ({
 }) => (
   <Box
     data-preview={preview}
-    sx={{ width: "100%", height: "100vh", bgcolor: "background.default" }}
+    className="nt-web-dialog-previews-b356b2-sx-1"
   >
     <Suspense fallback={null}>{children}</Suspense>
   </Box>
@@ -232,7 +233,7 @@ const PreviewNodeLogs: React.FC = () => {
 
 const PreviewCollectionForm: React.FC = () => (
   <DialogFrame preview="form-collection">
-    <Box sx={{ maxWidth: 560, p: SPACING.xl }}>
+    <Box className="nt-web-dialog-previews-b356b2-sx-2">
       <CollectionForm onClose={noop} />
     </Box>
   </DialogFrame>

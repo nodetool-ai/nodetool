@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import {
   useWorkspaceTabsStore,
@@ -58,9 +57,9 @@ const renderDocument = (ref = `asset://${assetId}`) => {
   });
   const view = () => (
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSurface tab={tab} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   const rendered = render(view());

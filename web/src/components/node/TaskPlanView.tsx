@@ -1,21 +1,12 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useMemo } from "react";
-import { css } from "@emotion/react";
-import { Text, getSpacingPx, SPACING } from "../ui_primitives";
+import { Text } from "../ui_primitives";
 import { Task } from "../../stores/ApiTypes";
 import TaskView from "./TaskView";
+import "./TaskPlanView.css";
 
 interface TaskPlanViewProps {
   data: Task[] | { type?: "task_plan"; title?: string; tasks?: Task[] };
 }
-
-const cssStyles = css({
-  ".task-list-title": {
-    margin: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)}`,
-    fontWeight: 600,
-    fontSize: "var(--fontSizeNormal)"
-  }
-});
 
 const TaskPlanView: React.FC<TaskPlanViewProps> = ({ data }) => {
   const { tasks, title } = useMemo(() => {
@@ -28,7 +19,7 @@ const TaskPlanView: React.FC<TaskPlanViewProps> = ({ data }) => {
   }, [data]);
 
   return (
-    <div css={cssStyles}>
+    <div className="nt-web-task-plan-view-c47694-css-styles">
       {title && (
         <Text size="normal" weight={600} className="task-list-title">
           {title}

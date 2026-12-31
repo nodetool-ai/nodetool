@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpc } from "../../lib/trpc";
 import ErrorBanner from "../support/ErrorBanner";
@@ -15,6 +14,7 @@ import {
   SPACING,
   Text
 } from "../ui_primitives";
+import "./DreaminaCard.css";
 
 const DREAMINA_SETUP_KEY = ["dreamina", "setup"] as const;
 
@@ -31,7 +31,6 @@ function openAuthTab(title: string): Window | null {
 }
 
 export default function DreaminaCard() {
-  const theme = useTheme();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const wasLoggedIn = useRef(false);
@@ -201,18 +200,14 @@ export default function DreaminaCard() {
       component="article"
       aria-label="Dreamina"
       gap={SPACING.lg}
-      sx={{
-        padding: SPACING.xl,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        "&:last-child": { borderBottom: 0 }
-      }}
+      className="nt-web-dreamina-card-6215bb-sx-1"
     >
       <FlexRow align="center" gap={SPACING.md}>
         <Text>Dreamina</Text>
         <Chip size="small" label={chipLabel} />
       </FlexRow>
 
-      <Caption size="small" sx={{ lineHeight: 1.5 }}>
+      <Caption size="small" className="nt-web-dreamina-card-6215bb-sx-2">
         {t("dreamina.description")}
       </Caption>
 
@@ -252,7 +247,7 @@ export default function DreaminaCard() {
             disabled={!data?.canInstall || status.isLoading}
             loading={installing}
             onClick={() => install.mutate()}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-dreamina-card-6215bb-sx-3"
           >
             {status.isLoading
               ? t("dreamina.checking")
@@ -317,7 +312,7 @@ export default function DreaminaCard() {
             disabled={status.isLoading}
             loading={signingIn}
             onClick={() => startLogin.mutate()}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-dreamina-card-6215bb-sx-3"
           >
             {signingIn ? t("dreamina.startingSignIn") : t("dreamina.signIn")}
           </EditorButton>

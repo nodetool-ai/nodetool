@@ -27,20 +27,20 @@ import {
   FlexRow,
   GAP,
   ResponsiveImage,
-  SPACING_PX,
   Text,
   TextArea
 } from "../../ui_primitives";
-import { useSketchStore } from "../../sketch/state/useSketchStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
 import { useEntities } from "../../../serverState/useEntities";
 import { ExampleBriefs } from "../ExampleBriefs";
 import { GalleryFrame } from "../MediaGallery";
 import { AlternativesColumn } from "../AlternativesColumn";
 import ReportBugButton from "../../support/ReportBugButton";
 import type { AlternativeEntry } from "../AlternativesColumn";
-import type { UploadFirstLayerResult } from "../../../hooks/sketch/useUploadFirstLayer";
+import type { UploadFirstLayerResult } from "../../../editor_host/sketch/hooks/useUploadFirstLayer";
 import { readEntityIds, readReferences } from "./setupContext";
 import { ModelListState, type LookStepControls } from "./LookStep";
+import "./IdeaStep.css";
 
 /**
  * Three briefs that read like something a person would type. The storyboard
@@ -55,9 +55,6 @@ const INSPIRATIONS: readonly string[] = [
 ];
 
 export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
-
-/** Reference thumbnail edge — 96px, big enough to recognise a picture. */
-const REFERENCE_THUMBNAIL = SPACING_PX.xxxl * 3;
 
 export interface IdeaStepProps {
   /** Opens the editor on a blank canvas — the flow's escape hatch. */
@@ -77,7 +74,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   const setup = useSketchStore((state) => state.document.setup);
   const setSetup = useSketchStore((state) => state.setSetup);
   const fileInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const { data: entities } = useEntities();
 
   // What the composer was holding when the Image card was clicked (F4). It is
@@ -134,17 +131,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   );
 
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
-          xs: "1fr",
-          md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
-    >
+    <Box className="nt-web-idea-step-f86020-sx-1">
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">
@@ -209,13 +196,13 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
                   <FlexColumn
                     key={reference.uri}
                     gap={GAP.tight}
-                    sx={{ width: REFERENCE_THUMBNAIL }}
+                    className="nt-image-idea-ref-thumb"
                   >
                     <GalleryFrame
                       locator={reference.uri}
                       kind="image"
                       caption={reference.name}
-                      sx={{ width: "100%" }}
+                      className="nt-web-idea-step-f86020-sx-2"
                     >
                       <ResponsiveImage
                         locator={reference.uri}

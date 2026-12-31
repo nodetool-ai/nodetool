@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../../test-utils/nodeStore";
 import React from "react";
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import "@testing-library/jest-dom";
 
 import CodeAssistantDialog from "../CodeAssistantDialog";
 import { getCodeAssistantHandler } from "../codeAssistantBridge";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 // The chat panel pulls in the whole global chat stack; the dialog contract is
 // what this test covers.
@@ -56,14 +55,14 @@ const renderDialog = (
   props: Partial<React.ComponentProps<typeof CodeAssistantDialog>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CodeAssistantDialog
         open
         nodeId="code-1"
         onClose={props.onClose ?? jest.fn()}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("CodeAssistantDialog", () => {

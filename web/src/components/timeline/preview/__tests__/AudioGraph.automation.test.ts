@@ -10,12 +10,12 @@ import {
   type MidiInstrument,
   type TimelineTrack
 } from "@nodetool-ai/timeline";
-import { AudioGraph, dbToGain } from "../AudioGraph";
+import { AudioGraph, dbToGain } from "@nodetool-ai/timeline-editor/preview";
 import {
-  registerLiveDevice,
+  type LiveDeviceFactory,
   type DeviceAutomationLane,
   type LiveInstrumentDevice
-} from "../../daw/devices/liveDevice";
+} from "@nodetool-ai/timeline-editor/daw";
 
 type Call = [string, ...number[]];
 
@@ -75,11 +75,17 @@ class FakeDevice implements LiveInstrumentDevice {
 }
 
 let devices: FakeDevice[] = [];
-registerLiveDevice("wavetable", async () => {
+const makeWavetable: LiveDeviceFactory = async () => {
   const device = new FakeDevice();
   devices.push(device);
   return device;
-});
+};
+
+function createGraph(ctx: FakeContext): AudioGraph {
+  return new AudioGraph(ctx as unknown as BaseAudioContext, {
+    liveDevices: { wavetable: makeWavetable }
+  });
+}
 
 beforeEach(() => {
   devices = [];
@@ -113,7 +119,7 @@ const rampedGain = (ctx: FakeContext): FakeParam => {
 describe("AudioGraph automation", () => {
   it("ramps the fader along a volume lane from the playhead, on the context clock", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const volume = lane({ kind: "mixer", param: "volumeDb" }, [
       { timeMs: 0, value: -20 },
       { timeMs: 1000, value: 0 }
@@ -135,7 +141,7 @@ describe("AudioGraph automation", () => {
 
   it("maps a pan lane through the playback rate", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const pan = lane({ kind: "mixer", param: "pan" }, [
       { timeMs: 0, value: -1 },
       { timeMs: 2000, value: 1 }
@@ -147,7 +153,7 @@ describe("AudioGraph automation", () => {
 
   it("keeps the fader on its lane through track edits and returns it on stop", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const automation = [lane({ kind: "mixer", param: "volumeDb" }, [{ timeMs: 0, value: -12 }])];
     await graph.scheduleClips([], [audioTrack(automation)], 0);
     const fader = ctx.gains.find((g) => g.calls.some(([name, value]) => name === "set" && Math.abs(value - dbToGain(-12)) < 1e-9))!;
@@ -164,7 +170,7 @@ describe("AudioGraph automation", () => {
 
   it("reschedules from the playhead when a lane is edited while playing", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const pan = lane({ kind: "mixer", param: "pan" }, [{ timeMs: 0, value: 0 }, { timeMs: 1000, value: 1 }]);
     await graph.scheduleClips([], [audioTrack([pan])], 0);
     ctx.currentTime = 10.25;
@@ -180,7 +186,7 @@ describe("AudioGraph automation", () => {
 
   it("hands instrument lanes to the track's live device and clears them on stop", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const instrument = { type: "wavetable" } as MidiInstrument;
     const cutoff = lane({ kind: "device", deviceId: INSTRUMENT_DEVICE_ID, param: "filter.cutoff" }, [
       { timeMs: 1000, value: 200 },
@@ -204,7 +210,7 @@ describe("AudioGraph automation", () => {
 
   it("skips disabled and empty lanes", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const off = { ...lane({ kind: "mixer", param: "pan" }, [{ timeMs: 0, value: 1 }]), enabled: false };
     const empty = lane({ kind: "mixer", param: "volumeDb" }, []);
     await graph.scheduleClips([], [audioTrack([off, empty])], 0);
@@ -214,7 +220,7 @@ describe("AudioGraph automation", () => {
 
   it("plays no lane of a track whose automation mode is off", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const volume = lane({ kind: "mixer", param: "volumeDb" }, [{ timeMs: 0, value: -20 }, { timeMs: 1000, value: 0 }]);
     await graph.scheduleClips([], [audioTrack([volume], { automationMode: "off" })], 0);
     expect(ctx.gains.some((g) => g.calls.some(([name]) => name === "ramp"))).toBe(false);
@@ -222,7 +228,7 @@ describe("AudioGraph automation", () => {
 
   it("plays a write-mode lane except the target a recording pass holds", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const volume = lane({ kind: "mixer", param: "volumeDb" }, [{ timeMs: 0, value: -20 }, { timeMs: 1000, value: 0 }]);
     const pan = lane({ kind: "mixer", param: "pan" }, [{ timeMs: 0, value: -1 }, { timeMs: 1000, value: 1 }]);
     const track = audioTrack([volume, pan], { automationMode: "write" });
@@ -241,7 +247,7 @@ describe("AudioGraph automation", () => {
 
   it("returns a released override to the lane, without a track edit in between", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const volume = lane({ kind: "mixer", param: "volumeDb" }, [{ timeMs: 0, value: -20 }, { timeMs: 1000, value: 0 }]);
     const track = audioTrack([volume]);
     graph.updateTracks([track]);
@@ -256,7 +262,7 @@ describe("AudioGraph automation", () => {
 
   it("returns a released override to the track's own value when no lane plays", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const track = audioTrack([]);
     graph.getContext();
     graph.updateTracks([track]);
@@ -271,7 +277,7 @@ describe("AudioGraph automation", () => {
 
   it("drops the override of a deleted track", () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const track = audioTrack([]);
     graph.getContext();
     graph.updateTracks([track]);

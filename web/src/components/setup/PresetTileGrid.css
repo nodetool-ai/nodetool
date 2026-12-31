@@ -1,0 +1,51 @@
+@layer nt.editors {
+  .nt-web-preset-tile-grid-0c970a-sx-1 {
+    width: 100%;
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-preset-tile-grid-0c970a-sx-2 {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-preset-tile-grid-0c970a-sx-3 {
+    position: relative;
+    width: 100%;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    aspect-ratio: var(--nt-preset-aspect-ratio);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-preset-tile-grid-0c970a-sx-3 > * {
+    width: 100%;
+  }
+
+  .nt-web-preset-tile-grid-0c970a-sx-4 {
+    display: grid;
+    place-items: center;
+    aspect-ratio: var(--nt-preset-aspect-ratio);
+  }
+
+  .nt-preset-tile-select-btn {
+    appearance: none;
+    background: none;
+    border: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    width: 100%;
+    padding: var(--nt-space-sm);
+    cursor: pointer;
+  }
+
+  .nt-preset-tile-select-btn[data-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  .nt-preset-tile-framed:has(:focus-visible) {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+}

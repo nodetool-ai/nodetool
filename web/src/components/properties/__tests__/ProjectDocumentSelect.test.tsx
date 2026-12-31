@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockUseQuery = jest.fn();
 jest.mock("../../../trpc/client", () => ({
@@ -30,9 +29,9 @@ describe("ProjectDocumentSelect", () => {
   it("lists the project's Markdown documents and writes the picked one by asset id", () => {
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProjectDocumentSelect id="pick" assetId="" onChange={onChange} allowNone />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(mockUseQuery).toHaveBeenCalledWith({ projectId: "p1" }, expect.anything());
     fireEvent.mouseDown(screen.getByRole("combobox"));

@@ -3,11 +3,11 @@ import type { DocumentLoadState } from "../../../stores/documentSync";
 import { handleDocumentResourceChange } from "../../../stores/documentSync";
 import { act } from "react";
 import { trpc, trpcClient } from "../../../trpc/client";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useConflictStore } from "../../../stores/ConflictStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
-import { useStoryboardServerSync } from "../useStoryboardServerSync";
-import { flushStoryboardSave } from "../storyboardSaveRegistry";
+import { useStoryboardServerSync } from "../../../editor_host/storyboard/useStoryboardServerSync";
+import { flushStoryboardSave } from "../../../editor_host/storyboard/storyboardSaveRegistry";
 import {
   clearAllAcknowledgedStoryboardSnapshots,
   getAcknowledgedStoryboardSnapshot

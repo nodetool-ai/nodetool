@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Box, Caption, FlexRow, GAP } from "../ui_primitives";
+import "./SetupFooterField.css";
 
 /** A model name reads at this width without pushing the button off the row. */
 export const SETUP_FOOTER_CONTROL_WIDTH = 200;
@@ -45,11 +46,16 @@ export function SetupFooterField({
         size="small"
         color="secondary"
         component="span"
-        sx={{ whiteSpace: "nowrap" }}
+        className="nt-web-setup-footer-field-e30088-sx-1"
       >
         {translatedLabel}
       </Caption>
-      <Box sx={{ width, minWidth: 0 }}>{children}</Box>
+      <Box
+        style={{ "--nt-setup-footer-field-width": `${width}px` } as React.CSSProperties}
+        className="nt-web-setup-footer-field-e30088-sx-2"
+      >
+        {children}
+      </Box>
     </FlexRow>
   );
 }

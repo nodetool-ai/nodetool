@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import PropertyLabel from "../node/PropertyLabel";
 import { PropertyProps } from "../node/PropertyInput";
 import LlamaModelSelect from "./LlamaModelSelect";
@@ -25,52 +23,12 @@ import {
   VIDEO_TASK_BY_NODE_TYPE
 } from "../../hooks/modelTaskMatching";
 import ConnectedBadge from "./ConnectedBadge";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { SPACING, getSpacingPx } from "../ui_primitives";
 import { isObjectLike, isString } from "../../utils/typePredicates";
-
-const styles = (theme: Theme) =>
-  css({
-    // Model selects that use the custom `Select` component need slightly tighter density.
-    "& .select-container .options-list": {
-      padding: `${getSpacingPx(SPACING.micro)} 0`,
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: theme.rounded.buttonSmall,
-    },
-    "& .select-container .option": {
-      fontSize: theme.fontSizeSmaller,
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      color: theme.vars.palette.text.primary,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`
-    },
-    "& .select-container .option:first-of-type": {
-      borderTop: "none"
-    },
-    "& .select-container .option:hover": {
-      backgroundColor: theme.vars.palette.action.hover,
-      cursor: "pointer"
-    },
-    "& .select-container .select-header-text": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.primary
-    },
-    "& .select-container .select-header": {
-      padding: `0 ${getSpacingPx(SPACING.xs)}`,
-      minHeight: "28px",
-      borderRadius: theme.rounded.buttonSmall,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.paper
-    }
-  });
+import "./ModelProperty.css";
 
 const ModelProperty = (props: PropertyProps) => {
   const id = `folder-${props.property.name}-${props.propertyIndex}`;
   const modelType = props.property.type.type;
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const isConnectedSelector = useIsConnectedSelector(props.nodeId, props.property.name);
   const isConnected = useNodes(isConnectedSelector);
 
@@ -276,7 +234,7 @@ const ModelProperty = (props: PropertyProps) => {
 
   if (isConnected) {
     return (
-      <div className={`model-property ${modelClass} connected`} css={cssStyles}>
+      <div className={`model-property ${modelClass} connected nt-web-model-property-23e3e5-styles`}>
         <PropertyLabel
           name={props.property.name}
           description={props.property.description}
@@ -288,7 +246,7 @@ const ModelProperty = (props: PropertyProps) => {
   }
 
   return (
-    <div className={`model-property ${modelClass}`} css={cssStyles}>
+    <div className={`model-property ${modelClass} nt-web-model-property-23e3e5-styles`}>
       <PropertyLabel
         name={props.property.name}
         description={props.property.description}

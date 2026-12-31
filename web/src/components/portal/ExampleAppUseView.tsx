@@ -14,7 +14,7 @@ import {
   readScriptRunBody,
   scriptRunHeaders,
   type runJsScript
-} from "../jsScript/runJsScript";
+} from "../../editor_host/jsScript/runJsScript";
 import AppRuntimeView from "../appbuilder/AppRuntimeView";
 import { parseApplicationDocument } from "../appbuilder/appData";
 import { EmptyState, LoadingSpinner } from "../ui_primitives";

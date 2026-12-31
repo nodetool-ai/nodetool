@@ -4,6 +4,7 @@
  * Styles for node properties in the node editor
  */
 
+@layer app {
 /* General property */
 .node-property,
 .node-editor .node-output {
@@ -11,13 +12,9 @@
   width: auto;
   min-height: 18px;
   border: 0;
-  padding: 0 var(--spacing-md);
-  margin-bottom: var(--spacing-md);
+  padding: 0 var(--nt-space-md);
+  margin-bottom: var(--nt-space-md);
   line-height: 18px;
-}
-
-.node-property:last-child {
-  margin-bottom: 0;
 }
 
 /* Node-editor rows: the body padding is the only side inset, and rows sit
@@ -25,14 +22,60 @@
 .react-flow__node .node-property:not(.handle-only) {
   padding-left: 0;
   padding-right: 0;
-  margin-bottom: var(--spacing-sm);
+  margin-bottom: var(--nt-space-sm);
 }
 
+/* Value differs from default — subtle star marker near the label, no layout shift. */
+.node-property:has(> .property-input-container.value-changed)::after {
+  content: "✦";
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  font-size: var(--nt-font-size-caption);
+  line-height: 1;
+  color: color-mix(in srgb, var(--nt-color-primary) 60%, transparent);
+  opacity: 0.7;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Pre-flight validation: a property value is missing or invalid for the
+   declared type. Goal is to draw the eye without overwhelming the node:
+   a thin left accent bar, red label, and a focus-style ring on the input.
+   Hover the row to see the exact message via Tooltip. */
+.node-property.has-validation-error {
+  position: relative;
+  border-radius: var(--nt-radius-sm);
+  background:
+    linear-gradient(
+      to right,
+      rgba(244, 67, 54, 0.06) 0%,
+      rgba(244, 67, 54, 0) 60%
+    );
+  transition: background-color var(--nt-motion-normal) ease-out;
+}
+.node-property.has-validation-error::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: var(--nt-radius-xs);
+  background-color: var(--nt-color-error, #f44336);
+  box-shadow: 0 0 6px rgba(244, 67, 54, 0.55);
+}
+}
+
+@layer nt.overrides {
+/* Node-editor label, trailing-row, and control alignment overrides must outrank
+   Emotion @layer mui rules defined on PropertyLabel, NumberInput,
+   PropertyDropzone, and NodeModelChips (UI-OPUS-1). */
+.node-property:last-child,
 .react-flow__node .node-property:not(.handle-only):last-child {
   margin-bottom: 0;
 }
 
-/* A label fills one 18px handle row, so its text centers on the handle. */
 .react-flow__node .node-property .property-label {
   margin-bottom: 0;
 }
@@ -49,84 +92,46 @@
   margin-top: 0;
 }
 
-/* Value differs from default — subtle star marker near the label, no layout shift. */
-.node-property:has(> .property-input-container.value-changed)::after {
-  content: "✦";
-  position: absolute;
-  top: 1px;
-  right: 4px;
-  font-size: var(--fontSizeSmaller);
-  line-height: 1;
-  color: color-mix(in srgb, var(--palette-primary-main) 60%, transparent);
-  opacity: 0.7;
-  pointer-events: none;
-  user-select: none;
+.node-property .connected .property-label {
+  flex: 1;
+  margin: 0;
 }
 
-/* Pre-flight validation: a property value is missing or invalid for the
-   declared type. Goal is to draw the eye without overwhelming the node:
-   a thin left accent bar, red label, and a focus-style ring on the input.
-   Hover the row to see the exact message via Tooltip. */
-.node-property.has-validation-error {
-  position: relative;
-  border-radius: var(--rounded-sm);
-  background:
-    linear-gradient(
-      to right,
-      rgba(244, 67, 54, 0.06) 0%,
-      rgba(244, 67, 54, 0) 60%
-    );
-  transition: background-color var(--motion-normal) ease-out;
-}
-.node-property.has-validation-error::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 4px;
-  bottom: 4px;
-  width: 2px;
-  border-radius: var(--rounded-xs);
-  background-color: var(--palette-error-main, #f44336);
-  box-shadow: 0 0 6px rgba(244, 67, 54, 0.55);
-}
-.node-property.has-validation-error .property-label {
+.node-property.has-validation-error .property-label,
+.node-property.has-validation-error .property-label label {
   color: var(--palette-error-light, #ef9a9a);
   font-weight: 500;
 }
 .node-property.has-validation-error .property-label::after {
   content: " ⚠";
-  color: var(--palette-error-main, #f44336);
+  color: var(--nt-color-error, #f44336);
   font-size: 0.85em;
-  margin-left: var(--spacing-micro);
+  margin-left: var(--nt-space-micro);
 }
+
 /* Subtle ring on the actual input control inside the row.
    Targets common MUI/native form controls so the affected widget — not the
    surrounding row — looks "selected" by validation. */
 .node-property.has-validation-error :is(
-    .MuiInputBase-root,
-    .MuiOutlinedInput-root,
-    .MuiSelect-select,
+    .nt-node-text-field,
+    .nt-text-input-field,
+    .nt-select-trigger,
     input,
     textarea,
     select
   ) {
-  border-color: var(--palette-error-main, #f44336) !important;
+  border-color: var(--nt-color-error, #f44336);
   box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.45) inset;
 }
-.node-property.has-validation-error .MuiOutlinedInput-notchedOutline {
-  border-color: var(--palette-error-main, #f44336) !important;
 }
 
+@layer app {
 /* Connected property: label left, link icon right, single row */
 .node-property .connected {
   display: flex;
   flex-direction: row;
   align-items: center;
   width: 100%;
-}
-.node-property .connected .property-label {
-  flex: 1;
-  margin: 0;
 }
 .node-property .connected .connected-badge {
   flex-shrink: 0;
@@ -142,7 +147,7 @@
 .node-property code {
   display: block;
   margin: 0.6em 0 0;
-  font-size: var(--fontSizeSmaller);
+  font-size: var(--nt-font-size-caption);
   background-color: var(--palette-grey-800);
   padding: 0.1em 0.2em;
   user-select: text;
@@ -154,4 +159,5 @@
 /* Boolean property */
 .node-property.bool {
   min-width: 35px;
+}
 }

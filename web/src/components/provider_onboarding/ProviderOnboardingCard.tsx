@@ -1,30 +1,8 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useEffect, useRef, useState, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import LoginIcon from "@mui/icons-material/Login";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import { CheckCircleRoundedIcon, ErrorOutlineRoundedIcon, LoginIcon, OpenInNewIcon, KeyRoundedIcon, ExpandMoreRoundedIcon, SettingsOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  AlertBanner,
-  Caption,
-  Card,
-  EditorButton,
-  FieldError,
-  FlexColumn,
-  FlexRow,
-  FormField,
-  Text,
-  TextInput,
-  MOTION,
-  SPACING,
-  reducedMotion
-} from "../ui_primitives";
+import { AlertBanner, Caption, Card, EditorButton, FieldError, FlexColumn, FlexRow, FormField, Text, TextInput, SPACING } from "../ui_primitives";
 import { useOAuthConnection } from "../../hooks/useOAuthConnection";
 import { OAuthCallbackAddress } from "../oauth/OAuthCallbackAddress";
 import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
@@ -37,6 +15,7 @@ import {
 } from "../../hooks/useProviderKeyEntry";
 import type { OnboardingProvider, OnboardingSignIn } from "./providerOnboardingCatalog";
 import ProviderIconFrame from "./ProviderIconFrame";
+import "./ProviderOnboardingCard.css";
 
 type StoredCredentialStatus = "configured" | "verified" | "unavailable" | "rejected";
 
@@ -100,7 +79,6 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
   signIn
 }) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const keyFieldId = useId();
   const oauthProvider = provider.oauth ?? signIn?.oauth ?? null;
   const oauth = useOAuthConnection(oauthProvider);
@@ -218,38 +196,31 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
       component="article"
       aria-label={provider.name}
       padding={SPACING.xl}
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        // Rows of one framed list: the list owns the frame and corners.
-        borderRadius: 0,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        "&:last-child": { borderBottom: 0 }
-      }}
+      className="nt-web-provider-onboarding-card-e1643e-sx-1"
     >
       <FlexColumn gap={SPACING.sm}>
         <FlexRow align="center" gap={SPACING.lg} wrap>
           <ProviderIconFrame name={provider.name} icon={provider.icon} mono={provider.mono} />
 
           {/* Info */}
-          <FlexColumn sx={{ flex: "1 1 180px", minWidth: 0 }} gap={SPACING.micro}>
+          <FlexColumn className="nt-web-provider-onboarding-card-e1643e-sx-2" gap={SPACING.micro}>
             <FlexRow align="center" gap={SPACING.xs}>
               <Text>
                 {provider.name}
               </Text>
             </FlexRow>
-            <Caption size="small" sx={{ lineHeight: 1.5 }}>
+            <Caption size="small" className="nt-web-provider-onboarding-card-e1643e-sx-3">
               {tagline}
             </Caption>
           </FlexColumn>
 
           {/* Actions */}
-          <FlexRow align="center" gap={SPACING.md} wrap sx={{ marginLeft: "auto" }}>
+          <FlexRow align="center" gap={SPACING.md} wrap className="nt-web-provider-onboarding-card-e1643e-sx-4">
             {provider.setupInSettings ? (
               configured ? (
                 <FlexRow align="center" gap={SPACING.micro}>
                   <CheckCircleRoundedIcon
-                    sx={{ fontSize: "1.2em", color: theme.vars.palette.success.main }}
+                    className="nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--success"
                   />
                   <Caption size="small">{t("i18n-next33.provider.connectedLabel")}</Caption>
                 </FlexRow>
@@ -270,18 +241,11 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 {/* A check mark on a rejected key read as "connected" (study 22). */}
                 {storedStatus === "rejected" ? (
                   <ErrorOutlineRoundedIcon
-                    sx={{
-                      fontSize: "1.2em",
-                      color: theme.vars.palette.error.main
-                    }}
+                    className="nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--error"
                   />
                 ) : (
                   <CheckCircleRoundedIcon
-                    sx={{
-                      fontSize: "1.2em",
-                      color:
-                        theme.vars.palette[statusColor[storedStatus]].main
-                    }}
+                    className={`nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--${statusColor[storedStatus]}`}
                   />
                 )}
                 <Caption size="small">
@@ -310,10 +274,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
             ) : oauth.isConnected ? (
               <FlexRow align="center" gap={SPACING.micro}>
                 <CheckCircleRoundedIcon
-                  sx={{
-                    fontSize: "1.2em",
-                    color: theme.vars.palette.success.main
-                  }}
+                  className="nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--success"
                 />
                 <Caption size="small">{t("i18n-next33.provider.connectedLabel")}</Caption>
               </FlexRow>
@@ -363,11 +324,11 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                     }
                     endIcon={
                       <ExpandMoreRoundedIcon
-                        sx={{
-                          transition: MOTION.transform,
-                          ...reducedMotion({ transition: MOTION.none }),
-                          transform: expanded ? "rotate(180deg)" : "none"
-                        }}
+                        className={
+                          expanded
+                            ? "nt-web-provider-onboarding-card-e1643e-sx-6 nt-provider-onboarding-chevron--expanded"
+                            : "nt-web-provider-onboarding-card-e1643e-sx-6"
+                        }
                       />
                     }
                     aria-expanded={expanded}
@@ -384,7 +345,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
 
         {/* Inline API-key entry */}
         {expanded && (!isConnected || replacing) && !provider.oauthOnly && !provider.setupInSettings && (
-          <FlexColumn ref={keyFieldRef} id={keyFieldId} gap={SPACING.lg} className="nodrag nowheel" sx={{ pt: SPACING.lg }}>
+          <FlexColumn ref={keyFieldRef} id={keyFieldId} gap={SPACING.lg} className="nodrag nowheel nt-web-provider-onboarding-card-e1643e-sx-7">
             <FormField
               label={t("i18n-next33.provider.apiKeyLabel", { provider: provider.name })}
             >
@@ -411,7 +372,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                   onClick={() => void entry.save()}
                   disabled={!entry.value.trim()}
                   loading={entry.saving}
-                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                  className="nt-web-provider-onboarding-card-e1643e-sx-8"
                 >
                   {replacing
                     ? t("i18n-next33.provider.replace")
@@ -419,7 +380,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 </EditorButton>
               </FlexRow>
               {entry.rejected && (
-                <FieldError alert sx={{ mt: SPACING.xs }}>
+                <FieldError alert className="nt-web-provider-onboarding-card-e1643e-sx-9">
                   {t("i18n-next33.provider.keyRejected")}
                 </FieldError>
               )}
@@ -481,14 +442,14 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
             role="status"
             size="small"
             color={statusColor[storedStatus]}
-            sx={{ maxWidth: 560 }}
+            className="nt-web-provider-onboarding-card-e1643e-sx-10"
           >
             {statusDetail}
           </Caption>
         )}
       </FlexColumn>
       {oauth.error && !oauth.isConnecting && !oauth.isConnected && (
-        <AlertBanner severity="error" compact sx={{ mt: SPACING.md }}>
+        <AlertBanner severity="error" compact className="nt-web-provider-onboarding-card-e1643e-sx-11">
           {oauth.error}
         </AlertBanner>
       )}

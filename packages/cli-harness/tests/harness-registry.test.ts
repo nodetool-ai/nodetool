@@ -638,6 +638,46 @@ describe("harness gate", () => {
     expect(plan.manual.map((m) => m.harnessId)).not.toContain("sketch-validate");
   });
 
+  it.each([
+    "packages/document-client/src/session.ts",
+    "packages/ui/src/index.ts",
+    "packages/editor-kit/src/ports.ts",
+    "packages/editor-host-server/src/index.ts",
+    "packages/editor-host-memory/src/index.ts",
+    "packages/jsscript-editor/src/sync.ts",
+    "packages/timeline-editor/src/index.tsx",
+    "web/src/editor_host/jsScript/useJsScriptBindings.ts",
+    "scripts/fixtures/sketch-editor.tsx",
+    "examples/jsscript-editor/main.tsx",
+    "scripts/__tests__/editor-wasm-assets.test.mjs"
+  ])("exercises editor package contracts and both hosts for %s", (path) => {
+    const plan = planGate([path]);
+    const check = plan.checks.find((entry) => entry.harnessId === "editor-packages");
+    expect(check?.command).toContain("check:editor-boundaries");
+    expect(check?.command).toContain("document-backend-conformance");
+    expect(check?.command).toContain("jsScriptTools");
+    expect(check?.cost).toBe("cheap");
+    expect(plan.checks.map((entry) => entry.harnessId)).toContain("packed-editor-browser");
+    expect(plan.unmappedFiles).toEqual([]);
+  });
+
+  it.each([
+    "packages/canvas-core/src/layout.ts",
+    "plugins/pi-roam-canvas/web.tsx",
+    "plugins/pi-roam-canvas/server/history.ts",
+    "scripts/setup-pi-roam-canvas.mjs",
+    "scripts/__tests__/pi-roam-canvas.test.mjs",
+    "web/src/components/creative_canvas/layout.ts"
+  ])("exercises shared canvas geometry and the Pi plugin boundary for %s", (path) => {
+    const plan = planGate([path]);
+    const entry = plan.checks.find((check) => check.harnessId === "creative-canvas");
+    expect(entry?.command).toContain("packages/canvas-core");
+    expect(entry?.command).toContain("pi-roam-canvas.test.mjs");
+    expect(entry?.command).toContain("creative_canvas");
+    expect(entry?.cost).toBe("cheap");
+    expect(plan.unmappedFiles).toEqual([]);
+  });
+
   it("maps a JS-script change onto the jsscript surface and its cheap selfcheck", () => {
     const plan = planGate([
       "packages/agents/src/capabilities/js-scripts.ts",

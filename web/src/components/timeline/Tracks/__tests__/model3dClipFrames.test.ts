@@ -17,12 +17,12 @@ import { stub } from "../../../../test-utils/doubles";
 import type {
   Model3DLayerSource,
   Model3DRenderSession
-} from "../../preview/Model3DLayerSource";
+} from "@nodetool-ai/timeline-editor/preview";
 import {
   MODEL3D_FILMSTRIP_SAMPLES,
   extractModel3DThumbnails,
   model3dSourceTimeSec
-} from "../model3dClipFrames";
+} from "@nodetool-ai/timeline-editor/tracks";
 
 const SEQUENCE = { width: 1920, height: 1080 };
 

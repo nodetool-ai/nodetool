@@ -17,9 +17,9 @@ jest.mock("../../../utils/modelUnitPricing", () => ({
   getModelUnitPrice: (...args: unknown[]) => mockPrice(...args)
 }));
 
-import { useShotCostEstimate } from "../useShotCostEstimate";
-import { CLIP_RESOLUTION, STILL_RESOLUTION } from "../renderSpec";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useShotCostEstimate } from "../../../editor_host/storyboard/useShotCostEstimate";
+import { CLIP_RESOLUTION, STILL_RESOLUTION } from "../../../editor_host/storyboard/renderSpec";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import type { Shot } from "@nodetool-ai/protocol";
 
 const BOARD = "board-cost";

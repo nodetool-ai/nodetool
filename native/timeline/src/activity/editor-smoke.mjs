@@ -13,7 +13,8 @@ try {
   // The web Review preset, which dock-conformance.mjs proves equal to the native one.
   const root = fileURLToPath(new URL('../../../../', import.meta.url)).replaceAll('\\', '/');
   const bundled = await build({
-    stdin: { contents: `export * from '${root}/web/src/stores/timeline/TimelineDockLayout.ts';`, resolveDir: root },
+    stdin: { contents: `export * from '${root}/packages/timeline-editor/src/stores/TimelineDockLayout.ts';`, resolveDir: root },
+    alias: { '@nodetool-ai/editor-kit/dock': `${root}/packages/editor-kit/src/dock/DockLayout.ts` },
     bundle: true, platform: 'node', format: 'esm', write: false
   });
   const { timelineDockLayoutModel } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));

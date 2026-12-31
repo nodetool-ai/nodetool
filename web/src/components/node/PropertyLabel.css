@@ -1,0 +1,134 @@
+@layer nt.editors {
+  .property-label {
+    width: 100%;
+    height: auto;
+    padding: var(--nt-space-none);
+    overflow: visible;
+    flex-grow: 1;
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .property-label[data-density="compact"] {
+    margin-bottom: var(--nt-space-none);
+  }
+
+  .property-label:hover label {
+    opacity: 0.94;
+  }
+
+  .property-label label {
+    display: block;
+    font-weight: var(--nt-font-weight-medium);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    padding: var(--nt-space-none);
+    margin: var(--nt-space-none);
+    line-height: 1em;
+    max-height: 2em;
+    min-height: 13px;
+    text-transform: capitalize;
+    letter-spacing: 0.01em;
+    user-select: none;
+  }
+
+  .property-label .inspector-header-toolbar .inspector-reset-button {
+    padding: var(--nt-space-none);
+    margin: var(--nt-space-none);
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+
+  .property-label .inspector-header-toolbar .inspector-reset-button svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .property-label .inspector-header-toolbar .inspector-reset-button.is-changed {
+    color: var(--nt-color-text);
+    opacity: 1;
+  }
+
+  .property-label .inspector-header-toolbar .inspector-reset-button.is-changed:hover {
+    color: var(--nt-color-text);
+    opacity: 0.85;
+  }
+
+  .property-label .inspector-header-toolbar .inspector-reset-button:disabled {
+    opacity: 0.5;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .property-label .inspector-header-toolbar .nt-toolbar-icon-button,
+  .property-label .inspector-header-toolbar .nt-icon-button {
+    padding: var(--nt-space-none);
+    margin: var(--nt-space-none);
+    width: 20px;
+    height: 20px;
+  }
+
+  .property-label .inspector-header-toolbar .nt-toolbar-icon-button svg,
+  .property-label .inspector-header-toolbar .nt-icon-button svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .property-label .inspector-header-toolbar .inspector-supplemental-action {
+    width: 22px;
+    height: 22px;
+    padding: var(--nt-space-none);
+    margin: var(--nt-space-none);
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .property-label .inspector-header-toolbar .inspector-supplemental-action svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .property-label .inspector-header-toolbar .inspector-supplemental-action:hover {
+    color: var(--nt-color-text);
+    opacity: 1;
+    background-color: var(--nt-color-overlay);
+  }
+
+  .property-label .inspector-header-toolbar .copy-button:not(.inspector-supplemental-action) svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .property-label .inspector-header-toolbar .property-visibility-toggle {
+    width: 22px;
+    height: 22px;
+    padding: var(--nt-space-none);
+    margin: var(--nt-space-none);
+    flex-shrink: 0;
+  }
+
+  .property-label .inspector-header-toolbar .property-visibility-toggle svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-property-label-4942c2-sx-1 {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-web-property-label-4942c2-sx-2 {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+  }
+
+  .nt-web-property-label-4942c2-label-main-styles {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-property-label-4942c2-inline-description-styles {
+    display: block;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    line-height: 1.3;
+    margin-top: var(--nt-space-micro);
+    margin-bottom: var(--nt-space-micro);
+    user-select: none;
+  }
+}

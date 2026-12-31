@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback, memo, useMemo, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -8,15 +6,10 @@ import {
   Text,
   Tooltip,
   Box,
-  MOTION,
-  BORDER_RADIUS,
-  getSpacingPx,
-  SPACING,
   EmptyState,
   LoadingSpinner
 } from "../ui_primitives";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
-import NavigateIcon from "@mui/icons-material/NavigateNext";
+import { FolderOutlinedIcon as FolderIcon, NavigateNextIcon as NavigateIcon } from "@nodetool-ai/ui/icons";
 import { AssetWithPath } from "../../stores/ApiTypes";
 import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import useContextMenuStore from "../../stores/ContextMenuStore";
@@ -30,14 +23,13 @@ import {
   GLOBAL_SEARCH_PAGE_SIZE,
   useAssetSearch
 } from "../../serverState/useAssetSearch";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import {
   serializeDragData,
   createAssetDragImage
 } from "../../lib/dragdrop";
 import { useDragDropStore } from "../../lib/dragdrop/store";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
+import "./GlobalSearchResults.css";
 
 interface GlobalSearchResultsProps {
   results: AssetWithPath[];
@@ -49,156 +41,6 @@ interface GlobalSearchResultsProps {
   ) => void;
   containerWidth?: number;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      width: "100%",
-      height: "100%"
-    },
-    ".search-results-container": {
-      display: "flex",
-      flexDirection: "column",
-      height: "calc(100% - 120px)",
-      paddingBottom: getSpacingPx(SPACING.xl)
-    },
-    ".search-results-header": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: `${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)}`,
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    ".search-results-title": {
-      fontSize: theme.fontSizeNormal,
-      fontFamily: theme.fontFamily2,
-      textTransform: "uppercase",
-      color: theme.vars.palette.grey[100],
-      fontWeight: 500
-    },
-    ".search-results-count": {
-      fontSize: theme.fontSizeSmall,
-      color: theme.vars.palette.grey[200]
-    },
-    ".search-results-content": {
-      flex: 1,
-      overflow: "auto",
-      paddingBottom: "4em"
-    },
-    ".search-result-item": {
-      display: "flex",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      cursor: "grab",
-      transition: MOTION.background,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&.selected": {
-        backgroundColor: `${theme.vars.palette.primary.main}22`,
-        borderLeft: `3px solid ${"var(--palette-primary-main)"}`
-      },
-      "&:active": {
-        cursor: "grabbing"
-      }
-    },
-    ".result-item-thumbnail": {
-      marginRight: getSpacingPx(SPACING.lg),
-      width: "40px",
-      height: "40px",
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundSize: "cover",
-      backgroundPosition: "center",
-      backgroundRepeat: "no-repeat",
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.grey[600]}`,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      overflow: "hidden",
-      flexShrink: 0,
-      position: "relative",
-      "&::after": {
-        content: '""',
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        border: `1px solid ${theme.vars.palette.grey[500]}22`,
-        borderRadius: BORDER_RADIUS.sm,
-        pointerEvents: "none"
-      }
-    },
-    ".result-item-content": {
-      flex: 1,
-      minWidth: 0,
-      display: "flex",
-      flexDirection: "column",
-      gap: 0
-    },
-    ".result-item-name": {
-      fontSize: theme.fontSizeNormal,
-      color: theme.vars.palette.grey[0],
-      fontWeight: 500,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      userSelect: "none"
-    },
-    ".result-item-match": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[200],
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".result-item-details": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.lg),
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[400],
-      userSelect: "none"
-    },
-    ".result-item-location": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".folder-breadcrumb": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[200],
-      userSelect: "none"
-    },
-    ".folder-navigate-btn": {
-      minWidth: "auto",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      fontSize: theme.fontSizeSmaller,
-      textTransform: "none",
-      color: "var(--palette-primary-main)",
-      "&:hover": {
-        backgroundColor: "var(--palette-primary-main)" + "22"
-      }
-    },
-    ".result-duration": {
-      fontFamily: theme.fontFamily2,
-      color: theme.vars.palette.grey[200]
-    },
-    ".empty-results": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      height: "200px",
-      color: theme.vars.palette.grey[400],
-      fontSize: theme.fontSizeNormal
-    }
-  });
 
 /**
  * A result row's preview. Rows are a few dozen pixels wide, so they paint the
@@ -232,9 +74,7 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
   onNavigateToFolder,
   containerWidth = 1200
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const rootStyles = useMemo(() => styles(theme), [theme]);
   const { selectedAssetIds, handleSelectAsset } = useAssetSelection(results);
   const openContextMenu = useContextMenuStore((state) => state.openContextMenu);
   const globalSearchQuery = useAssetGridStore(
@@ -510,10 +350,7 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
 
   if (results.length === 0) {
     return (
-      <Box
-        css={rootStyles}
-        className="global-search-results global-search-empty"
-      >
+      <Box className="global-search-results global-search-empty">
         <div className="global-search-results-container search-results-container">
           <div className="global-search-results-header search-results-header">
             <Text className="global-search-results-title search-results-title">
@@ -555,7 +392,6 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
 
   return (
     <Box
-      css={rootStyles}
       className="global-search-results global-search-with-results"
       data-testid="global-search-results"
     >
@@ -723,7 +559,7 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
             <FlexRow
               justify="center"
               align="center"
-              sx={{ py: SPACING.lg }}
+              className="nt-web-global-search-results-126298-sx-1"
               data-testid="global-search-load-more-container"
             >
               {isLoadingMore ? (

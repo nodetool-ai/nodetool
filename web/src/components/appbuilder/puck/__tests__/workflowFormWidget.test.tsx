@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { DEFAULT_OPERATION_ID } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { WorkflowFormWidget } from "../WorkflowFormWidget";
 import type { WorkflowFormWidgetProps } from "../WorkflowFormWidget";
@@ -41,11 +40,11 @@ const renderForm = (
     { io, ioFor: () => io, ...overrides }
   );
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <WorkflowFormWidget id="form-1" {...props} />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return runtime;
 };

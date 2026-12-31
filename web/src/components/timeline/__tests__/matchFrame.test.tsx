@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import {
   AssetGridStoreProvider,
@@ -13,10 +12,9 @@ import {
   type AssetGridStoreApi
 } from "../../../stores/AssetGridStore";
 import { usePanelStore } from "../../../stores/PanelStore";
-import { createTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { createTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
-import { revealClipMedia } from "../matchFrame";
-import { SourceViewerPanel } from "../SourceViewerPanel";
+import { createTimelineInstance, TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import { revealClipMedia } from "../../../editor_host/timeline/components/matchFrame";
+import { SourceViewerPanel } from "../../../editor_host/timeline/components/SourceViewerPanel";
 
 const mockAssetGet = jest.fn();
 
@@ -26,29 +24,6 @@ jest.mock("../../../stores/AssetStore", () => ({
       get: (...args: unknown[]) => mockAssetGet(...args)
     })
   }
-}));
-
-jest.mock("../../../stores/timeline/TimelineStore", () => {
-  const actual = jest.requireActual("../../../stores/timeline/TimelineStore");
-  return {
-    ...actual,
-    useTimelineStoreApi: () => ({ getState: () => actual.createTimelineStore().getState() })
-  };
-});
-
-const mockTimelineUIStore = createTimelineUIStore();
-jest.mock("../../../stores/timeline/TimelineUIStore", () => {
-  const actual = jest.requireActual("../../../stores/timeline/TimelineUIStore");
-  return {
-    ...actual,
-    useTimelineUIStore: <T,>(selector: (state: ReturnType<typeof mockTimelineUIStore.getState>) => T) =>
-      selector(mockTimelineUIStore.getState()),
-    useTimelineUIStoreApi: () => mockTimelineUIStore
-  };
-});
-
-jest.mock("../../../stores/timeline/TimelinePlaybackStore", () => ({
-  useTimelinePlaybackStoreApi: () => ({ getState: () => ({ currentTimeMs: 0 }) })
 }));
 
 jest.mock("../../ui_primitives/VideoPlayer", () => ({
@@ -69,11 +44,6 @@ describe("revealClipMedia and SourceViewerPanel integration", () => {
     mockAssetGet.mockReset();
     usePanelStore.getState().setVisibility(false);
     usePanelStore.getState().setActiveView("files");
-    mockTimelineUIStore.setState({
-      sourceCue: null,
-      sourceRange: null,
-      panelTab: "inspector"
-    });
     const view = render(
       <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
         <CaptureLibrary />
@@ -102,7 +72,8 @@ describe("revealClipMedia and SourceViewerPanel integration", () => {
     };
     mockAssetGet.mockResolvedValueOnce(revealedAsset);
 
-    const doc = createTimelineStore();
+    const instance = createTimelineInstance();
+    const { doc, ui } = instance;
     doc.getState().addTrack("video", "V1");
     const v1 = doc.getState().tracks[0].id;
     doc.getState().addClips([
@@ -119,7 +90,7 @@ describe("revealClipMedia and SourceViewerPanel integration", () => {
 
     const ok = await revealClipMedia(
       doc.getState(),
-      mockTimelineUIStore.getState(),
+      ui.getState(),
       2500,
       "match"
     );
@@ -131,16 +102,18 @@ describe("revealClipMedia and SourceViewerPanel integration", () => {
     expect(getSelectedAssetForExplorer("assets")).toEqual(revealedAsset);
     expect(libraryApi?.getState().selectedAssets).toEqual([revealedAsset]);
     expect(libraryApi?.getState().selectedAssetIds).toEqual([revealedAsset.id]);
-    expect(mockTimelineUIStore.getState().panelTab).toBe("source");
-    expect(mockTimelineUIStore.getState().sourceCue).toEqual({
+    expect(ui.getState().panelTab).toBe("source");
+    expect(ui.getState().sourceCue).toEqual({
       assetId: revealedAsset.id,
       timeMs: 2000
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
-        <SourceViewerPanel />
-      </ThemeProvider>
+      <ThemeRoot>
+        <TimelineProvider instance={instance}>
+          <SourceViewerPanel />
+        </TimelineProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Ocean Sunrise.mp4")).toBeInTheDocument();

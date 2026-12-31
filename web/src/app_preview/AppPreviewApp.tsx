@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Renders one shipped example app with seeded demo values for marketing
  * screenshots. Loads /app-preview/<slug>.json (a bundle-derived preview written
@@ -16,7 +15,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Render, type Data } from "@puckeditor/core";
 
-import ThemeNodetool from "../components/themes/ThemeNodetool";
 import {
   namespaceOf,
   operationTarget,
@@ -49,9 +47,10 @@ import {
   extractWorkflowIO
 } from "../components/appbuilder/workflowIO";
 import { Workflow } from "../stores/ApiTypes";
-import { Box, BORDER_RADIUS, ThemeRoot } from "../components/ui_primitives";
+import { Box, ThemeRoot } from "../components/ui_primitives";
 import { makeDemoAudio, makeDemoGradient, makeDemoVideo } from "./demoMedia";
 import { isObjectLike } from "../utils/typePredicates";
+import "./AppPreviewApp.css";
 
 /** One workflow the app binds, carrying only its Input/Output nodes. */
 interface PreviewWorkflow {
@@ -334,7 +333,7 @@ const AppPreviewApp: React.FC = () => {
   if (!bundle || !runtime || !data) return null;
 
   return (
-    <ThemeRoot theme={ThemeNodetool}>
+    <ThemeRoot>
       {/* The asset viewer behind image controls calls useNavigate; nothing in
           the preview routes anywhere, so an in-memory router is enough. */}
       <MemoryRouter>
@@ -345,19 +344,9 @@ const AppPreviewApp: React.FC = () => {
                 <AppRuntimeContext.Provider value={runtime}>
                   <Box
                     ref={frameRef}
-                    className="app-preview-frame"
+                    className="app-preview-frame nt-web-app-preview-app-4a7002-sx-1"
                     data-preview-ready={ready ? "true" : "false"}
-                    sx={{
-                      width: 980,
-                      mx: "auto",
-                      my: 4,
-                      borderRadius: BORDER_RADIUS.lg,
-                      overflow: "hidden",
-                      border: "1px solid",
-                      borderColor: "divider",
-                      backgroundColor: "background.default",
-                      boxShadow: "var(--shadow-xl)"
-                    }}
+                   
                   >
                     <Render config={appConfig} data={data} />
                   </Box>

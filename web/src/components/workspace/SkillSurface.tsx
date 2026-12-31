@@ -6,15 +6,10 @@ import type {
 } from "../../stores/WorkspaceTabsStore";
 import SkillEditorPane from "../skills/SkillEditorPane";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  Caption,
-  FlexColumn,
-  LoadingSpinner,
-  ScrollArea,
-  SPACING
-} from "../ui_primitives";
+import { Caption, FlexColumn, LoadingSpinner, ScrollArea } from "../ui_primitives";
 import MarkdownRenderer from "../../utils/MarkdownRenderer";
 import { WithDocumentBar, workspaceDocumentBar } from "./documentBarParts";
+import "./SkillSurface.css";
 
 interface SkillSurfaceProps {
   refId: string;
@@ -39,7 +34,7 @@ const SkillSurface = ({ refId, mode, tab }: SkillSurfaceProps) => {
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <LoadingSpinner />
         </FlexColumn>
@@ -52,7 +47,7 @@ const SkillSurface = ({ refId, mode, tab }: SkillSurfaceProps) => {
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <ErrorBanner
             report={{
@@ -72,9 +67,9 @@ const SkillSurface = ({ refId, mode, tab }: SkillSurfaceProps) => {
   if (mode === "view") {
     return (
       <WithDocumentBar tab={tab}>
-        <FlexColumn fullWidth fullHeight sx={{ minHeight: 0, p: SPACING.md }}>
+        <FlexColumn fullWidth fullHeight className="nt-web-skill-surface-8a9eb8-sx-1">
           {skill.description && (
-            <Caption sx={{ color: "text.secondary", mb: SPACING.xs }}>
+            <Caption className="nt-web-skill-surface-8a9eb8-sx-2">
               {skill.description}
             </Caption>
           )}

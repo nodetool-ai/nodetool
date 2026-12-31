@@ -1,8 +1,8 @@
 import { renderHook } from "@testing-library/react";
 import type { LanguageModel } from "../../../stores/ApiTypes";
 import { useModelPreferencesStore } from "../../../stores/ModelPreferencesStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useDefaultDirectorModel } from "../useDefaultDirectorModel";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useDefaultDirectorModel } from "../../../editor_host/storyboard/useDefaultDirectorModel";
 
 const mockChatState: { selectedModel: LanguageModel | null } = {
   selectedModel: null

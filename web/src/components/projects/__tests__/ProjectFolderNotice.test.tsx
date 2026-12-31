@@ -2,11 +2,10 @@
  * "Folder not found" and Locate on a project whose folder is unreachable, and
  * the notice shown while files are moved into a project folder.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 let canManage = true;
 const relocate = jest.fn();
@@ -51,9 +50,9 @@ const project = (isAccessible: boolean, moving?: Moving | null) => ({
 
 const renderNotice = (isAccessible: boolean, moving?: Moving | null) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectFolderNotice project={project(isAccessible, moving)} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

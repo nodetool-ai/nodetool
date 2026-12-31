@@ -20,12 +20,12 @@ const createStoryboard = jest.fn(async () => ({
   projectId: "p-current",
   name: "Untitled storyboard"
 }));
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboards", () => ({
   useCreateStoryboard: () => ({ mutateAsync: createStoryboard })
 }));
 
 const createScript = jest.fn(async () => ({ id: "s1" }));
-jest.mock("../../../hooks/script/useScripts", () => ({
+jest.mock("../../../editor_host/script/useScripts", () => ({
   useCreateScript: () => ({ mutateAsync: createScript })
 }));
 

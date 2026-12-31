@@ -1,0 +1,98 @@
+@layer nt.editors {
+  .nt-web-workers-panel-1c7b94-sx-1 {
+    margin-top: var(--nt-space-xl);
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-2 {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-3 {
+    flex: 1;
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-4 {
+    min-width: 0;
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-5 {
+    font-weight: 500;
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-6 {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-7 {
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-8 {
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-web-workers-panel-1c7b94-sx-9 {
+    padding-block: var(--nt-space-xl);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-workers-panel-1c7b94-embedded-styles {
+    height: auto;
+  }
+  .nt-web-workers-panel-1c7b94-embedded-styles .workers-body {
+    overflow-y: visible;
+    padding-inline: 0;
+  }
+
+  .nt-web-workers-panel-1c7b94-panel-styles {
+    height: 100%;
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .workers-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: var(--nt-space-lg);
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .workers-presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: var(--nt-space-md);
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .workers-table {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .workers-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--nt-space-lg);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .workers-head {
+    border-top: none;
+    padding-top: var(--nt-space-sm);
+    padding-bottom: var(--nt-space-sm);
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .scrollable-content {
+    flex-shrink: 0;
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .empty-state .empty-action {
+    color: var(--nt-color-text);
+    border-color: var(--nt-color-divider);
+  }
+  .nt-web-workers-panel-1c7b94-panel-styles .empty-state .empty-action:hover {
+    border-color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-hover);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-workers-panel-1c7b94-inline-1 {
+    font-family: var(--nt-font-mono);
+  }
+}

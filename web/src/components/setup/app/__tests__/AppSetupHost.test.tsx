@@ -3,11 +3,10 @@
  * reviewed design is what gets built, and a build that is not green installs
  * nothing (study-6-I1).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { AppSpec } from "../../../../utils/applicationBuild";
 
 let languageModels: { provider: string; id: string; name: string }[] = [];
@@ -104,14 +103,14 @@ const renderHost = (
   draftKey: string | null = crypto.randomUUID()
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppSetupHost
         projectId="p1"
         draftKey={draftKey ?? undefined}
         initialBrief={initialBrief}
         onFinish={onFinish}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -347,14 +346,14 @@ it("says what Re-design spends and that it replaces the edits", async () => {
 it("keeps the draft when changing flow fails", async () => {
   const onChangeFlow = jest.fn().mockRejectedValue(new Error("offline"));
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppSetupHost
         projectId="p1"
         initialBrief={BRIEF}
         onFinish={onFinish}
         onChangeFlow={onChangeFlow}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   await userEvent.type(screen.getByRole("textbox"), " for a shop");
 

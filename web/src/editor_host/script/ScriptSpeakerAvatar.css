@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-web-script-speaker-avatar-frame {
+    width: var(--nt-avatar-size);
+    height: var(--nt-avatar-size);
+    flex-shrink: 0;
+    border-radius: var(--nt-radius-circle);
+    border: 2px solid var(--nt-avatar-color);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background-color: color-mix(in srgb, var(--nt-avatar-color) 18%, transparent);
+    color: var(--nt-avatar-color);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-semibold);
+    line-height: 1.35;
+  }
+
+  .nt-web-script-speaker-avatar-frame[data-size="large"] {
+    font-size: var(--nt-font-size-title);
+    line-height: 1.3;
+  }
+
+  .nt-web-script-speaker-avatar-c4ab3a-sx-1 {
+    width: 100%;
+    height: 100%;
+  }
+}

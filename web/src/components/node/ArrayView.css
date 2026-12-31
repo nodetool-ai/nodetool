@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-array-view-e2e2a1-sx-1 {
+    padding: var(--nt-space-md);
+    margin-block: var(--nt-space-xs);
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-array-view-pre {
+    padding: var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    overflow: auto;
+    max-height: 200px;
+  }
+}

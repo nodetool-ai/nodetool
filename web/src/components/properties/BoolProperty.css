@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .bool-property {
+    position: relative;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    border-radius: var(--nt-radius-xs);
+  }
+}

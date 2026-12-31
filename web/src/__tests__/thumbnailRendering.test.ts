@@ -7,9 +7,10 @@
  * full original down to paint a few hundred pixels — twelve of them on one
  * storyboard, dozens on a project list.
  *
- * There are three ways to reach the thumbnail, all equivalent:
+ * The thumbnail can come from these sources:
  *   - `preferThumbnail` on `ResponsiveImage` (the locator path),
  *   - `useResolvedThumbnailUri` (the resolver path, for a raw `<img>`),
+ *   - `useResolvedMediaUri(locator, true)` in a portable editor,
  *   - `asset.thumb_url` ahead of `get_url` (surfaces holding the asset row).
  *
  * This file pins which surfaces are thumb-sized, so a new card cannot ship on
@@ -22,7 +23,7 @@ import { join } from "node:path";
 
 const SRC = join(__dirname, "..");
 
-type Via = "preferThumbnail" | "thumbnail-hook" | "thumb-field";
+type Via = "preferThumbnail" | "thumbnail-hook" | "editor-thumbnail" | "thumb-field";
 
 type ThumbSurface = {
   /** What the user sees, and roughly how big it is drawn. */
@@ -33,11 +34,12 @@ type ThumbSurface = {
 
 const INVENTORY: ThumbSurface[] = [
   // Storyboard: shot cards and the takes strip under them.
-  { surface: "storyboard shot card", file: "components/storyboard/ShotCard.tsx", via: "preferThumbnail" },
-  { surface: "storyboard takes strip", file: "components/storyboard/ShotTakesGallery.tsx", via: "preferThumbnail" },
-  { surface: "storyboard entity avatar", file: "components/storyboard/EntityTilesField.tsx", via: "preferThumbnail" },
+  { surface: "storyboard shot card", file: "editor_host/storyboard/ShotCard.tsx", via: "preferThumbnail" },
+  { surface: "storyboard takes strip", file: "editor_host/storyboard/ShotTakesGallery.tsx", via: "preferThumbnail" },
+  { surface: "storyboard entity avatar", file: "editor_host/storyboard/EntityTilesField.tsx", via: "preferThumbnail" },
+  { surface: "storyboard beat reference", file: "editor_host/storyboard/BeatReferenceCard.tsx", via: "preferThumbnail" },
   // Script: the 44x26 keyframe chip beside a line.
-  { surface: "script shot chip", file: "components/script/ScriptShotChip.tsx", via: "preferThumbnail" },
+  { surface: "script shot chip", file: "../../packages/script-editor/src/ScriptShotChip.tsx", via: "editor-thumbnail" },
   // Projects: still grids on cards and document previews.
   { surface: "project card stills", file: "components/projects/ProjectCard.tsx", via: "preferThumbnail" },
   { surface: "project document preview", file: "components/projects/ProjectDocumentPreview.tsx", via: "preferThumbnail" },
@@ -49,7 +51,7 @@ const INVENTORY: ThumbSurface[] = [
   // Memory library rows.
   { surface: "memory card", file: "components/memory/MemoryCard.tsx", via: "preferThumbnail" },
   // Sketch layer list.
-  { surface: "sketch layer thumbnail", file: "components/sketch/LayerItem.tsx", via: "preferThumbnail" },
+  { surface: "sketch layer thumbnail", file: "../../packages/sketch-editor/src/components/LayerItem.tsx", via: "editor-thumbnail" },
   // Chat: the 18px resource chip.
   { surface: "chat resource chip", file: "components/chat/message/ResourceChip.tsx", via: "thumbnail-hook" },
   // Asset browser tiles and rows, which hold the asset row directly.
@@ -67,7 +69,7 @@ describe("thumb-sized surfaces render thumbnails", () => {
   // targets before asserting anything about them.
   it("covers every thumb-sized surface family", () => {
     expect(new Set(INVENTORY.map((entry) => entry.via))).toEqual(
-      new Set(["preferThumbnail", "thumbnail-hook", "thumb-field"])
+      new Set(["preferThumbnail", "thumbnail-hook", "editor-thumbnail", "thumb-field"])
     );
     expect(INVENTORY.length).toBeGreaterThanOrEqual(18);
   });
@@ -80,6 +82,13 @@ describe("thumb-sized surfaces render thumbnails", () => {
       expect(source).toMatch(/^\s*preferThumbnail$/m);
     } else if (via === "thumbnail-hook") {
       expect(source).toContain("useResolvedThumbnailUri");
+    } else if (via === "editor-thumbnail") {
+      expect(source).toContain("@nodetool-ai/editor-kit/media");
+      const match = source.match(/const (\w+) = useResolvedMediaUri\([^,]+,\s*true\s*\)/);
+      expect(match).not.toBeNull();
+      expect(source).not.toMatch(/useResolvedMediaUri\([^,)]+(?:,\s*false\s*)?\)/);
+      expect(source).toContain("<ResponsiveImage");
+      expect(source).toContain(`src={${match?.[1]}}`);
     } else {
       // MediaThumbnail reads `thumb_url` from the asset it is given.
       expect(source).toMatch(/thumb_url|<MediaThumbnail\s+asset=/);

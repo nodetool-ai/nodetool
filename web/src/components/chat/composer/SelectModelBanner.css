@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-select-model-banner-fa4dd1-sx-1 {
+    margin-inline: var(--nt-space-xs);
+    margin-bottom: var(--nt-space-micro);
+    align-items: center;
+  }
+}

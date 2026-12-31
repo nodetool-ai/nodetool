@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import CalendarEventView from "../../../components/node/CalendarEventView";
 import { CalendarEvent } from "../../../stores/ApiTypes";
 import { formatDateTime } from "../../../utils/formatUtils";
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 describe("CalendarEventView", () => {

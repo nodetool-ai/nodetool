@@ -6,23 +6,12 @@
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { EditOutlinedIcon as EditIcon, DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
-import {
-  Card,
-  Caption,
-  TruncatedText,
-  TYPOGRAPHY,
-  Chip,
-  FlexRow,
-  FlexColumn,
-  ToolbarIconButton,
-  SPACING
-} from "../ui_primitives";
+import { Card, Caption, TruncatedText, Chip, FlexRow, FlexColumn, ToolbarIconButton, SPACING } from "../ui_primitives";
 import ImageRefPreview from "../node/ImageRefPreview";
 import { ENTITY_KIND_COLOR } from "./entityKind";
+import "./EntityCard.css";
 
 interface EntityCardProps {
   entity: Entity;
@@ -36,7 +25,6 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
   onRemove
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const referenceImage = entity.reference_images?.[0];
 
   const handleEdit = useCallback(() => onEdit?.(entity), [onEdit, entity]);
@@ -49,17 +37,10 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
     <Card
       variant="outlined"
       padding="none"
-      className="entity-card"
-      sx={{ overflow: "hidden" }}
+      className="entity-card nt-web-entity-card-2ceca6-sx-1"
+     
     >
-      <div
-        style={{
-          width: "100%",
-          aspectRatio: "1 / 1",
-          background: theme.vars.palette.background.default,
-          overflow: "hidden"
-        }}
-      >
+      <div className="nt-entity-card-preview">
         <ImageRefPreview
           value={referenceImage}
           preferThumbnail
@@ -67,9 +48,9 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
             <FlexRow
               align="center"
               justify="center"
-              sx={{ width: "100%", height: "100%" }}
+              fullWidth fullHeight
             >
-              <Caption sx={{ color: theme.vars.palette.text.disabled }}>
+              <Caption className="nt-entity-card-no-image">
                 {t("screens4_22.entities.noImage")}
               </Caption>
             </FlexRow>
@@ -77,9 +58,9 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
         />
       </div>
 
-      <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.xs }}>
+      <FlexColumn gap={SPACING.xs} padding={SPACING.xs}>
         <FlexRow align="center" justify="space-between" gap={SPACING.micro}>
-          <TruncatedText sx={{ ...TYPOGRAPHY.sans.label }}>
+          <TruncatedText className="nt-web-entity-card-2ceca6-sx-2">
             {entity.name || t("screens4_22.entities.untitled")}
           </TruncatedText>
           <Chip
@@ -87,19 +68,11 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
             compact
             variant="outlined"
             color={ENTITY_KIND_COLOR[entity.kind]}
-            sx={{ flexShrink: 0 }}
+            className="nt-web-entity-card-2ceca6-sx-3"
           />
         </FlexRow>
 
-        <Caption
-          sx={{
-            color: theme.vars.palette.text.secondary,
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden"
-          }}
-        >
+        <Caption className="nt-web-entity-card-2ceca6-sx-4">
           {entity.descriptor}
         </Caption>
 

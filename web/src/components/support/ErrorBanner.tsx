@@ -9,8 +9,7 @@
  */
 import { memo, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@mui/material/styles";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ReportBugButton from "./ReportBugButton";
 import { AlertBanner, CloseButton, EditorButton, FlexRow, GAP } from "../ui_primitives";
 import {
@@ -36,7 +35,6 @@ interface ErrorBannerProps {
   hideExtensionLink?: boolean;
   /** Reduced padding, for inspectors, rows and menus. Defaults to true. */
   compact?: boolean;
-  sx?: SxProps<Theme>;
   className?: string;
   "data-testid"?: string;
 }
@@ -51,7 +49,6 @@ const ErrorBanner = ({
   onDismiss,
   hideExtensionLink = false,
   compact = true,
-  sx,
   className,
   "data-testid": testId
 }: ErrorBannerProps) => {
@@ -65,7 +62,6 @@ const ErrorBanner = ({
       severity="error"
       title={title}
       compact={compact}
-      sx={sx}
       className={className}
       data-testid={testId}
       action={

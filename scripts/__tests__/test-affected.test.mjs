@@ -40,6 +40,62 @@ const plan = (files) => buildPlan(files, PACKAGES, computeAffected);
 const labels = (files) => plan(files).steps.map((s) => s.label);
 
 describe("buildPlan", () => {
+  describe("Pi Roam Canvas", () => {
+    const audit = "scripts/__tests__/pi-roam-canvas.test.mjs";
+    const staging = "scripts/__tests__/setup-pi-roam-canvas.test.mjs";
+    it.each([
+      "plugins/pi-roam-canvas/plugin.json", "plugins/pi-roam-canvas/view/Board.tsx",
+      "plugins/pi-roam-canvas/test/server.browser.test.ts", "scripts/setup-pi-roam-canvas.mjs",
+      audit, staging
+    ])("runs the root plugin checks for %s", (file) => {
+      expect(plan([file])).toEqual({
+        steps: [{
+          label: "Pi Roam Canvas", command: "node",
+          args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", audit, staging]
+        }],
+        globalFiles: []
+      });
+    });
+    it("checks canvas-core and canvas-stage changes once even when the plugin changes too", () => {
+      const graph = [
+        ...PACKAGES,
+        { name: "@nodetool-ai/canvas-core", dir: "packages/canvas-core", internalDeps: [] },
+        { name: "@nodetool-ai/canvas-stage", dir: "packages/canvas-stage", internalDeps: ["@nodetool-ai/canvas-core"] }
+      ];
+      const core = "packages/canvas-core/package.json";
+      const stage = "packages/canvas-stage/src/CanvasStage.tsx";
+      for (const files of [
+        [core],
+        [stage],
+        [core, stage, "plugins/pi-roam-canvas/board/geometry.ts"]
+      ]) {
+        const { steps, globalFiles } = buildPlan(files, graph, computeAffected);
+        expect(globalFiles).toEqual([]);
+        expect(steps.filter((step) => step.args.includes(audit))).toHaveLength(1);
+      }
+      expect(buildPlan([core], graph, computeAffected).steps[0].args).toContain("--filter=@nodetool-ai/canvas-core");
+      expect(buildPlan([stage], graph, computeAffected).steps[0].args).toContain("--filter=@nodetool-ai/canvas-stage");
+      expect(
+        buildPlan(["packages/canvas-stage/README.md"], graph, computeAffected).steps
+          .filter((step) => step.args.includes(audit))
+      ).toEqual([]);
+    });
+  });
+  it.each([
+    "scripts/check-editor-boundaries.mjs",
+    "scripts/lib/editor-packages.mjs",
+    "scripts/editor-packed-consumer.mjs",
+    "scripts/fixtures/document-client.ts",
+    "scripts/fixtures/canvas-stage.tsx",
+    "scripts/fixtures/storyboard-editor.tsx",
+    "scripts/fixtures/ui-fonts.ts",
+    "examples/jsscript-editor/main.tsx",
+    "examples/jsscript-editor/index.html",
+    "scripts/__tests__/editor-packed-consumer.test.mjs"
+  ])("selects the editor dependency checks for %s", (file) => {
+    expect(labels([file])).toEqual(["editor dependencies", "editor import inventory"]);
+    expect(plan([file]).globalFiles).toEqual([]);
+  });
   it("runs only the owning package for a changed test file", () => {
     expect(labels(["packages/protocol/tests/schema.test.ts"])).toEqual([
       "packages (1): @nodetool-ai/protocol"
@@ -62,6 +118,97 @@ describe("buildPlan", () => {
     const result = buildPlan(["packages/game-runtime/scripts/native-game-export.mjs"], packages, computeAffected);
     expect(result.globalFiles).toEqual([]);
     expect(result.steps.map((step) => step.label)).toContain("native game delivery: staging regressions");
+  });
+  describe("headless Timeline export", () => {
+    const graph = [
+      ...PACKAGES,
+      ...["timeline", "timeline-editor", "editor-kit", "video-nodes", "game-runtime"].map((dir) => ({
+        name: "@nodetool-ai/" + dir, dir: "packages/" + dir, internalDeps: []
+      }))
+    ];
+    const renderChecks = (files) => buildPlan(files, graph, computeAffected).steps
+      .filter((step) => step.args.includes("tests/timeline-render-page.test.ts"));
+    it("checks the production host against the shared engine without duplicating package tests", () => {
+      const source = "web/src/editor_host/timeline/useTimelineAgentBridge.ts";
+      const audits = (files) => buildPlan(files, graph, computeAffected).steps
+        .filter((step) => step.args.includes("tests/host-engine-audit.test.ts"));
+      expect(audits([source])).toEqual([expect.objectContaining({
+        command: "npm",
+        args: ["run", "test", "--workspace=packages/timeline", "--", "tests/host-engine-audit.test.ts"]
+      })]);
+      expect(audits([source, "packages/timeline/src/index.ts"])).toEqual([]);
+      expect(audits(["web/src/hooks/timeline/useTimelineAgentBridge.ts"])).toEqual([]);
+    });
+    const sampleSuite = "scripts/__tests__/timeline-sample-bundle.test.mjs";
+    it.each([
+      sampleSuite,
+      "packages/game-runtime/samples/sunrush-kart/tools/music-page.mjs",
+      "packages/game-runtime/samples/sunrush-kart/tools/music.mjs",
+      "scripts/lib/timeline-browser-bundle.mjs",
+      "web/tests/benchmarks/s6-browser-export-entry.mjs",
+      "web/tests/benchmarks/s6-browser-export-probe.mjs",
+      "web/tests/benchmarks/s6-webcodecs-entry.mjs",
+      "web/tests/benchmarks/s6-webcodecs-probe.mjs",
+      "packages/timeline-editor/src/components/daw/devices/fableWorkletUrls.ts",
+      "packages/timeline-editor/package.json",
+      "packages/editor-kit/src/audioSample.ts"
+    ])("bundles the sample browser entry for %s", (file) => {
+      const checks = buildPlan([file], graph, computeAffected).steps
+        .filter((step) => step.args.includes(sampleSuite));
+      expect(checks).toEqual([expect.objectContaining({ command: "node" })]);
+    });
+    it("bundles the sample once for shared changes and skips unrelated edits", () => {
+      const checks = (files) => buildPlan(files, graph, computeAffected).steps
+        .filter((step) => step.args.includes(sampleSuite));
+      expect(checks([sampleSuite, "packages/editor-kit/src/audioSample.ts"])).toHaveLength(1);
+      expect(checks(["web/src/editor_host/timeline/components/render/headless/renderPage.ts"])).toEqual([]);
+      expect(checks(["packages/game-runtime/src/index.ts", "packages/timeline-editor/README.md"])).toEqual([]);
+    });
+    it.each([
+      "web/src/components/timeline/render/headless/renderPage.ts",
+      "web/src/editor_host/timeline/components/render/headless/renderPage.ts",
+      "web/vite-node-stubs/empty.js",
+      "packages/timeline-editor/src/components/daw/devices/fableWorkletUrls.ts",
+      "packages/timeline-editor/package.json",
+      "packages/editor-kit/src/audioSample.ts"
+    ])("bundles the server's renderer when %s changes", (file) => {
+      expect(renderChecks([file])).toEqual([expect.objectContaining({
+        command: "npm",
+        args: ["run", "test", "--workspace=packages/video-nodes", "--", "tests/timeline-render-page.test.ts"]
+      })]);
+    });
+    it("avoids a second run with video-nodes or unrelated browser tests", () => {
+      expect(renderChecks([
+        "packages/video-nodes/src/nodes/timeline/renderPage.ts",
+        "packages/timeline-editor/src/components/render/renderAudio.ts"
+      ])).toEqual([]);
+      expect(renderChecks([
+        "packages/timeline-editor/tests/daw/limiterWorklet.test.ts",
+        "web/src/editor_host/timeline/WebTimelineBindings.tsx"
+      ])).toEqual([]);
+    });
+  });
+  describe("document core browser assets", () => {
+    const suite = "scripts/__tests__/editor-wasm-assets.test.mjs";
+    const consumers = [
+      "document-cores-wasm", "script-editor", "storyboard-editor",
+      "timeline-editor", "editor-host-memory", "editor-kit"
+    ];
+    const graph = [...PACKAGES, ...consumers.map((dir) => ({
+      name: "@nodetool-ai/" + dir, dir: "packages/" + dir, internalDeps: []
+    }))];
+    const checks = (files) => buildPlan(files, graph, computeAffected).steps
+      .filter((step) => step.args.includes(suite));
+    it.each([
+      suite, "packages/document-cores-wasm/wasm/workflow.wasm", "packages/script-editor/package.json",
+      ...consumers.map((dir) => "packages/" + dir + "/src/index.ts")
+    ])("checks emitted assets for %s", (file) => {
+      expect(checks([file])).toEqual([expect.objectContaining({ command: "node" })]);
+    });
+    it("runs once for shared changes and skips unrelated edits", () => {
+      expect(checks([suite, "packages/timeline-editor/src/live.ts", "packages/editor-kit/src/extras.ts"])).toHaveLength(1);
+      expect(checks(["packages/protocol/tests/schema.test.ts", "packages/editor-kit/README.md"])).toEqual([]);
+    });
   });
   it("selects browser static export checks for native presentation changes", () => {
     const packages = [...PACKAGES, { name: "@nodetool-ai/game-renderer", dir: "packages/game-renderer", internalDeps: [] }];

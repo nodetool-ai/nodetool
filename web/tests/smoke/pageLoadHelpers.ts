@@ -169,6 +169,16 @@ export function collectPageLoadErrors(
     ) {
       return;
     }
+    // HTML media elements issue HTTP Range probes that Chromium cancels with
+    // ERR_ABORTED once metadata is buffered or when the page navigates away.
+    // Real broken media still fails on 4xx/5xx via the response listener below.
+    if (
+      request.method() === "GET" &&
+      request.resourceType() === "media" &&
+      failure?.errorText === "net::ERR_ABORTED"
+    ) {
+      return;
+    }
     errors.push({
       kind: "requestfailed",
       text: `${request.method()} ${request.url()} — ${

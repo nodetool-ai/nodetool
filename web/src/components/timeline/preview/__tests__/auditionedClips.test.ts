@@ -1,6 +1,6 @@
 import { describe, it, expect } from "@jest/globals";
 import { makeClip } from "@nodetool-ai/timeline";
-import { auditionedClips } from "../auditionedClips";
+import { auditionedClips } from "@nodetool-ai/timeline-editor/preview";
 
 const audio = (id: string, startMs: number, extra: Partial<Parameters<typeof makeClip>[0]> = {}) =>
   makeClip({

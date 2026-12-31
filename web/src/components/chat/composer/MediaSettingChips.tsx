@@ -11,9 +11,7 @@
  */
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AspectRatioIcon from "@mui/icons-material/CropOriginal";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { CropOriginalIcon as AspectRatioIcon, AutoAwesomeIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import type { Preset } from "@nodetool-ai/presets";
 import {
   Caption,

@@ -33,15 +33,31 @@ describe('useAsset', () => {
     mockFileUriToHttpUrl.mockReturnValue(null);
   });
 
-  it('returns asset and uri when audio asset provided', () => {
+  it('keeps a playable audio URL when an asset is also provided', () => {
+    const uri = 'https://media.example.test/edited.wav';
     const { result } = renderHook(() =>
-      useAsset({ audio: { type: 'audio', asset_id: '123', uri: 'my://uri' } })
+      useAsset({ audio: { type: 'audio', asset_id: '123', uri } })
     );
     expect(useQuery).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ['asset', '123'], enabled: true })
     );
     expect(result.current.asset).toEqual(mockAsset);
-    expect(result.current.uri).toBe('my://uri');
+    expect(result.current.uri).toBe(uri);
+  });
+
+  it.each(['my://uri', 's3://bucket/audio.mp3'])('uses the fetched URL for an unplayable %s', (uri) => {
+    const { result } = renderHook(() =>
+      useAsset({ audio: { type: 'audio', asset_id: '123', uri } })
+    );
+    expect(result.current.uri).toBe(mockAsset.get_url);
+  });
+
+  it('never sends an unresolved storage locator to the player', () => {
+    asMock(useQuery).mockReturnValue({ data: undefined });
+    const { result } = renderHook(() =>
+      useAsset({ audio: { type: 'audio', uri: 's3://bucket/audio.mp3' } })
+    );
+    expect(result.current.uri).toBeUndefined();
   });
 
   it('query is disabled when no asset id', () => {

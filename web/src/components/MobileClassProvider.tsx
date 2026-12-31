@@ -1,6 +1,5 @@
 import React, { useEffect, useLayoutEffect } from 'react';
-import { useMediaQuery } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
+import { mediaQueryDown, useMediaQuery } from "../hooks/useMediaQuery";
 
 interface MobileClassProviderProps {
   children: React.ReactNode;
@@ -9,8 +8,7 @@ interface MobileClassProviderProps {
 const noop = () => {};
 
 const MobileClassProvider: React.FC<MobileClassProviderProps> = ({ children }) => {
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const isMobile = useMediaQuery(mediaQueryDown('sm'));
   const isCoarsePointer = useMediaQuery('(pointer: coarse)');
 
   // iOS Safari only lets `:hover`/`:active` apply to a tap once some element on

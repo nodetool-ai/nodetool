@@ -1,0 +1,321 @@
+@layer nt.editors {
+  /* ── SketchRenderer ────────────────────────────────────────────────────── */
+
+  .nt-sketch-renderer {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+    background-image: radial-gradient(var(--nt-color-divider) 1px, transparent 1px);
+    background-size: var(--nt-space-lg) var(--nt-space-lg);
+  }
+
+  .nt-sketch-renderer .sketch-renderer__canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center;
+    image-rendering: auto;
+    pointer-events: none;
+  }
+
+  .nt-sketch-renderer .sketch-renderer__canvas--hidden {
+    visibility: hidden;
+  }
+
+  .nt-sketch-renderer .sketch-renderer__canvas--transparent {
+    opacity: 0;
+  }
+
+  .nt-sketch-renderer .sketch-renderer__meta {
+    position: absolute;
+    right: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    pointer-events: none;
+    background-color: color-mix(in srgb, var(--nt-color-bg) 72%, transparent);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  /* ── SketchCanvasResizeHandles ─────────────────────────────────────────── */
+
+  .nt-sketch-resize-handles {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform-origin: center center;
+    pointer-events: none;
+    z-index: 6;
+  }
+
+  .nt-sketch-resize-handle {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+    background-color: var(--nt-color-overlay-strong);
+    border: 1px solid var(--nt-color-scrim-soft);
+    border-radius: var(--nt-radius-xs);
+    transition: background-color var(--nt-motion-fast) ease;
+    box-sizing: border-box;
+  }
+
+  .nt-sketch-resize-handle:hover,
+  .nt-sketch-resize-handle.active {
+    background-color: color-mix(in srgb, var(--nt-color-info) 35%, transparent);
+  }
+
+  /* ── SketchCanvasPresentation ──────────────────────────────────────────── */
+
+  .nt-sketch-canvas {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    background-color: var(--nt-color-bg);
+    background-image: radial-gradient(var(--nt-color-divider) 1px, transparent 1px);
+    background-size: 25px 25px;
+    touch-action: none;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: contain;
+  }
+
+  .nt-sketch-canvas canvas {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    image-rendering: pixelated;
+    touch-action: none;
+  }
+
+  .nt-sketch-canvas .sketch-canvas__doc-stack {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .nt-sketch-canvas .sketch-canvas__bootstrap,
+  .nt-sketch-canvas .sketch-canvas__display {
+    pointer-events: none;
+  }
+
+  .nt-sketch-canvas .sketch-canvas__overlay {
+    pointer-events: none;
+    image-rendering: auto;
+  }
+
+  .nt-sketch-canvas .nt-sketch-canvas__hidden {
+    visibility: hidden;
+  }
+
+  .nt-sketch-canvas .nt-sketch-canvas__transparent {
+    opacity: 0;
+  }
+
+  .nt-sketch-canvas .sketch-canvas__doc-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform-origin: center center;
+    pointer-events: none;
+  }
+
+  .nt-sketch-canvas .cursor-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 10;
+    image-rendering: auto;
+  }
+
+  .nt-sketch-canvas .sketch-canvas__info-bar {
+    position: absolute;
+    bottom: var(--nt-space-md);
+    left: 50%;
+    transform: translateX(-50%);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-text);
+    padding: var(--nt-space-micro) var(--nt-space-lg);
+    border-radius: var(--nt-radius-sm);
+    font-size: var(--nt-font-size-label);
+    font-family: var(--nt-font-mono);
+    pointer-events: none;
+    z-index: 5;
+    gap: var(--nt-space-lg);
+  }
+
+  .nt-sketch-canvas .nt-sketch-canvas__cursor-pos {
+    font-size: var(--nt-font-size-label);
+    min-width: 65px;
+  }
+
+  /* ── GeneratingLayerOverlay ────────────────────────────────────────────── */
+
+  .nt-sketch-generating-box {
+    position: absolute;
+  }
+
+  /* ── TransformGizmo ────────────────────────────────────────────────────── */
+
+  .nt-sketch-transform-gizmo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 10;
+    overflow: visible;
+  }
+
+  /* ── SketchRulersAndGuides ─────────────────────────────────────────────── */
+
+  .nt-sketch-rulers-and-guides {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 11;
+  }
+
+  .nt-sketch-guide {
+    position: absolute;
+    pointer-events: none;
+    touch-action: none;
+  }
+
+  .nt-sketch-guide--grabbable {
+    pointer-events: auto;
+  }
+
+  .nt-sketch-guide--horizontal {
+    left: 0;
+    right: 0;
+    height: 7px;
+  }
+
+  .nt-sketch-guide--horizontal.nt-sketch-guide--grabbable {
+    cursor: row-resize;
+  }
+
+  .nt-sketch-guide--vertical {
+    top: 0;
+    bottom: 0;
+    width: 7px;
+  }
+
+  .nt-sketch-guide--vertical.nt-sketch-guide--grabbable {
+    cursor: col-resize;
+  }
+
+  .nt-sketch-guide::after {
+    content: "";
+    position: absolute;
+    background-color: var(--nt-color-info);
+    opacity: 1;
+  }
+
+  .nt-sketch-guide--horizontal::after {
+    left: 0;
+    right: 0;
+    top: 3px;
+    height: 1px;
+  }
+
+  .nt-sketch-guide--vertical::after {
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 1px;
+  }
+
+  .nt-sketch-guide--preview::after {
+    opacity: 0.7;
+  }
+
+  .nt-sketch-guide--hidden::after {
+    opacity: 0;
+  }
+
+  .nt-sketch-guide-readout {
+    position: absolute;
+    padding-inline: var(--nt-space-xs);
+    border-radius: var(--nt-radius-xs);
+    background-color: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-divider);
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .nt-sketch-snap-line {
+    position: absolute;
+    background-color: var(--nt-color-secondary);
+    pointer-events: none;
+  }
+
+  .nt-sketch-snap-line--vertical {
+    top: 0;
+    bottom: 0;
+    width: 1px;
+  }
+
+  .nt-sketch-snap-line--horizontal {
+    left: 0;
+    right: 0;
+    height: 1px;
+  }
+
+  .nt-sketch-ruler {
+    position: absolute;
+    display: block;
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .nt-sketch-ruler--top {
+    left: 20px;
+    width: calc(100% - 20px);
+    height: 20px;
+    border-bottom: 1px solid var(--nt-color-divider);
+    cursor: row-resize;
+  }
+
+  .nt-sketch-ruler--left {
+    left: 0;
+    width: 20px;
+    border-right: 1px solid var(--nt-color-divider);
+    cursor: col-resize;
+  }
+
+  .nt-sketch-ruler--corner {
+    left: 0;
+    width: 20px;
+    height: 20px;
+    border-right: 1px solid var(--nt-color-divider);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-sketch-resize-handle {
+      transition: none;
+    }
+  }
+}

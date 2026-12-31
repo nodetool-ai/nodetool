@@ -1,8 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AssetItem from "../AssetItem";
 import { Asset } from "../../../stores/ApiTypes";
 import { useSettingsStore } from "../../../stores/SettingsStore";
@@ -59,7 +60,7 @@ jest.mock("../useAssetActions", () => ({
 const queryClient = new QueryClient();
 const withProviders = (ui: React.ReactElement) => (
   <QueryClientProvider client={queryClient}>
-    <ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>
+    <ThemeRoot>{ui}</ThemeRoot>
   </QueryClientProvider>
 );
 const renderWithTheme = (ui: React.ReactElement) => render(withProviders(ui));
@@ -178,12 +179,12 @@ describe("AssetItem", () => {
     expect(screen.queryByTestId("asset-media-missing")).not.toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetItem
           asset={{ ...baseImageAsset, offline: true }}
           showDeleteButton={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("asset-media-missing")).toHaveTextContent(
       "Missing"
@@ -605,14 +606,14 @@ describe("AssetItem", () => {
       expect(screen.queryByTitle(/File size:/)).not.toBeInTheDocument();
 
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetItem
             asset={{ ...baseImageAsset, linked: true, size: 2048 }}
             showDeleteButton={false}
             showFiletype
             showFileSize
           />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(screen.getByTestId("asset-linked")).toBeInTheDocument();
@@ -685,7 +686,14 @@ describe("AssetItem", () => {
       const caption = container.querySelector(".asset-caption") as HTMLElement;
       expect(caption).toBeInTheDocument();
       expect(caption).toHaveTextContent("podcast_episode_12.mp3");
-      expect(window.getComputedStyle(caption).opacity).toBe("1");
+      expect(caption.closest(".asset.has-footer")).toBeInTheDocument();
+      const cssSource = fs.readFileSync(
+        path.resolve(__dirname, "../AssetItem.css"),
+        "utf8"
+      );
+      expect(cssSource).toMatch(
+        /\.asset-item\s+\.has-footer\s+\.asset-caption\s*\{[^}]*opacity:\s*1\b/
+      );
     });
   });
 
@@ -772,12 +780,12 @@ describe("AssetItem", () => {
         matches: false
       })) as unknown as typeof window.matchMedia;
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetItem
             asset={{ ...videoAsset, offline: true }}
             showDeleteButton={false}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       );
       fireEvent.mouseEnter(screen.getByRole("button", { name: videoAsset.name }));
       expect(container.querySelector("video")).toBeNull();

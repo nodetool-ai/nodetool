@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-shotlist-report-aac996-sx-1 {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .nt-web-shotlist-report-aac996-sx-1 li {
+    list-style: none;
+  }
+}
