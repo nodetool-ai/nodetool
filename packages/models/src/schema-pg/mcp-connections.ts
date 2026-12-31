@@ -19,7 +19,7 @@ export const mcpConnections = pgTable(
     issuer: text("issuer").notNull(),
     client_id: text("client_id").notNull(),
     encrypted_client_registration: text("encrypted_client_registration"),
-    granted_scopes: jsonText<string[]>()("granted_scopes").notNull(),
+    granted_scopes: jsonText<string[]>()("granted_scopes").notNull().default([]),
     encrypted_access_token: text("encrypted_access_token"),
     encrypted_refresh_token: text("encrypted_refresh_token"),
     token_type: text("token_type").notNull().default("Bearer"),

@@ -38,6 +38,7 @@ const KNOWN_DEFAULT_DRIFT = new Set([
 function sqlLiteral(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value === "boolean") return value ? "1" : "0";
+  if (Array.isArray(value)) return JSON.stringify(value);
   return String(value);
 }
 
