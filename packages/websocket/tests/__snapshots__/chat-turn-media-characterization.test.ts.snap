@@ -1,0 +1,1519 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`media generation frames and provider calls > extend > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "duration": -1,
+        "mode": "extend",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-extend",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "type": "video",
+        "video": {
+          "asset_id": "<asset>",
+          "format": "mp4",
+          "type": "video",
+        },
+      },
+    ],
+    "media_generation": {
+      "duration": -1,
+      "mode": "extend",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-extend",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-extend",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > extend > generation requests 1`] = `
+[
+  {
+    "capability": "extend_video",
+    "params": {
+      "duration_seconds": 3,
+      "mode": "end",
+      "prompt": "a red fox",
+      "video": "3,3,3",
+    },
+    "persist": {
+      "mime": "video/mp4",
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > extend > provider calls 1`] = `
+[
+  [
+    "extendVideo",
+    "3,3,3",
+    {
+      "durationSeconds": 3,
+      "mode": "end",
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > image edit > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "height": 480,
+        "mode": "image_edit",
+        "model": "m-1",
+        "num_inference_steps": 20,
+        "provider": "mock",
+        "strength": 0.5,
+        "variations": "many",
+        "width": 640,
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-image-edit",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "image": {
+          "asset_id": "<asset>",
+          "mimeType": "image/png",
+          "type": "image",
+        },
+        "type": "image_url",
+      },
+    ],
+    "media_generation": {
+      "height": 480,
+      "mode": "image_edit",
+      "model": "m-1",
+      "num_inference_steps": 20,
+      "provider": "mock",
+      "strength": 0.5,
+      "variations": "many",
+      "width": 640,
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-image-edit",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-image-edit",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image edit > generation requests 1`] = `
+[
+  {
+    "capability": "image_to_image",
+    "params": {
+      "images": [
+        "137,80,78,71,13,10,26,10",
+      ],
+      "num_images": 1,
+      "num_inference_steps": 20,
+      "prompt": "a red fox",
+      "strength": 0.5,
+      "target_height": 480,
+      "target_width": 640,
+    },
+    "persist": {
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image edit > provider calls 1`] = `
+[
+  [
+    "imageToImages",
+    [
+      "137,80,78,71,13,10,26,10",
+    ],
+    {
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": 20,
+      "prompt": "a red fox",
+      "signal": "<signal>",
+      "strength": 0.5,
+      "targetHeight": 480,
+      "targetWidth": 640,
+    },
+    1,
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > image edit without controls > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "mode": "image_edit",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-image-edit-without-controls",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "image": {
+          "asset_id": "<asset>",
+          "mimeType": "image/png",
+          "type": "image",
+        },
+        "type": "image_url",
+      },
+    ],
+    "media_generation": {
+      "mode": "image_edit",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-image-edit-without-controls",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-image-edit-without-controls",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image edit without controls > generation requests 1`] = `
+[
+  {
+    "capability": "image_to_image",
+    "params": {
+      "images": [
+        "137,80,78,71,13,10,26,10",
+      ],
+      "num_images": 1,
+      "num_inference_steps": null,
+      "prompt": "a red fox",
+      "strength": null,
+      "target_height": null,
+      "target_width": null,
+    },
+    "persist": {
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image edit without controls > provider calls 1`] = `
+[
+  [
+    "imageToImages",
+    [
+      "137,80,78,71,13,10,26,10",
+    ],
+    {
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "signal": "<signal>",
+      "strength": null,
+      "targetHeight": null,
+      "targetWidth": null,
+    },
+    1,
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > image to video > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "aspect_ratio": "1:1",
+        "duration": 3,
+        "mode": "image_to_video",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-image-to-video",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "type": "video",
+        "video": {
+          "asset_id": "<asset>",
+          "duration": 3,
+          "format": "mp4",
+          "type": "video",
+        },
+      },
+    ],
+    "media_generation": {
+      "aspect_ratio": "1:1",
+      "duration": 3,
+      "mode": "image_to_video",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-image-to-video",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-image-to-video",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image to video > generation requests 1`] = `
+[
+  {
+    "capability": "image_to_video",
+    "params": {
+      "aspect_ratio": "1:1",
+      "duration_seconds": 3,
+      "images": [
+        "137,80,78,71,13,10,26,10",
+      ],
+      "num_inference_steps": null,
+      "prompt": "a red fox",
+      "resolution": null,
+    },
+    "persist": {
+      "mime": "video/mp4",
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image to video > provider calls 1`] = `
+[
+  [
+    "imageToVideo",
+    "137,80,78,71,13,10,26,10",
+    {
+      "aspectRatio": "1:1",
+      "durationSeconds": 3,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "references": "<undefined>",
+      "resolution": null,
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > image with references > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "mode": "image",
+        "model": "m-1",
+        "provider": "mock",
+        "variations": -4,
+        "width": 512,
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-image-with-references",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "image": {
+          "asset_id": "<asset>",
+          "mimeType": "image/png",
+          "type": "image",
+        },
+        "type": "image_url",
+      },
+    ],
+    "media_generation": {
+      "mode": "image",
+      "model": "m-1",
+      "provider": "mock",
+      "variations": -4,
+      "width": 512,
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-image-with-references",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-image-with-references",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image with references > generation requests 1`] = `
+[
+  {
+    "capability": "image_to_image",
+    "params": {
+      "images": [
+        "137,80,78,71,13,10,26,10",
+      ],
+      "num_images": 1,
+      "prompt": "a red fox",
+      "target_height": null,
+      "target_width": 512,
+    },
+    "persist": {
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > image with references > provider calls 1`] = `
+[
+  [
+    "imageToImages",
+    [
+      "137,80,78,71,13,10,26,10",
+    ],
+    {
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "signal": "<signal>",
+      "targetHeight": null,
+      "targetWidth": 512,
+    },
+    1,
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > music > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "mode": "music",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-music",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "audio": {
+          "asset_id": "<asset>",
+          "mimeType": "audio/mpeg",
+          "type": "audio",
+        },
+        "type": "audio",
+      },
+    ],
+    "media_generation": {
+      "mode": "music",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-music",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-music",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > music > generation requests 1`] = `
+[
+  {
+    "capability": "text_to_music",
+    "params": {
+      "duration_seconds": "<undefined>",
+      "prompt": "a red fox",
+    },
+    "persist": "<undefined>",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > music > provider calls 1`] = `
+[
+  [
+    "textToMusic",
+    {
+      "durationSeconds": "<undefined>",
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > reference to video > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "mode": "reference_to_video",
+        "model": "m-1",
+        "provider": "mock",
+        "resolution": "1080p",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-reference-to-video",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "type": "video",
+        "video": {
+          "asset_id": "<asset>",
+          "duration": null,
+          "format": "mp4",
+          "type": "video",
+        },
+      },
+    ],
+    "media_generation": {
+      "mode": "reference_to_video",
+      "model": "m-1",
+      "provider": "mock",
+      "resolution": "1080p",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-reference-to-video",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-reference-to-video",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > reference to video > generation requests 1`] = `
+[
+  {
+    "capability": "reference_to_video",
+    "params": {
+      "aspect_ratio": null,
+      "duration_seconds": null,
+      "prompt": "a red fox",
+      "reference_images": [
+        "137,80,78,71,13,10,26,10",
+        "",
+      ],
+      "reference_videos": [
+        "3,3,3",
+      ],
+      "resolution": "1080p",
+      "use_reference_video_audio": "<undefined>",
+    },
+    "persist": {
+      "mime": "video/mp4",
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > reference to video > provider calls 1`] = `
+[
+  [
+    "referenceToVideo",
+    {
+      "images": [
+        "137,80,78,71,13,10,26,10",
+        "",
+      ],
+      "videos": [
+        "3,3,3",
+      ],
+    },
+    {
+      "aspectRatio": null,
+      "durationSeconds": null,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "resolution": "1080p",
+      "signal": "<signal>",
+      "useReferenceVideoAudio": "<undefined>",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > retake > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "mode": "retake",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-retake",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "type": "video",
+        "video": {
+          "asset_id": "<asset>",
+          "format": "mp4",
+          "type": "video",
+        },
+      },
+    ],
+    "media_generation": {
+      "mode": "retake",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-retake",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-retake",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > retake > generation requests 1`] = `
+[
+  {
+    "capability": "video_to_video",
+    "params": {
+      "prompt": "a red fox",
+      "reference_images": [
+        "137,80,78,71,13,10,26,10",
+        "",
+      ],
+      "video": "3,3,3",
+    },
+    "persist": {
+      "mime": "video/mp4",
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > retake > provider calls 1`] = `
+[
+  [
+    "videoToVideo",
+    "3,3,3",
+    {
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "referenceImages": [
+        "137,80,78,71,13,10,26,10",
+        "",
+      ],
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > retake without reference images > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "mode": "retake",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-retake-without-reference-images",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "type": "video",
+        "video": {
+          "asset_id": "<asset>",
+          "format": "mp4",
+          "type": "video",
+        },
+      },
+    ],
+    "media_generation": {
+      "mode": "retake",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-retake-without-reference-images",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-retake-without-reference-images",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > retake without reference images > generation requests 1`] = `
+[
+  {
+    "capability": "video_to_video",
+    "params": {
+      "prompt": "a red fox",
+      "reference_images": [],
+      "video": "3,3,3",
+    },
+    "persist": {
+      "mime": "video/mp4",
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > retake without reference images > provider calls 1`] = `
+[
+  [
+    "videoToVideo",
+    "3,3,3",
+    {
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "referenceImages": "<undefined>",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > speech > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "audio_format": "OGG",
+        "mode": "audio",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-speech",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "audio": {
+          "asset_id": "<asset>",
+          "mimeType": "audio/mpeg",
+          "type": "audio",
+        },
+        "type": "audio",
+      },
+    ],
+    "media_generation": {
+      "audio_format": "OGG",
+      "mode": "audio",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-speech",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-speech",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > speech > generation requests 1`] = `
+[
+  {
+    "capability": "text_to_speech",
+    "params": {
+      "audio_format": null,
+      "speed": 1,
+      "text": "a red fox",
+      "voice": "<undefined>",
+    },
+    "persist": "<undefined>",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > speech > provider calls 1`] = `
+[
+  [
+    "textToSpeechEncoded",
+    {
+      "audioFormat": "<undefined>",
+      "model": "m-1",
+      "speed": 1,
+      "text": "a red fox",
+      "voice": "<undefined>",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > text to image > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "height": 256,
+        "mode": "image",
+        "model": "m-1",
+        "provider": "mock",
+        "variations": "2.9",
+        "width": 512,
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-text-to-image",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "image": {
+          "asset_id": "<asset>",
+          "mimeType": "image/png",
+          "type": "image",
+        },
+        "type": "image_url",
+      },
+      {
+        "image": {
+          "asset_id": "<asset>",
+          "mimeType": "image/png",
+          "type": "image",
+        },
+        "type": "image_url",
+      },
+    ],
+    "media_generation": {
+      "height": 256,
+      "mode": "image",
+      "model": "m-1",
+      "provider": "mock",
+      "variations": "2.9",
+      "width": 512,
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-text-to-image",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-text-to-image",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > text to image > generation requests 1`] = `
+[
+  {
+    "capability": "text_to_image",
+    "params": {
+      "height": 256,
+      "num_images": 2,
+      "prompt": "a red fox",
+      "width": 512,
+    },
+    "persist": {
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > text to image > provider calls 1`] = `
+[
+  [
+    "textToImages",
+    {
+      "height": 256,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "signal": "<signal>",
+      "width": 512,
+    },
+    2,
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > text to video > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "aspect_ratio": "16:9",
+        "duration": 4,
+        "mode": "video",
+        "model": "m-1",
+        "num_inference_steps": 12,
+        "provider": "mock",
+        "resolution": "720p",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-text-to-video",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "type": "video",
+        "video": {
+          "asset_id": "<asset>",
+          "duration": 4,
+          "format": "mp4",
+          "type": "video",
+        },
+      },
+    ],
+    "media_generation": {
+      "aspect_ratio": "16:9",
+      "duration": 4,
+      "mode": "video",
+      "model": "m-1",
+      "num_inference_steps": 12,
+      "provider": "mock",
+      "resolution": "720p",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-text-to-video",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-text-to-video",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > text to video > generation requests 1`] = `
+[
+  {
+    "capability": "text_to_video",
+    "params": {
+      "aspect_ratio": "16:9",
+      "duration_seconds": 4,
+      "prompt": "a red fox",
+      "resolution": "720p",
+    },
+    "persist": {
+      "mime": "video/mp4",
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > text to video > provider calls 1`] = `
+[
+  [
+    "textToVideo",
+    {
+      "aspectRatio": "16:9",
+      "durationSeconds": 4,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": 12,
+      "prompt": "a red fox",
+      "references": "<undefined>",
+      "resolution": "720p",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation frames and provider calls > video from a source image > frames 1`] = `
+[
+  {
+    "content": "",
+    "content_metadata": {
+      "media_generation": {
+        "mode": "video",
+        "model": "m-1",
+        "provider": "mock",
+      },
+    },
+    "content_type": "text",
+    "done": false,
+    "thread_id": "t-video-from-a-source-image",
+    "type": "chunk",
+  },
+  {
+    "content": [
+      {
+        "type": "video",
+        "video": {
+          "asset_id": "<asset>",
+          "duration": null,
+          "format": "mp4",
+          "type": "video",
+        },
+      },
+    ],
+    "media_generation": {
+      "mode": "video",
+      "model": "m-1",
+      "provider": "mock",
+    },
+    "model": "m-1",
+    "provider": "mock",
+    "role": "assistant",
+    "thread_id": "t-video-from-a-source-image",
+    "type": "message",
+    "workflow_id": null,
+  },
+  {
+    "content": "",
+    "done": true,
+    "thread_id": "t-video-from-a-source-image",
+    "type": "chunk",
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > video from a source image > generation requests 1`] = `
+[
+  {
+    "capability": "image_to_video",
+    "params": {
+      "aspect_ratio": null,
+      "duration_seconds": null,
+      "images": [
+        "137,80,78,71,13,10,26,10",
+      ],
+      "prompt": "a red fox",
+      "resolution": null,
+    },
+    "persist": {
+      "mime": "video/mp4",
+      "name": "a red fox",
+      "parentId": "1",
+    },
+  },
+]
+`;
+
+exports[`media generation frames and provider calls > video from a source image > provider calls 1`] = `
+[
+  [
+    "imageToVideo",
+    "137,80,78,71,13,10,26,10",
+    {
+      "aspectRatio": null,
+      "durationSeconds": null,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "references": "<undefined>",
+      "resolution": null,
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > extend > provider calls 1`] = `
+[
+  [
+    "extendVideo",
+    "3,3,3",
+    {
+      "durationSeconds": 9,
+      "mode": "end",
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > image edit > provider calls 1`] = `
+[
+  [
+    "imageToImages",
+    [
+      "137,80,78,71,13,10,26,10",
+    ],
+    {
+      "aspectRatio": "4:3",
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": 20,
+      "prompt": "a red fox",
+      "resolution": "2k",
+      "seed": 7,
+      "signal": "<signal>",
+      "strength": 0.5,
+      "targetHeight": 480,
+      "targetWidth": 640,
+    },
+    1,
+  ],
+]
+`;
+
+exports[`media generation preset settings > image edit without controls > provider calls 1`] = `
+[
+  [
+    "imageToImages",
+    [
+      "137,80,78,71,13,10,26,10",
+    ],
+    {
+      "aspectRatio": "4:3",
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "resolution": "2k",
+      "seed": 7,
+      "signal": "<signal>",
+      "strength": null,
+      "targetHeight": null,
+      "targetWidth": null,
+    },
+    1,
+  ],
+]
+`;
+
+exports[`media generation preset settings > image to video > provider calls 1`] = `
+[
+  [
+    "imageToVideo",
+    "137,80,78,71,13,10,26,10",
+    {
+      "aspectRatio": "4:3",
+      "durationSeconds": 9,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "references": "<undefined>",
+      "resolution": "2k",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > image with references > provider calls 1`] = `
+[
+  [
+    "imageToImages",
+    [
+      "137,80,78,71,13,10,26,10",
+    ],
+    {
+      "aspectRatio": "4:3",
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "resolution": "2k",
+      "seed": 7,
+      "signal": "<signal>",
+      "targetHeight": null,
+      "targetWidth": 512,
+    },
+    1,
+  ],
+]
+`;
+
+exports[`media generation preset settings > music > provider calls 1`] = `
+[
+  [
+    "textToMusic",
+    {
+      "durationSeconds": 9,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > reference to video > provider calls 1`] = `
+[
+  [
+    "referenceToVideo",
+    {
+      "images": [
+        "137,80,78,71,13,10,26,10",
+        "",
+      ],
+      "videos": [
+        "3,3,3",
+      ],
+    },
+    {
+      "aspectRatio": "4:3",
+      "durationSeconds": 9,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "resolution": "2k",
+      "signal": "<signal>",
+      "useReferenceVideoAudio": "<undefined>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > retake > provider calls 1`] = `
+[
+  [
+    "videoToVideo",
+    "3,3,3",
+    {
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "referenceImages": [
+        "137,80,78,71,13,10,26,10",
+        "",
+      ],
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > retake without reference images > provider calls 1`] = `
+[
+  [
+    "videoToVideo",
+    "3,3,3",
+    {
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "referenceImages": "<undefined>",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > speech > provider calls 1`] = `
+[
+  [
+    "textToSpeechEncoded",
+    {
+      "audioFormat": "<undefined>",
+      "model": "m-1",
+      "speed": 1,
+      "text": "a red fox",
+      "voice": "<undefined>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > text to image > provider calls 1`] = `
+[
+  [
+    "textToImages",
+    {
+      "aspectRatio": "4:3",
+      "height": 256,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "prompt": "a red fox",
+      "resolution": "2k",
+      "seed": 7,
+      "signal": "<signal>",
+      "width": 512,
+    },
+    2,
+  ],
+]
+`;
+
+exports[`media generation preset settings > text to video > provider calls 1`] = `
+[
+  [
+    "textToVideo",
+    {
+      "aspectRatio": "4:3",
+      "durationSeconds": 9,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": 12,
+      "prompt": "a red fox",
+      "references": "<undefined>",
+      "resolution": "2k",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
+
+exports[`media generation preset settings > video from a source image > provider calls 1`] = `
+[
+  [
+    "imageToVideo",
+    "137,80,78,71,13,10,26,10",
+    {
+      "aspectRatio": "4:3",
+      "durationSeconds": 9,
+      "model": {
+        "id": "m-1",
+        "name": "m-1",
+        "provider": "mock",
+      },
+      "numInferenceSteps": null,
+      "prompt": "a red fox",
+      "references": "<undefined>",
+      "resolution": "2k",
+      "signal": "<signal>",
+    },
+  ],
+]
+`;
