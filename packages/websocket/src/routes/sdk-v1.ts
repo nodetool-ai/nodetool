@@ -66,7 +66,7 @@ const SDK_V1_JSON_BODY_OPERATIONS = new Set<ImplementedSdkV1HttpOperationId>([
 type SdkV1FastifyHandler = (
   request: FastifyRequest,
   reply: FastifyReply
-) => Promise<void>;
+) => Promise<FastifyReply>;
 
 function fastifyPath(path: string): string {
   return path.replaceAll(/\{([^}]+)\}/g, ":$1");
@@ -84,18 +84,17 @@ function sendJson(
   reply: FastifyReply,
   body: unknown,
   status = 200
-): void {
+): FastifyReply {
   const bytes = Buffer.from(JSON.stringify(body), "utf8");
   reply.code(status).type("application/json");
   if (bytes.length > GZIP_THRESHOLD && acceptsGzip(request)) {
     const compressed = gzipSync(bytes);
     reply.header("content-encoding", "gzip");
     reply.header("content-length", String(compressed.length));
-    reply.send(compressed);
-    return;
+    return reply.send(compressed);
   }
   reply.header("content-length", String(bytes.length));
-  reply.send(bytes);
+  return reply.send(bytes);
 }
 
 function sendError(
@@ -105,15 +104,15 @@ function sendError(
   code: string,
   message: string,
   retryable = false
-): void {
-  sendJson(request, reply, { code, message, retryable }, status);
+): FastifyReply {
+  return sendJson(request, reply, { code, message, retryable }, status);
 }
 
 function sendServiceError(
   request: FastifyRequest,
   reply: FastifyReply,
   error: unknown
-): void {
+): FastifyReply {
   const normalized = normalizeSdkV1ServiceError(error);
   reportSdkV1InternalError(normalized, (cause) => {
     log.error(
@@ -122,7 +121,7 @@ function sendServiceError(
     );
   });
   const mapped = sdkV1HttpError(normalized);
-  sendJson(request, reply, mapped.body, mapped.status);
+  return sendJson(request, reply, mapped.body, mapped.status);
 }
 
 function userId(request: FastifyRequest): string {
@@ -150,20 +149,19 @@ function createSdkV1RouteHandlers(
       }
       const parsed = sdkNodeTypeInventoryInput.safeParse(input);
       if (!parsed.success) {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "INVALID_INPUT",
           "cursor must be >= 0 and limit 1..100"
         );
-        return;
       }
       try {
         const registry =
           apiOptions.registry ??
           (await getWorkflowRuntimeEnvironment(apiOptions)).registry;
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.getNodeTypeInventory({
@@ -173,36 +171,35 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
     getCapabilities: async (request, reply) => {
       try {
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.getCapabilities(undefined)
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
     listModels: async (request, reply) => {
       const parsed = sdkV1ModelCatalogQuery.safeParse(queryRecord(request));
       if (!parsed.success) {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "INVALID_INPUT",
           "Invalid model catalog query"
         );
-        return;
       }
       try {
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.listModels({
@@ -211,24 +208,23 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
     listModelDownloads: async (request, reply) => {
       const parsed = sdkV1ModelDownloadQuery.safeParse(queryRecord(request));
       if (!parsed.success) {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "INVALID_INPUT",
           "Invalid model download query"
         );
-        return;
       }
       try {
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.listModelDownloads({
@@ -237,24 +233,23 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
     startModelDownload: async (request, reply) => {
       const parsed = sdkV1ModelDownloadStartRequest.safeParse(request.body);
       if (!parsed.success) {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "INVALID_INPUT",
           "Invalid model download request"
         );
-        return;
       }
       try {
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.startModelDownload({
@@ -264,24 +259,23 @@ function createSdkV1RouteHandlers(
           202
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
     cancelModelDownload: async (request, reply) => {
       const parsed = sdkV1ModelDownloadCancelRequest.safeParse(request.body);
       if (!parsed.success) {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "INVALID_INPUT",
           "Invalid model download cancellation request"
         );
-        return;
       }
       try {
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.cancelModelDownload({
@@ -290,24 +284,23 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
     preflightWorkflow: async (request, reply) => {
       const parsed = sdkV1PreflightRequest.safeParse(request.body);
       if (!parsed.success) {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "INVALID_REQUEST",
           "Invalid preflight request"
         );
-        return;
       }
       try {
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.preflightWorkflow({
@@ -316,7 +309,7 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
@@ -331,11 +324,10 @@ function createSdkV1RouteHandlers(
       }
       const parsed = sdkWorkflowSummariesInput.safeParse(input);
       if (!parsed.success) {
-        sendError(request, reply, 400, "INVALID_INPUT", "Invalid workflow summary query");
-        return;
+        return sendError(request, reply, 400, "INVALID_INPUT", "Invalid workflow summary query");
       }
       try {
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.listWorkflowSummaries({
@@ -347,27 +339,26 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
     getWorkflowInterfaces: async (request, reply) => {
       const parsed = workflowInterfacesInput.safeParse(request.body);
       if (!parsed.success) {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "INVALID_INPUT",
           "Expected 1 to 100 unique workflow ids"
         );
-        return;
       }
       try {
         const registry =
           apiOptions.registry ??
           (await getWorkflowRuntimeEnvironment(apiOptions)).registry;
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.getWorkflowInterfaces({
@@ -377,7 +368,7 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
@@ -385,20 +376,19 @@ function createSdkV1RouteHandlers(
       const { id } = request.params as { readonly id: string };
       const { version } = queryRecord(request);
       if (version !== "1") {
-        sendError(
+        return sendError(
           request,
           reply,
           400,
           "UNSUPPORTED_WORKFLOW_INTERFACE_VERSION",
           "Workflow interface version 1 is required"
         );
-        return;
       }
       try {
         const registry =
           apiOptions.registry ??
           (await getWorkflowRuntimeEnvironment(apiOptions)).registry;
-        sendJson(
+        return sendJson(
           request,
           reply,
           await boundary.handlers.getWorkflowInterface({
@@ -408,7 +398,7 @@ function createSdkV1RouteHandlers(
           })
         );
       } catch (error) {
-        sendServiceError(request, reply, error);
+        return sendServiceError(request, reply, error);
       }
     },
 
@@ -420,6 +410,7 @@ function createSdkV1RouteHandlers(
           handleSdkV1TemporaryAssetUpload(webRequest, { boundary }),
         apiOptions.userIdHeader ?? "x-user-id"
       );
+      return reply;
     }
   };
 }
@@ -432,6 +423,10 @@ const sdkV1Routes: FastifyPluginAsync<SdkV1RoutesOptions> = async (
   const handlers = createSdkV1RouteHandlers(options.apiOptions);
 
   app.setErrorHandler((error, request, reply) => {
+    if (reply.sent || reply.raw.headersSent) {
+      log.error("SDK v1 route failed after headers sent", error);
+      return;
+    }
     const statusCode =
       error !== null &&
       typeof error === "object" &&
@@ -440,21 +435,19 @@ const sdkV1Routes: FastifyPluginAsync<SdkV1RoutesOptions> = async (
         ? error.statusCode
         : 500;
     if (statusCode === 415) {
-      sendError(
+      return sendError(
         request,
         reply,
         415,
         "UNSUPPORTED_MEDIA_TYPE",
         "Content-Type must be application/json"
       );
-      return;
     }
     if (statusCode === 400) {
-      sendError(request, reply, 400, "INVALID_REQUEST", "Invalid JSON body");
-      return;
+      return sendError(request, reply, 400, "INVALID_REQUEST", "Invalid JSON body");
     }
     log.error("SDK v1 route failed", error);
-    sendError(
+    return sendError(
       request,
       reply,
       500,
@@ -473,14 +466,13 @@ const sdkV1Routes: FastifyPluginAsync<SdkV1RoutesOptions> = async (
       typeof contentType !== "string" ||
       !contentType.toLowerCase().startsWith("application/json")
     ) {
-      sendError(
+      return sendError(
         request,
         reply,
         415,
         "UNSUPPORTED_MEDIA_TYPE",
         "Content-Type must be application/json"
       );
-      return;
     }
     if (
       Buffer.isBuffer(request.body) ||
@@ -494,7 +486,7 @@ const sdkV1Routes: FastifyPluginAsync<SdkV1RoutesOptions> = async (
             : Buffer.from(request.body).toString("utf8");
         request.body = JSON.parse(text) as unknown;
       } catch {
-        sendError(request, reply, 400, "INVALID_REQUEST", "Invalid JSON body");
+        return sendError(request, reply, 400, "INVALID_REQUEST", "Invalid JSON body");
       }
     }
   });
@@ -516,7 +508,7 @@ const sdkV1Routes: FastifyPluginAsync<SdkV1RoutesOptions> = async (
   }
 
   const notFoundHandler: SdkV1FastifyHandler = async (request, reply) => {
-    sendError(request, reply, 404, "NOT_FOUND", "SDK endpoint not found");
+    return sendError(request, reply, 404, "NOT_FOUND", "SDK endpoint not found");
   };
   for (const path of ["/api/sdk/v1", "/api/sdk/v1/*"]) {
     app.route({

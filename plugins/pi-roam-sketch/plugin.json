@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "nodetool.sketch",
+	"version": "0.1.0",
+	"title": "Sketch",
+	"description": "Draw together on layers, paint over a reference image and export a PNG in Pi Roam.",
+	"icon": "draw"
+}

@@ -269,7 +269,16 @@ async function createPngZipWriter(): Promise<{
   addFrame: (index: number, bytes: Uint8Array) => void;
   finish: (manifest: PngSequenceManifest) => Blob;
 }> {
-  const { Zip, ZipPassThrough } = await import("fflate");
+  let fflate: typeof import("fflate");
+  try {
+    fflate = await import("fflate");
+  } catch (error) {
+    throw new Error(
+      'PNG sequence ZIP export requires the optional peer dependency "fflate".',
+      { cause: error }
+    );
+  }
+  const { Zip, ZipPassThrough } = fflate;
   const parts: Blob[] = [];
   let pending: Uint8Array[] = [];
   let failure: Error | null = null;

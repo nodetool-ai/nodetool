@@ -11,6 +11,15 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { CanvasId, CanvasKind, MAX_PAGE } from "./contract.ts";
+import {
+	formatRunSummary,
+	generateTool,
+	listWorkflowsTool,
+	proposeGenerateTool,
+	proposeWorkflowTool,
+	readRunsTool,
+	runWorkflowTool,
+} from "./worker/connect.ts";
 import { edit } from "./worker/edit.ts";
 import { mentionText, read } from "./worker/read.ts";
 
@@ -21,8 +30,19 @@ export default defineFacet((_host, self) => {
 			"Use read before editing. Coordinates start at a card's top left, with x increasing right and y down.",
 			"Arrow endpoints and ink points range from 0 to 1 within their card. Images use a mediaId from the same board.",
 			"Supply a card's latest version as expectedVersion when changing or erasing it. Read again after a conflict.",
+			"Use list-workflows, propose-generate, propose-workflow, generate, run-workflow, and read-runs when NodeTool is connected.",
 		].join(" "),
-		tools: ({ here }) => [make(here), read(), edit()],
+		tools: ({ here }) => [
+			make(here),
+			read(),
+			edit(),
+			listWorkflowsTool(),
+			generateTool(),
+			proposeGenerateTool(),
+			runWorkflowTool(),
+			proposeWorkflowTool(),
+			readRunsTool(),
+		],
 	});
 	thingMention(self, CanvasKind, {
 		expand: async (ref, budget, ctx) => {
@@ -32,6 +52,9 @@ export default defineFacet((_host, self) => {
 			}
 			const page = await reader.readPage({ limit: Math.max(1, Math.min(MAX_PAGE, budget.lines)) }, ctx);
 			const { text, more: clipped, shortened } = mentionText(page.cards, budget);
+			const runsResult = await reader.listRuns({ limit: 5 }, ctx).catch(() => ({ runs: [] }));
+			const runSummary = formatRunSummary(runsResult.runs);
+			const combined = [text, runSummary].filter(Boolean).join("\n");
 			const more = clipped + page.more;
 			const omitted = [];
 			if (shortened) {
@@ -42,7 +65,7 @@ export default defineFacet((_host, self) => {
 			}
 			return {
 				kind: "expanded",
-				content: text ? [{ type: "text", text }] : [],
+				content: combined ? [{ type: "text", text: combined }] : [],
 				...(omitted.length > 0 && {
 					cut: `Read ${omitted.join(" and ")} with ${agentTool(CanvasKind.name, "read")}.`,
 				}),

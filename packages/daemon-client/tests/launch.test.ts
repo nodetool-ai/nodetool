@@ -1233,6 +1233,76 @@ describe("resolveDaemonService typed locator adapter", () => {
       }
     });
   });
+
+  it("discovers source-checkout build-release/server/nodetool-daemon (and win32 .exe) via resolveDaemonService and hasDaemonBinaryOrThrow", () => {
+    const repoRoot = "/workspace/nodetool";
+    const moduleDir = `${repoRoot}/packages/daemon-client/dist`;
+    const releaseBin = `${repoRoot}/native/daemon/build-release/server/nodetool-daemon`;
+    const manifestJson = JSON.stringify({
+      name: "nodetool",
+      workspaces: ["packages/native-services", "packages/daemon-client"]
+    });
+    const files = new Set<string>([
+      `${repoRoot}/package.json`,
+      releaseBin,
+      `${repoRoot}/native/daemon/build-release/server/nodetool-migrate`,
+      `${repoRoot}/native/daemon/build-release/server/modules/descriptors.json`,
+      `${repoRoot}/native/daemon/build-release/server/modules/migrate.bin`
+    ]);
+    const dirs = new Set<string>([`${repoRoot}/native/daemon`]);
+
+    const opts = {
+      platform: "darwin" as const,
+      arch: "arm64",
+      execPath: "/nonexistent/node",
+      env: {},
+      home: "",
+      moduleDir,
+      resolvePackageDir: () => null,
+      isFile: (p: string) => files.has(p),
+      isDirectory: (p: string) => dirs.has(p),
+      isExecutable: (p: string) => files.has(p),
+      readFile: (p: string) => (p === `${repoRoot}/package.json` ? manifestJson : "{}")
+    };
+
+    expect(resolveDaemonService(undefined, opts)).toMatchObject({
+      status: "found",
+      source: "dev-build",
+      executable: releaseBin
+    });
+    expect(hasDaemonBinaryOrThrow(undefined, opts)).toBe(true);
+
+    // Windows .exe equivalent
+    const winRoot = "C:\\workspace\\nodetool";
+    const winReleaseBin = `${winRoot}\\native\\daemon\\build-release\\server\\nodetool-daemon.exe`;
+    const winFiles = new Set<string>([
+      `${winRoot}\\package.json`,
+      winReleaseBin,
+      `${winRoot}\\native\\daemon\\build-release\\server\\nodetool-migrate.exe`,
+      `${winRoot}\\native\\daemon\\build-release\\server\\modules\\descriptors.json`,
+      `${winRoot}\\native\\daemon\\build-release\\server\\modules\\migrate.bin`
+    ]);
+    const winDirs = new Set<string>([`${winRoot}\\native\\daemon`]);
+    const winOpts = {
+      platform: "win32" as const,
+      arch: "x64",
+      execPath: "C:\\nonexistent\\node.exe",
+      env: {},
+      home: "",
+      moduleDir: `${winRoot}\\packages\\daemon-client\\dist`,
+      resolvePackageDir: () => null,
+      isFile: (p: string) => winFiles.has(p),
+      isDirectory: (p: string) => winDirs.has(p),
+      isExecutable: (p: string) => winFiles.has(p),
+      readFile: (p: string) => (p === `${winRoot}\\package.json` ? manifestJson : "{}")
+    };
+    expect(resolveDaemonService(undefined, winOpts)).toMatchObject({
+      status: "found",
+      source: "dev-build",
+      executable: winReleaseBin
+    });
+    expect(hasDaemonBinaryOrThrow(undefined, winOpts)).toBe(true);
+  });
 });
 
 describe("unified production cold-start daemon environment contract (D3 / F16 / ASTRA-10 / ASTRA2-18)", () => {

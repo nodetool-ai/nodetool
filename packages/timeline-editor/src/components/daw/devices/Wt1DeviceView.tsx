@@ -31,10 +31,6 @@ import type { InstrumentDeviceViewProps } from "./deviceViews.js";
 import { Wt1Device } from "./wt1Device.js";
 import { wt1InstrumentWithParams, wt1ParamsFromInstrument } from "./wt1Params.js";
 
-import "@fontsource/michroma/latin-400.css";
-import "@fontsource/ibm-plex-mono/latin-400.css";
-import "@fontsource/ibm-plex-mono/latin-500.css";
-import "@fontsource/ibm-plex-mono/latin-600.css";
 import "../fablesynth/index.css";
 
 /** Wheel and key edits closer together than this share one undo entry. */

@@ -7,7 +7,7 @@ import {
 } from "@nodetool-ai/canvas-stage";
 import { createCoreItemSpecs } from "@nodetool-ai/canvas-stage/items";
 import "@nodetool-ai/canvas-stage/styles.css";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { MAX_EXTENT, MIN_EXTENT } from "../board/limits.ts";
 import type { BoardPort } from "../board/ports.ts";
 import { messages } from "../messages.ts";
@@ -15,8 +15,10 @@ import { CardImage } from "./Art.tsx";
 import styles from "./board.module.css";
 import { CardEditor } from "./CardEditor.tsx";
 import { CardReader } from "./CardReader.tsx";
+import { GenerateSheet } from "./GenerateSheet.tsx";
 import { Toolbar, ZoomBar } from "./Toolbar.tsx";
 import { useBoard } from "./useBoard.ts";
+import { WorkflowSheet } from "./WorkflowSheet.tsx";
 
 const PI_INTERACTION: StageInteractionOptions = {
 	emptyDrag: "pan",
@@ -81,6 +83,8 @@ export function Board({ port }: { port: BoardPort }) {
 	const board = useBoard(port, labels);
 	const { viewport, tool, single, picked, draft, busy } = board;
 	const { camera } = viewport;
+	const [activeConnectSheet, setActiveConnectSheet] = useState<"generate" | "workflow" | null>(null);
+	const connectOnline = port.connect?.status?.online === true;
 	const problem = board.error ? t(board.error) : port.error;
 	const banner = problem ? (
 		<div className={draft ? styles.feedback : styles.error}>
@@ -147,13 +151,16 @@ export function Board({ port }: { port: BoardPort }) {
 					redo={port.canRedo ? () => board.history(true) : undefined}
 					remove={picked.length ? board.remove : undefined}
 					edit={single && "text" in single.body ? () => board.openCard(single) : undefined}
+					connectOnline={connectOnline}
+					openGenerate={port.connect ? () => setActiveConnectSheet("generate") : undefined}
+					openWorkflow={port.connect ? () => setActiveConnectSheet("workflow") : undefined}
 				/>
 				{editable && (
 					<input
 						hidden
 						ref={board.imageInput}
 						type="file"
-						accept="image/png,image/jpeg,image/webp"
+						accept={connectOnline ? "image/*,video/*,audio/*" : "image/png,image/jpeg,image/webp"}
 						aria-label={t("addImage")}
 						onChange={(e) => {
 							const file = e.target.files?.[0];
@@ -181,6 +188,22 @@ export function Board({ port }: { port: BoardPort }) {
 			</div>
 			{board.readingId !== null && (
 				<CardReader card={port.cards.find((card) => card.id === board.readingId)} close={board.close} />
+			)}
+			{editable && activeConnectSheet === "generate" && (
+				<GenerateSheet
+					port={port}
+					selectedCards={picked}
+					anchor={viewport.middle()}
+					close={() => setActiveConnectSheet(null)}
+				/>
+			)}
+			{editable && activeConnectSheet === "workflow" && (
+				<WorkflowSheet
+					port={port}
+					selectedCards={picked}
+					anchor={viewport.middle()}
+					close={() => setActiveConnectSheet(null)}
+				/>
 			)}
 			{editable && draft ? (
 				<CardEditor

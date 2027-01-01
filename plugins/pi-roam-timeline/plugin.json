@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "nodetool.timeline",
+	"version": "0.1.0",
+	"title": "Timeline",
+	"description": "Cut video, layer titles and sound, and share the edit in Pi Roam. Export a NodeTool sequence or subtitles.",
+	"icon": "view_agenda"
+}

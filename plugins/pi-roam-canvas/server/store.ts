@@ -2,20 +2,27 @@ import {
 	and,
 	arr,
 	eq,
+	evolveTable,
 	type FacetHost,
 	gt,
 	int,
 	json,
+	lit,
 	method,
+	nullable,
+	num,
 	obj,
 	oneOf,
 	type PiRoamPrincipal,
 	queries,
 	query,
+	type Static,
 	str,
 	type Tx,
+	union,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
+import { MAX_COORDINATE, MAX_EXTENT, MIN_COORDINATE, MIN_EXTENT } from "../board/limits.ts";
 import {
 	Applied,
 	CanvasId,
@@ -25,6 +32,10 @@ import {
 	Changes,
 	ImageData,
 	ImageInput,
+	MAX_POINTS,
+	MAX_TEXT,
+	Palette,
+	Point,
 	readPageParams,
 } from "../contract.ts";
 import { canvasPlugin } from "../plugin.ts";
@@ -51,22 +62,51 @@ export const Store = canvasPlugin.local("store", {
 	},
 });
 
-const Cards = canvasPlugin.table("cards", {
+const v1Stroke = num({ min: 0.25, max: 64 });
+const v1Text = str({ max: MAX_TEXT });
+const v1Coordinate = num({ min: MIN_COORDINATE, max: MAX_COORDINATE });
+const v1Extent = num({ min: MIN_EXTENT, max: MAX_EXTENT });
+const CardBodyV1 = union([
+	obj({ kind: lit("note"), text: v1Text }),
+	obj({ kind: lit("text"), text: v1Text }),
+	obj({ kind: lit("frame"), text: v1Text }),
+	obj({ kind: lit("ink"), points: arr(Point, { min: 2, max: MAX_POINTS }), width: v1Stroke }),
+	obj({ kind: lit("arrow"), from: Point, to: Point, width: v1Stroke }),
+	obj({ kind: lit("image"), mediaId: CardId, alt: v1Text }),
+]);
+const CardContentV1 = obj({
+	x: v1Coordinate,
+	y: v1Coordinate,
+	width: v1Extent,
+	height: v1Extent,
+	color: Palette,
+	body: CardBodyV1,
+});
+const SnapshotV1 = obj({ stamp: int(), z: int(), content: CardContentV1 });
+const TargetsV1 = arr(nullable(SnapshotV1));
+
+const CardsV1 = canvasPlugin.table("cards", {
 	version: 1,
-	columns: { board: CanvasId, id: str(), z: int(), version: int(), state: json(Snapshot, { version: 1 }) },
+	columns: { board: CanvasId, id: str(), z: int(), version: int(), state: json(SnapshotV1, { version: 1 }) },
 	key: ["board", "id"],
 	indexes: { by_z: ["board", "z"] },
 });
+const Cards = evolveTable(CardsV1, (t) =>
+	t.json("state", json(Snapshot, { version: 2, migrate: (old) => old as Static<typeof Snapshot> })),
+);
 const Boards = canvasPlugin.table("boards", {
 	version: 1,
 	columns: { board: CanvasId, meta: json(Metadata, { version: 1 }) },
 	key: ["board"],
 });
-const Journal = canvasPlugin.table("journal", {
+const JournalV1 = canvasPlugin.table("journal", {
 	version: 1,
-	columns: { board: CanvasId, id: int(), targets: json(Targets, { version: 1 }) },
+	columns: { board: CanvasId, id: int(), targets: json(TargetsV1, { version: 1 }) },
 	key: ["board", "id"],
 });
+const Journal = evolveTable(JournalV1, (t) =>
+	t.json("targets", json(Targets, { version: 2, migrate: (old) => old as Static<typeof Targets> })),
+);
 const Heads = canvasPlugin.table("heads", {
 	version: 1,
 	columns: { board: CanvasId, availability: json(HistoryHeads, { version: 1 }) },

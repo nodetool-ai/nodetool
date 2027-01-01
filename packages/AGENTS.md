@@ -159,8 +159,8 @@ of React and shared framework libraries through peer dependencies.
 Run `npm run check:editor-boundaries -- --report` to see callers and
 compatibility paths. Run `npm run test:editor:packed -- <package>` after
 changing an editor root, export, runtime dependency, asset or host adapter.
-The [Canvas plugin](../plugins/pi-roam-canvas/README.md#develop-the-plugin)
-uses its SDK's separate dependency tree.
+Each [Pi Roam editor](../docs/editor-packages-design.md#native-pi-roam-editors)
+keeps its SDK in a separate dependency tree.
 
 ## Package Dependency Order
 

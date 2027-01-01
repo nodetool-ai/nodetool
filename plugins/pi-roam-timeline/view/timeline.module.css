@@ -1,0 +1,455 @@
+.root,
+.sheet {
+	--surface: var(--semantic-color-background-surface, #1e1e22);
+	--canvas: var(--semantic-color-background-canvas, #141417);
+	--ink: var(--semantic-color-text-primary, #f3f3f5);
+	--secondary: var(--semantic-color-text-secondary, #a1a1aa);
+	--line: var(--semantic-color-border-secondary, #2e2e36);
+	--focus: var(--semantic-color-focus-ring, #60a5fa);
+	--playhead: var(--semantic-color-text-negative, #ef4444);
+	--xs: var(--semantic-dimension-space-gap-x-small, 0.25rem);
+	--sm: var(--semantic-dimension-space-gap-small, 0.5rem);
+	--gap: var(--semantic-dimension-space-gap-large, 1rem);
+	--round: var(--semantic-dimension-radius-medium, 0.5rem);
+	color: var(--ink);
+	font-family: var(--semantic-font-family-ui);
+}
+.root {
+	position: relative;
+	isolation: isolate;
+	container-type: inline-size;
+	background: var(--canvas);
+	overflow: hidden;
+}
+.root,
+.workspace {
+	display: flex;
+	flex: 1;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+.workspace {
+	flex-direction: column;
+}
+.toolbar,
+.transport,
+.controls,
+.error,
+.actions,
+.choices {
+	min-inline-size: 0;
+	border: 0;
+	padding: 0;
+	margin: 0;
+	display: flex;
+	align-items: center;
+	gap: var(--xs);
+}
+.toolbar,
+.transport,
+.error {
+	flex-shrink: 0;
+	flex-wrap: wrap;
+	padding: var(--xs) var(--sm);
+	background: var(--surface);
+	border-block-end: 1px solid var(--line);
+	max-block-size: 30%;
+	overflow: auto;
+	scrollbar-width: thin;
+}
+.error {
+	justify-content: center;
+}
+.rule {
+	block-size: 1.25em;
+	inline-size: 1px;
+	background: var(--line);
+	margin-inline: var(--xs);
+}
+.status {
+	margin-inline-start: auto;
+	color: var(--secondary);
+	font-size: 0.875em;
+}
+.transport {
+	justify-content: space-between;
+	border-block-start: 1px solid var(--line);
+}
+.time,
+.scale,
+.clipLength {
+	font-family: var(--semantic-font-family-code);
+	font-variant-numeric: tabular-nums;
+	font-size: 0.875em;
+	white-space: nowrap;
+}
+.time span {
+	color: var(--secondary);
+}
+.time {
+	padding-inline: var(--sm);
+}
+.monitor {
+	position: relative;
+	display: grid;
+	place-items: center;
+	overflow: hidden;
+	flex: 1 1 50%;
+	min-block-size: 0;
+	container-type: size;
+}
+.screen {
+	position: relative;
+	isolation: isolate;
+	width: min(100cqw, 177.777cqh);
+	aspect-ratio: 16 / 9;
+	container-type: inline-size;
+	background: var(--semantic-color-background-media);
+	overflow: hidden;
+}
+.picture {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+.title {
+	position: absolute;
+	inset: 5%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	pointer-events: none;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	overflow: hidden;
+	line-height: 1.2;
+}
+.title[data-position="top"] {
+	align-items: flex-start;
+}
+.title[data-position="bottom"] {
+	align-items: flex-end;
+}
+.empty,
+.mediaMessage {
+	display: flex;
+	align-items: center;
+	text-align: center;
+	gap: var(--sm);
+	padding: var(--gap);
+}
+.empty {
+	max-width: 24rem;
+	max-height: 100cqh;
+	overflow-y: auto;
+	flex-direction: column;
+	color: var(--secondary);
+}
+.empty strong {
+	color: var(--ink);
+	font-size: 1.25em;
+	font-weight: 500;
+}
+.mediaMessage {
+	position: absolute;
+	inset: auto var(--sm) var(--sm);
+	z-index: 1;
+	justify-content: center;
+	background: var(--surface);
+	border-radius: var(--round);
+}
+.scroll {
+	--track-width: 8rem;
+	position: relative;
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	min-block-size: min(5.5rem, 32%);
+	flex: 0 1 auto;
+	max-block-size: 47%;
+}
+.rows {
+	min-width: 100%;
+}
+.row,
+.ruler {
+	display: grid;
+	grid-template-columns: var(--track-width) minmax(0, 1fr);
+	border-block-end: 1px solid var(--line);
+	block-size: 3.5rem;
+	--track: var(--semantic-color-text-message-sender-1);
+}
+.row[data-type="overlay"] {
+	--track: var(--semantic-color-text-message-sender-4);
+}
+.row[data-type="audio"] {
+	--track: var(--semantic-color-text-message-sender-3);
+}
+.ruler {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 3;
+	background: var(--canvas);
+	block-size: 2rem;
+	color: var(--secondary);
+}
+.corner,
+.track {
+	display: flex;
+	align-items: center;
+	position: sticky;
+	inset-inline-start: 0;
+	z-index: 2;
+	border-inline-end: 1px solid var(--line);
+	padding-inline: var(--sm) var(--xs);
+	background: var(--surface);
+}
+.corner {
+	font-size: 0.875em;
+	background: var(--canvas);
+}
+.track::before {
+	content: "";
+	width: var(--xs);
+	margin-inline-end: var(--xs);
+	height: 1.25rem;
+	background: var(--track);
+	border-radius: var(--round);
+}
+.trackName,
+.clipLabel {
+	min-width: 0;
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: start;
+}
+.trackName,
+.clip {
+	font: inherit;
+	color: inherit;
+	font-size: 0.875em;
+	background: none;
+	padding: 0;
+	border: 0;
+}
+button.trackName {
+	cursor: pointer;
+	height: 100%;
+}
+button.trackName:hover {
+	text-decoration: underline;
+}
+.scale,
+.lane {
+	position: relative;
+	background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+	overflow: hidden;
+}
+.scale span {
+	position: absolute;
+	inset-block-start: 50%;
+	transform: translateY(-50%);
+	padding-inline: var(--xs);
+	pointer-events: none;
+}
+.scale input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	width: 100%;
+	height: 100%;
+	cursor: crosshair;
+	opacity: 0;
+}
+.lane {
+	background-color: color-mix(in srgb, var(--surface) 60%, var(--canvas));
+	min-width: 0;
+	border: 0;
+	margin: 0;
+	padding: 0;
+}
+.lane[data-muted="true"] .clip {
+	opacity: 0.55;
+}
+.clip {
+	position: absolute;
+	inset-block: var(--xs);
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: var(--sm);
+	border-radius: var(--semantic-dimension-radius-small);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--track) 50%, transparent);
+	background: color-mix(in srgb, var(--track) 20%, var(--surface));
+	overflow: hidden;
+	touch-action: none;
+	user-select: none;
+	cursor: grab;
+	container-type: inline-size;
+}
+.clipLabel {
+	padding-inline-start: var(--gap);
+}
+.clipLength {
+	padding-inline-end: var(--gap);
+}
+.clip:hover,
+.clip[aria-pressed="true"] {
+	background: color-mix(in srgb, var(--track) 32%, var(--surface));
+	box-shadow: inset 0 0 0 2px var(--track);
+}
+.clip[data-drag="move"] {
+	cursor: grabbing;
+}
+.clip [data-edge] {
+	position: absolute;
+	inset-block: 0;
+	width: min(20%, 0.875rem);
+	cursor: ew-resize;
+	display: grid;
+	place-items: center;
+}
+.clip [data-edge="start"] {
+	inset-inline-start: 0;
+}
+.clip [data-edge="end"] {
+	inset-inline-end: 0;
+}
+.clip:is(:hover, [aria-pressed="true"]) [data-edge]::after {
+	content: "";
+	width: 2px;
+	height: 40%;
+	border-radius: var(--round);
+	background: var(--track);
+}
+.scale:has(input:focus-visible),
+.clip:focus-visible,
+.trackName:focus-visible,
+.sheet textarea:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
+}
+.head,
+.cursor {
+	position: absolute;
+	z-index: 1;
+	pointer-events: none;
+	width: 2px;
+	inset-block: 0;
+	background: var(--playhead);
+}
+.head::before {
+	content: "";
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-start: 50%;
+	transform: translateX(-50%);
+	border-inline: 0.375rem solid transparent;
+	border-block-start: 0.5rem solid var(--playhead);
+}
+.sheet,
+.sheet label {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	gap: var(--gap);
+}
+.sheet label {
+	gap: var(--xs);
+}
+.sheet textarea,
+.sheet select {
+	box-sizing: border-box;
+	width: 100%;
+	font: inherit;
+	color: var(--ink);
+	background: var(--canvas);
+	padding: var(--xs) var(--sm);
+	border: 1px solid var(--line);
+	border-radius: var(--round);
+}
+.sheet textarea {
+	min-height: 5rem;
+	resize: vertical;
+	padding: var(--sm);
+}
+.sheet textarea:focus-visible,
+.sheet select:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+.choices,
+.actions,
+.timing {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--sm);
+}
+.choices legend {
+	padding: 0;
+	margin-bottom: var(--xs);
+}
+.actions {
+	justify-content: flex-end;
+}
+.timing label {
+	flex: 1 1 8rem;
+}
+.sheet [role="alert"] {
+	color: var(--semantic-color-text-negative);
+}
+.sheet output {
+	overflow-wrap: anywhere;
+}
+@container (max-width: 9rem) {
+	.clipLength {
+		display: none;
+	}
+}
+@container (max-width: 42rem) {
+	.label,
+	.time span {
+		display: none;
+	}
+	.monitor {
+		flex: 1 1 36%;
+		min-block-size: 10rem;
+		padding-block: var(--xs);
+	}
+	.scroll {
+		--track-width: 5.5rem;
+		flex: 1 1 auto;
+		max-block-size: 58%;
+	}
+	.clipLabel {
+		padding-inline: var(--xs);
+	}
+	.clip [data-edge] {
+		width: min(24%, 1.125rem);
+	}
+	.toolbar,
+	.controls {
+		gap: 0;
+	}
+	.time {
+		padding-inline: var(--xs);
+	}
+	.track,
+	.corner {
+		padding-inline: var(--xs) 0;
+	}
+}
+@container (max-width: 24rem) {
+	.rule {
+		display: none;
+	}
+	.transport,
+	.toolbar {
+		padding-inline: var(--xs);
+	}
+}

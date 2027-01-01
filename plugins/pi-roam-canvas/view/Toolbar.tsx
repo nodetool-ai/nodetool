@@ -113,8 +113,12 @@ export function Toolbar(p: {
 	redo?: () => void;
 	remove?: () => void;
 	edit?: () => void;
+	connectOnline?: boolean;
+	openGenerate?: () => void;
+	openWorkflow?: () => void;
 }) {
 	const { t } = useMessages(messages);
+	const showConnect = p.openGenerate !== undefined || p.openWorkflow !== undefined;
 	return (
 		<div
 			className={styles.toolbar}
@@ -156,6 +160,34 @@ export function Toolbar(p: {
 						<Action name={t("addArrow")} active={p.tool === "arrow"} run={() => p.setTool("arrow")}>
 							<Glyph name="arrow" />
 						</Action>
+						{showConnect && (
+							<>
+								<span className={styles.rule} />
+								<Button
+									density="compact"
+									hierarchy="secondary"
+									disabled={!p.connectOnline}
+									title={p.connectOnline ? t("generate") : t("connectUnavailable")}
+									onClick={() => p.openGenerate?.()}
+								>
+									{t("generate")}
+								</Button>
+								<Button
+									density="compact"
+									hierarchy="tertiary"
+									disabled={!p.connectOnline}
+									title={p.connectOnline ? t("runWorkflow") : t("connectUnavailable")}
+									onClick={() => p.openWorkflow?.()}
+								>
+									{t("runWorkflow")}
+								</Button>
+								{!p.connectOnline && (
+									<span className={styles.muted} data-connect-status="offline">
+										{t("connectOffline")}
+									</span>
+								)}
+							</>
+						)}
 						<span className={styles.rule} />
 						<Action name={t("undo")} disabled={!p.undo} run={() => p.undo?.()}>
 							<UndoIcon />

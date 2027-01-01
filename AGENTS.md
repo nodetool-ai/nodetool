@@ -98,7 +98,7 @@ Claim an issue only when the user asks you to work on it or to pick one.
 - **[Agent System](packages/agents/AGENTS.md)** — Package rules and the index of implementation notes: sandbox, capabilities, planning, evals, tuning
 - **[Agent Architecture & Tools](docs/AGENTS.md)** — Agent architecture, tools, skills, workflow nodes
 - **[JavaScript Sandbox](docs/javascript-sandbox.md)** — The QuickJS guest: capabilities, limits, imports, security model, and how the Code node and CodeAct use it
-- **[Editor packages](docs/editor-packages-design.md)** and the [Pi Roam Canvas plugin](plugins/pi-roam-canvas/README.md)
+- **[Editor packages](docs/editor-packages-design.md)** and the [native Pi Roam editors](docs/editor-packages-design.md#native-pi-roam-editors)
 - **[Web UI](web/src/AGENTS.md)** — React web application
   - [Components](web/src/components/AGENTS.md), [Stores](web/src/stores/AGENTS.md), [Contexts](web/src/contexts/AGENTS.md), [Hooks](web/src/hooks/AGENTS.md), [Utils](web/src/utils/AGENTS.md), [ServerState](web/src/serverState/AGENTS.md), [Lib](web/src/lib/AGENTS.md), [Config](web/src/config/AGENTS.md)
 - **[Testing](web/TESTING.md)** — Web testing guide (Jest, React Testing Library, Playwright)
@@ -303,7 +303,7 @@ accessibility, and performance rules.
   `npm run audit:editor-decoupling` and enforce the ratchet with
   `npm run lint:editor-architecture` (chained into `npm run lint`).
   Keep application services in `web/src/editor_host/`. For Pi Roam, follow the
-  [plugin guide](plugins/pi-roam-canvas/README.md) and its SDK controls and tests.
+  [plugin guides](docs/editor-packages-design.md#native-pi-roam-editors) and their SDK controls and tests.
 - Render stored media through `ResponsiveImage`, `VideoPlayer`, or
   `AudioPlayback` with a `locator` prop in web or the [editor kit](packages/editor-kit/src/media.tsx).
   `asset://<id>` and media refs are

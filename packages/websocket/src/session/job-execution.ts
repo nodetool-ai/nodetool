@@ -151,6 +151,8 @@ export interface RunJobRequest {
   job_id?: string;
   traceparent?: string;
   workflow_id?: string;
+  /** Optional saved-workflow ETag guard; fails fast before execution on mismatch. */
+  workflow_etag?: string | null;
   /** Allow this run to start even if its workflow already has a run in flight. */
   concurrent?: boolean;
   user_id?: string;
@@ -412,6 +414,17 @@ export class JobExecutionManager {
   private startingJobHandles = new Map<string, StartingJobHandle>();
   // The key stays with this particular submission, even when a client reuses a job id.
   private readonly spendKeys = new WeakMap<RunJobRequest | ActiveJob, string>();
+  /**
+   * Normalized graph resolved from `req.workflow_id` before admission gates run,
+   * so cost estimation and execution see the same graph without mutating `req.graph`.
+   */
+  private readonly resolvedGraphs = new WeakMap<
+    RunJobRequest,
+    {
+      nodes: Array<Record<string, unknown>>;
+      edges: Array<Record<string, unknown>>;
+    }
+  >();
   private queuePersistence = new Map<string, Promise<void>>();
 
   /** Track only connections with work outside the running-job registry. */
@@ -1072,12 +1085,12 @@ export class JobExecutionManager {
   private estimateGraphCost(
     req: RunJobRequest
   ): WorkflowCostEstimateDetail | null {
-    const nodes = req.graph?.nodes;
+    const nodes = req.graph?.nodes ?? this.resolvedGraphs.get(req)?.nodes;
     if (!nodes || !this.session.getNodeMetadata) return null;
     const priced = nodes.map((node) => ({
       id: String(node.id),
       type: String(node.type),
-      data: (node.data ?? {}) as Record<string, unknown>
+      data: (node.data ?? node.properties ?? {}) as Record<string, unknown>
     }));
     return estimateWorkflowCost({
       nodes: priced,
@@ -1698,6 +1711,57 @@ export class JobExecutionManager {
   }
 
   /**
+   * Resolve a saved workflow before admission gates run so:
+   * - `workflow_etag` mismatches fail fast before any slot or spend reservation.
+   * - `workflow_id`-only runs receive the same pre-run cost estimate as inline graphs.
+   */
+  private async prepareWorkflowForAdmission(
+    req: RunJobRequest
+  ): Promise<boolean> {
+    if (!req.workflow_id) return true;
+    const hasEtag =
+      typeof req.workflow_etag === "string" && req.workflow_etag.length > 0;
+    if (!hasEtag && req.graph) return true;
+
+    const userId = this.session.requireUserId();
+    const workflow = await Workflow.find(userId, req.workflow_id);
+    if (!workflow) {
+      if (hasEtag) {
+        return this.refuseRun(
+          req,
+          req.job_id ?? "",
+          ApiErrorCode.WORKFLOW_NOT_FOUND,
+          `Workflow not found: ${req.workflow_id}`
+        );
+      }
+      return true;
+    }
+
+    if (hasEtag) {
+      const currentEtag = workflow.getEtag() ?? null;
+      if (currentEtag !== req.workflow_etag) {
+        return this.refuseRun(
+          req,
+          req.job_id ?? "",
+          ApiErrorCode.ALREADY_EXISTS,
+          `Workflow etag mismatch for ${req.workflow_id}: expected ${req.workflow_etag}, current ${currentEtag ?? "none"}`
+        );
+      }
+    }
+
+    if (!req.graph && workflow.graph) {
+      this.resolvedGraphs.set(
+        req,
+        workflow.graph as {
+          nodes: Array<Record<string, unknown>>;
+          edges: Array<Record<string, unknown>>;
+        }
+      );
+    }
+    return true;
+  }
+
+  /**
    * Entry point for the "run_job" command. Starts the run immediately when the
    * client is under its concurrency cap, otherwise queues it (FIFO) and emits a
    * `queued` job update. Queued runs start automatically as active jobs finish.
@@ -1706,6 +1770,7 @@ export class JobExecutionManager {
     const req = await this.confineAppSessionRun(incoming);
     if (!req) return;
     req._accepted_at_ms ??= performance.now();
+    if (!(await this.prepareWorkflowForAdmission(req))) return;
     if (!(await this.admitApplicationRun(req))) return;
     let handedOff = false;
     try {
@@ -2141,12 +2206,28 @@ export class JobExecutionManager {
             });
             return;
           }
+          if (existing.status !== "queued") {
+            if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
+              currentExecutionTokenByJobKey.delete(ownerKey);
+            }
+            log.info("Refusing duplicate job_id for non-queued job", {
+              jobId,
+              status: existing.status
+            });
+            this.session.sendDetached({
+              type: "job_update",
+              status: "failed",
+              job_id: jobId,
+              workflow_id: workflowId,
+              error: `Job ${jobId} already exists with status ${existing.status}`,
+              error_code: ApiErrorCode.ALREADY_EXISTS
+            });
+            return;
+          }
           // Was persisted as "queued" while waiting for a slot — flip it to
           // running now that it's actually starting. The stamp goes on here
           // too: the queued row may have been written by another instance.
-          if (existing.status === "queued") {
-            existing.project_id = projectId ?? "default";
-          }
+          existing.project_id = projectId ?? "default";
           existing.markRunning();
           existing.runner_instance = instanceId;
           existing.metadata_json = {

@@ -192,8 +192,7 @@
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/document-client": "*",
     "@nodetool-ai/document-cores-wasm": "*",
-    "@nodetool-ai/ui": "*",
-    "zod": "^4.4.3"
+    "@nodetool-ai/ui": "*"
   },
   "peerDependencies": {
     "react": "^19.2.7",

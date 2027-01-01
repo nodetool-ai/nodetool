@@ -64,7 +64,7 @@ export interface LiveCard {
 
 function mediaOf(snapshot: Snapshot | null): string | undefined {
 	const body = snapshot?.content.body;
-	return body?.kind === "image" ? body.mediaId : undefined;
+	return body?.kind === "image" && body.storage !== "nodetool" ? body.mediaId : undefined;
 }
 
 function bytesOf(snapshot: Snapshot | null): number {

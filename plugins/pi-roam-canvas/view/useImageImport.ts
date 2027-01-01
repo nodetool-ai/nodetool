@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { createCard } from "../board/changes.ts";
 import { type Position, placeCard } from "../board/geometry.ts";
 import type { BoardPort } from "../board/ports.ts";
 import { importReference } from "./image.ts";
@@ -37,6 +38,37 @@ export function useImageImport(opts: {
 		setLoading(true);
 		opts.problem(null);
 		try {
+			if (opts.port.connect?.status?.online && opts.port.connect.uploadMedia) {
+				const uploaded = await opts.port.connect.uploadMedia(file);
+				const current = latest.current;
+				if (!current?.port.edit) {
+					return;
+				}
+				if (uploaded) {
+					const { port, viewport } = current;
+					const size = uploaded.mediaKind === "audio" ? { width: 320, height: 120 } : { width: 360, height: 270 };
+					const box = placeCard(at ?? viewport.middle(), size, port.cards);
+					const id = port.id();
+					const ok = await current.port.edit.apply([
+						createCard(id, {
+							...box,
+							color: "neutral",
+							body: {
+								kind: "image",
+								mediaId: uploaded.mediaId,
+								alt: file.name || uploaded.mediaKind,
+								storage: "nodetool",
+								mediaKind: uploaded.mediaKind,
+							},
+						}),
+					]);
+					if (ok) {
+						latest.current?.imported(id);
+						latest.current?.viewport.reveal(box);
+					}
+					return;
+				}
+			}
 			const image = await importReference(file);
 			const current = latest.current;
 			if (!current?.port.edit) {

@@ -339,6 +339,9 @@ const CANVAS_SUITES =
   "npm run test --workspace=packages/canvas-stage && " +
   "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pi-roam-canvas.test.mjs " +
   "scripts/__tests__/setup-pi-roam-canvas.test.mjs && npm run test --workspace=web -- creative_canvas";
+const PI_EDITOR_SUITES =
+  "node scripts/run-vitest.mjs run --config vitest.config.ts " +
+  "scripts/__tests__/pi-roam-editors.test.mjs scripts/__tests__/pi-roam-history.test.mjs";
 const EDITOR_PACKAGE_SUITES =
   "npm run check:editor-boundaries && " +
   "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/editor-wasm-assets.test.mjs && " +
@@ -753,6 +756,15 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "execution",
     capabilities: ["browser"],
     docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "pi-roam-editors",
+    title: "Pi Roam editor history, offline installs and facet builds",
+    command: PI_EDITOR_SUITES,
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: PI_EDITOR_SUITES, cost: "cheap" }
   },
   {
     id: "editor-packages",
@@ -3128,8 +3140,18 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "packages/canvas-core/", "packages/canvas-stage/", "web/src/components/creative_canvas/",
       "web/tests/journeys/creative-canvas-parity.spec.ts", "plugins/pi-roam-canvas/",
-      "scripts/setup-pi-roam-canvas.mjs", "scripts/__tests__/pi-roam-canvas.test.mjs",
+      "scripts/setup-pi-roam-canvas.mjs", "scripts/setup-pi-roam.mjs", "scripts/__tests__/pi-roam-canvas.test.mjs",
       "scripts/__tests__/setup-pi-roam-canvas.test.mjs"
+    ]
+  },
+  {
+    id: "pi-roam-editors",
+    title: "Native Pi Roam Connect, Timeline and Sketch editors",
+    harnesses: ["pi-roam-editors"],
+    paths: [
+      "plugins/pi-roam-connect/", "plugins/pi-roam-timeline/", "plugins/pi-roam-sketch/", "plugins/pi-roam-shared/",
+      "packages/timeline-core/", "packages/image-editor/",
+      "scripts/setup-pi-roam.mjs", "scripts/__tests__/pi-roam-editors.test.mjs", "scripts/__tests__/pi-roam-history.test.mjs"
     ]
   },
   {

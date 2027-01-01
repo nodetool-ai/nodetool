@@ -15,7 +15,8 @@
 	},
 	"dependencies": {
 		"@nodetool-ai/canvas-core": "0.8.21",
-		"@nodetool-ai/canvas-stage": "0.8.21"
+		"@nodetool-ai/canvas-stage": "0.8.21",
+		"@nodetool-ai/pi-roam-shared": "0.1.0"
 	},
 	"devDependencies": {
 		"@earendil-works/pi-roam": "1.11.0",

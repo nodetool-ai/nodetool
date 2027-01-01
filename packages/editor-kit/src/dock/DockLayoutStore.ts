@@ -1,10 +1,9 @@
 import { createStore } from "zustand/vanilla";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { z } from "zod";
 
 import {
   sameDockLayout,
-  type DockLayout, type DockLayoutAction, type DockLayoutModel, type DockPanelRegistration
+  type DockLayout, type DockLayoutAction, type DockLayoutModel, type DockLayoutParseResult, type DockLayoutSchema, type DockPanelRegistration
 } from "./DockLayout.js";
 
 export interface DockLayoutStorage {
@@ -18,7 +17,7 @@ export type DockLayoutScope = { readonly userId: string } | { readonly anonymous
 const MAX_SAVED_LAYOUTS = 32;
 
 /** Throws the first issue's message, which the layout menu shows to the user. */
-function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown, fallback: string): T {
+function parseOrThrow<T>(schema: DockLayoutSchema<T>, value: unknown, fallback: string): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) { throw new Error(parsed.error.issues[0]?.message ?? fallback); }
   return parsed.data;
@@ -58,16 +57,50 @@ export function dockLayoutStorageKey(model: Pick<DockLayoutModel, "persistKeyPre
 }
 
 export function createDockLayoutStore(model: DockLayoutModel, scope: DockLayoutScope, storage: DockLayoutStorage) {
-  const layoutName = z.string().trim().min(1, "Enter a layout name").max(80, "Layout names are limited to 80 characters")
-    .refine((name) => !model.presets.some((preset) => preset === name), { message: "Built-in layouts cannot be replaced" });
-  const savedLayout = z.object({ name: layoutName, layout: model.schema }).strict();
-  type SavedLayout = z.infer<typeof savedLayout>;
+  const layoutName: DockLayoutSchema<string> = {
+    safeParse(value): DockLayoutParseResult<string> {
+      if (typeof value !== "string") {
+        return { success: false, error: { issues: [{ message: "Enter a layout name" }] } };
+      }
+      const trimmed = value.trim();
+      if (trimmed.length < 1) {
+        return { success: false, error: { issues: [{ message: "Enter a layout name" }] } };
+      }
+      if (trimmed.length > 80) {
+        return { success: false, error: { issues: [{ message: "Layout names are limited to 80 characters" }] } };
+      }
+      if (model.presets.some((preset) => preset === trimmed)) {
+        return { success: false, error: { issues: [{ message: "Built-in layouts cannot be replaced" }] } };
+      }
+      return { success: true, data: trimmed };
+    },
+    parse(value): string {
+      return parseOrThrow(layoutName, value, "Enter a layout name");
+    }
+  };
+  type SavedLayout = { readonly name: string; readonly layout: DockLayout };
+  const parseSavedLayout = (value: unknown): DockLayoutParseResult<SavedLayout> => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return { success: false, error: { issues: [{ message: "Invalid saved layout" }] } };
+    }
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (key !== "name" && key !== "layout") {
+        return { success: false, error: { issues: [{ message: "Invalid saved layout" }] } };
+      }
+    }
+    const nameResult = layoutName.safeParse(record["name"]);
+    if (!nameResult.success) { return nameResult; }
+    const layoutResult = model.schema.safeParse(record["layout"]);
+    if (!layoutResult.success) { return layoutResult; }
+    return { success: true, data: { name: nameResult.data, layout: layoutResult.data } };
+  };
   /** Keeps each valid, uniquely named saved layout so one bad entry does not discard the others. */
   const hydrateSavedLayouts = (value: unknown): SavedLayout[] => {
     if (!Array.isArray(value)) { return []; }
     const result: SavedLayout[] = [];
     for (const entry of value) {
-      const parsed = savedLayout.safeParse(entry);
+      const parsed = parseSavedLayout(entry);
       if (!parsed.success || result.some((saved) => saved.name === parsed.data.name)) { continue; }
       result.push(parsed.data);
       if (result.length === MAX_SAVED_LAYOUTS) { break; }

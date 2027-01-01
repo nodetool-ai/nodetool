@@ -99,6 +99,50 @@ beforeEach(async () => {
 						return { cards: [] };
 					},
 					readImage: async () => ({ src: "data:image/png;base64,AAAA" }),
+					readMediaUrl: async () => ({ url: "data:image/png;base64,AAAA", storage: "local" as const }),
+					connectStatus: async () => ({
+						configured: false,
+						online: false,
+						connectionId: null,
+						serverVersion: null,
+						minVersion: "0.0.0",
+						versionTooOld: false,
+						paidRunsEnabled: false,
+						dailyBudgetUsd: null,
+						spentTodayUsd: 0,
+						reservedTodayUsd: 0,
+						budgetRemainingUsd: null,
+						autoApproveCapUsd: null,
+						lastCheckedAt: null,
+						lastError: null,
+					}),
+					listRuns: async () => ({ runs: [] }),
+					issueUploadUrl: async () => {
+						throw invalid("args", "offline");
+					},
+					listModels: async () => ({ models: [] }),
+					listWorkflows: async () => ({ workflows: [], next: null }),
+					workflowInterface: async () => {
+						throw invalid("args", "offline");
+					},
+					estimateCost: async () => {
+						throw invalid("args", "offline");
+					},
+					preflightWorkflow: async () => {
+						throw invalid("args", "offline");
+					},
+					startGeneration: async () => {
+						throw invalid("args", "offline");
+					},
+					startWorkflowRun: async () => {
+						throw invalid("args", "offline");
+					},
+					proposeRun: async () => {
+						throw invalid("args", "offline");
+					},
+					cancelRun: async () => {
+						throw invalid("args", "offline");
+					},
 					undo: async () => {
 						undo.set(false);
 						redo.set(true);

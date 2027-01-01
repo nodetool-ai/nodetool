@@ -7,6 +7,7 @@ const root = resolve(import.meta.dirname, "../../plugins/pi-roam-canvas");
 const sdk = "@earendil-works/pi-roam/v1";
 const core = "@nodetool-ai/canvas-core";
 const stage = "@nodetool-ai/canvas-stage";
+const sharedConnect = "@nodetool-ai/pi-roam-shared/connect.ts";
 const stageEntries = new Set([stage, stage + "/items", stage + "/styles.css"]);
 const read = (file) => readFileSync(join(root, file), "utf8");
 const manifest = (file) => JSON.parse(read(file));
@@ -59,6 +60,7 @@ function allowed(file, spec, typeOnly, node) {
   }
   if (spec === sdk) { return true; }
   if (part === "contract") { return false; }
+  if (spec === sharedConnect && (part === "server" || part === "worker" || part === "web")) { return true; }
   if (spec === sdk + "/" + part || spec.startsWith(sdk + "/" + part + "/")) { return true; }
   if (part === "web") {
     return spec === "react" || spec === "@earendil-works/elanor-react" ||
@@ -165,10 +167,17 @@ describe("Creative Canvas package boundaries", () => {
     expect(stagePkg.exports["."]?.import).toBe("./dist/index.js");
     expect(stagePkg.exports["./items"]?.import).toBe("./dist/items.js");
     expect(stagePkg.exports["./styles.css"]?.default).toBe("./dist/stage.css");
-    expect({...app.dependencies, ...app.optionalDependencies}).toEqual({
-      [core]: shared.version,
-      [stage]: stagePkg.version
-    });
+    const piShared = manifest("../../plugins/pi-roam-shared/package.json");
+    const appDeps = { ...app.dependencies, ...app.optionalDependencies };
+    expect(appDeps[core]).toBe(shared.version);
+    expect(appDeps[stage]).toBe(stagePkg.version);
+    for (const [dep, ver] of Object.entries(appDeps)) {
+      if (dep === "@nodetool-ai/pi-roam-shared") {
+        expect(ver).toBe(piShared.version);
+      } else {
+        expect([core, stage]).toContain(dep);
+      }
+    }
     expect(app.version).toBe(plugin.version);
     const host = "@earendil-works/pi-roam";
     expect(app.devDependencies[host]).toBeTruthy();

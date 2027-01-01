@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "nodetool.connect",
+	"version": "0.1.0",
+	"title": "NodeTool Connect",
+	"description": "Shared NodeTool server connection, streaming media proxy, run ledger, and daily spend budget for Pi Roam.",
+	"icon": "settings",
+	"requires": ["pi.sign-in", "pi.secrets", "pi.harness", "pi.auth"]
+}

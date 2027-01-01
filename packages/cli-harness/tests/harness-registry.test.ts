@@ -662,10 +662,28 @@ describe("harness gate", () => {
   });
 
   it.each([
+    "plugins/pi-roam-timeline/web.tsx",
+    "plugins/pi-roam-sketch/server/store.ts",
+    "plugins/pi-roam-shared/history.ts",
+    "scripts/setup-pi-roam.mjs",
+    "scripts/__tests__/pi-roam-editors.test.mjs",
+    "packages/image-editor/src/painting/index.ts",
+    "packages/timeline-core/src/defaults.ts"
+  ])("exercises the native Pi editor installs for %s", (path) => {
+    const plan = planGate([path]);
+    const check = plan.checks.find((entry) => entry.harnessId === "pi-roam-editors");
+    expect(check?.command).toContain("pi-roam-editors.test.mjs");
+    expect(check?.command).toContain("pi-roam-history.test.mjs");
+    expect(check?.cost).toBe("cheap");
+    expect(plan.unmappedFiles).toEqual([]);
+  });
+
+  it.each([
     "packages/canvas-core/src/layout.ts",
     "plugins/pi-roam-canvas/web.tsx",
     "plugins/pi-roam-canvas/server/history.ts",
     "scripts/setup-pi-roam-canvas.mjs",
+    "scripts/setup-pi-roam.mjs",
     "scripts/__tests__/pi-roam-canvas.test.mjs",
     "web/src/components/creative_canvas/layout.ts"
   ])("exercises shared canvas geometry and the Pi plugin boundary for %s", (path) => {

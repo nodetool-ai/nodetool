@@ -9,14 +9,14 @@ on:
       - "tsconfig*.json"
       - "examples/jsscript-editor/**"
       - "packages/**"
-      - "plugins/pi-roam-canvas/**"
+      - "plugins/pi-roam-*/**"
       - "web/package.json"
       - "web/src/**"
       - "web/editor-boundary-baseline.json"
       - "web/editor-boundaries.eslint.mjs"
       - "eslint.design.editors.config.mjs"
       - "scripts/**/*editor*.mjs"
-      - "scripts/**/*pi-roam-canvas*.mjs"
+      - "scripts/**/*pi-roam*.mjs"
       - "scripts/editor-architecture-baseline.json"
       - "scripts/package-css-baseline.json"
       - "scripts/lint-package-css.mjs"
@@ -55,7 +55,7 @@ jobs:
           build-packages: "false"
           package-media: "false"
           cache: read-only
-      - name: Select affected editors, hosts and the Pi plugin
+      - name: Select affected editors, hosts and Pi plugins
         id: profiles
         env:
           BEFORE: ${{ github.event.before }}
@@ -78,10 +78,22 @@ jobs:
               package.json package-lock.json 'tsconfig*.json' vitest.config.ts packages/canvas-core packages/canvas-stage plugins/pi-roam-canvas \
               web/src/components/creative_canvas \
               scripts/build-typescript-workspace.mjs scripts/resolve-tsc.mjs scripts/run-tsc.mjs scripts/run-vitest.mjs \
-              scripts/package-manager.mjs scripts/setup-pi-roam-canvas.mjs 'scripts/__tests__/*pi-roam-canvas*.mjs' \
+              scripts/package-manager.mjs scripts/setup-pi-roam.mjs scripts/setup-pi-roam-canvas.mjs 'scripts/__tests__/*pi-roam-canvas*.mjs' \
               > editor-reports/canvas-changes.txt
+            git diff --name-only "$base" HEAD -- .github/workflows/editor-packed.yml .github/actions/setup-build \
+              package.json package-lock.json 'tsconfig*.json' vitest.config.ts packages/canvas-core packages/canvas-stage \
+              packages/timeline-core packages/image-editor plugins/pi-roam-{timeline,sketch,shared} \
+              scripts/build-typescript-workspace.mjs scripts/resolve-tsc.mjs scripts/run-tsc.mjs scripts/run-vitest.mjs \
+              scripts/package-manager.mjs scripts/setup-pi-roam.mjs scripts/__tests__/pi-roam-{editors,history}.test.mjs \
+              > editor-reports/pi-editor-changes.txt
           fi
           if test -z "$base" || test -s editor-reports/canvas-changes.txt; then
+            echo "canvas=true" >> "$GITHUB_OUTPUT"
+          fi
+          if test -z "$base" || test -s editor-reports/pi-editor-changes.txt; then
+            echo "pi_editors=true" >> "$GITHUB_OUTPUT"
+          fi
+          if test -z "$base" || test -s editor-reports/canvas-changes.txt || test -s editor-reports/pi-editor-changes.txt; then
             node -p '"pi_node=" + require("./plugins/pi-roam-canvas/package.json").engines.node.replace(/^>=/, "")' >> "$GITHUB_OUTPUT"
           fi
       - name: Check import edges, architecture, and CSS baselines against the merge base
@@ -110,11 +122,27 @@ jobs:
       - name: Install Chromium for browser checks
         if: steps.profiles.outputs.selected == 'true' || steps.profiles.outputs.pi_node != ''
         run: npx playwright install chromium
-      - name: Build and mount isolated browser installs
+      - name: Build packages for the selected editors
+        if: steps.profiles.outputs.selected == 'true' || steps.profiles.outputs.pi_editors == 'true'
+        run: npm run build:packages
+      - name: Mount isolated browser installs
         if: steps.profiles.outputs.selected == 'true'
         run: |
-          npm run build:packages
           npm run test:editor:packed -- ${BASE_SHA:+--base="$BASE_SHA"} --report editor-reports
+      - name: Check Pi editor boundaries and stage offline archives
+        if: steps.profiles.outputs.pi_editors == 'true'
+        run: |
+          node scripts/run-vitest.mjs run --config vitest.config.ts \
+            scripts/__tests__/pi-roam-editors.test.mjs scripts/__tests__/pi-roam-history.test.mjs
+          mkdir -p "$RUNNER_TEMP/pi-editors" editor-reports/pi-editors
+          for editor in timeline sketch; do
+            npm_config_offline=true npm_config_cache="$RUNNER_TEMP/pi-editor-cache" \
+              npm --prefix "plugins/pi-roam-$editor" run setup -- --stage "$RUNNER_TEMP/nodetool-$editor"
+            version="$(node -p "require('./plugins/pi-roam-$editor/plugin.json').version")"
+            archive="editor-reports/pi-editors/nodetool-$editor-$version.tar.gz"
+            tar -czf "$archive" -C "$RUNNER_TEMP" "nodetool-$editor"
+            tar -xzf "$archive" -C "$RUNNER_TEMP/pi-editors"
+          done
       - name: Use the Node version required by the Pi SDK
         if: steps.profiles.outputs.pi_node != ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -122,7 +150,7 @@ jobs:
           node-version: ${{ steps.profiles.outputs.pi_node }}
           package-manager-cache: false
       - name: Verify the native Canvas plugin in Pi Roam
-        if: steps.profiles.outputs.pi_node != ''
+        if: steps.profiles.outputs.canvas == 'true'
         env:
           PI_ROAM_BROWSER_TESTS: "1"
         run: |
@@ -176,6 +204,44 @@ jobs:
           npm test
           npm run test:page
           mv "$archive" "$PI_ROAM_SHOTS/"
+      - name: Verify Pi editors in Chromium and a shared Pi installation
+        if: steps.profiles.outputs.pi_editors == 'true'
+        env:
+          PI_ROAM_BROWSER_TESTS: "1"
+        run: |
+          CHROMIUM_BIN="$(node -p 'require("@playwright/test").chromium.executablePath()')"
+          test -x "$CHROMIUM_BIN"
+          export CHROMIUM_BIN
+          export PI_ROAM_SHOTS="$PWD/editor-reports/pi-editors"
+          for editor in timeline sketch; do
+            (
+              cd "plugins/pi-roam-$editor"
+              npm run setup
+              npm run check
+              npm test
+              npm run test:page
+            )
+          done
+          node --test plugins/pi-roam-shared/test/exports.test.mjs
+          pi="$PWD/plugins/pi-roam-timeline/node_modules/.bin/pi-roam"
+          trial="$RUNNER_TEMP/editor-pi"
+          export npm_config_offline=true
+          export npm_config_cache="$RUNNER_TEMP/editor-pi-cache"
+          trap '"$pi" stop --dir "$trial" >/dev/null 2>&1 || true' EXIT
+          "$pi" start --dir "$trial" --port 0 >/dev/null
+          for editor in timeline sketch; do
+            stage="$RUNNER_TEMP/pi-editors/nodetool-$editor"
+            "$pi" plugin check "$stage"
+            "$pi" plugin install "$stage" --dir "$trial" --yes
+          done
+          "$pi" restart --dir "$trial" --port 0 >/dev/null
+          "$pi" plugin list --dir "$trial" --json > "$RUNNER_TEMP/editor-plugins.json"
+          for editor in timeline sketch; do
+            jq -e --arg name "nodetool.$editor" 'any(.plugins[]; .name == $name and .state == "loaded" and .switch.on)' \
+              "$RUNNER_TEMP/editor-plugins.json"
+          done
+          "$pi" stop --dir "$trial"
+          trap - EXIT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

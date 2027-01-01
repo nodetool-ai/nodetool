@@ -2581,6 +2581,7 @@ as a cheap selfcheck, in addition to the `web-editor` checks that claim all of
 | `web-settings-ui` | Settings menus, costs, workers, packages, sharing, secrets and pack stores |
 | `web-project-files-ui` | Projects, workspace file tree, text editor and document stores |
 | `creative-canvas` | Shared canvas commands, web editing, Pi Roam plugin (`plugins/pi-roam-canvas/README.md`) module boundaries and offline staging |
+| `pi-roam-editors` | Offline staging, independent Pi facet builds and revision checks for Timeline and Sketch |
 | `editor-packages` | Browser WASM assets, import boundaries, memory and server host contracts, live document conformance and JS Script tools |
 | `packed-editor-browser` | Installed tarballs, TypeScript declarations, browser chunks and offline editor interactions |
 

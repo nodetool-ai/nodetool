@@ -120,11 +120,23 @@ const PI_CANVAS_CHECK = {
     "scripts/__tests__/pi-roam-canvas.test.mjs", "scripts/__tests__/setup-pi-roam-canvas.test.mjs"
   ]
 };
+const PI_EDITORS_CHECK = {
+  label: "Pi Roam editors",
+  command: "node",
+  args: [
+    "scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts",
+    "scripts/__tests__/pi-roam-editors.test.mjs", "scripts/__tests__/pi-roam-history.test.mjs"
+  ]
+};
 
 export const PATH_CHECKS = [
   {
-    path: /^(?:plugins\/pi-roam-canvas\/|scripts\/(?:setup-pi-roam-canvas\.mjs|__tests__\/(?:setup-)?pi-roam-canvas\.test\.mjs)$)/,
+    path: /^(?:plugins\/pi-roam-canvas\/|scripts\/(?:setup-pi-roam(?:-canvas)?\.mjs|__tests__\/(?:setup-)?pi-roam-canvas\.test\.mjs)$)/,
     steps: [PI_CANVAS_CHECK]
+  },
+  {
+    path: /^(?:plugins\/pi-roam-(?:connect|timeline|sketch|shared)\/|scripts\/(?:setup-pi-roam\.mjs|__tests__\/pi-roam-(?:editors|history)\.test\.mjs)$)/,
+    steps: [PI_EDITORS_CHECK]
   },
   { path: /^scripts\/__tests__\/editor-wasm-assets\.test\.mjs$/, steps: [EDITOR_WASM_CHECK] },
   { path: /^scripts\/(?:lib\/timeline-browser-bundle|__tests__\/timeline-sample-bundle\.test)\.mjs$/, steps: [TIMELINE_SAMPLE_CHECK] },
@@ -435,6 +447,9 @@ export function buildPlan(files, packages, computeAffected) {
   const globalFiles = [];
   if (paths.some((file) => !DOC_ONLY.test(file) && /^packages\/canvas-(?:core|stage)\//.test(file))) {
     pathSteps.set(PI_CANVAS_CHECK.label, PI_CANVAS_CHECK);
+  }
+  if (paths.some((file) => !DOC_ONLY.test(file) && /^packages\/(?:canvas-core|canvas-stage|timeline-core|image-editor)\//.test(file))) {
+    pathSteps.set(PI_EDITORS_CHECK.label, PI_EDITORS_CHECK);
   }
   if (paths.some((file) => !DOC_ONLY.test(file) && EDITOR_WASM_INPUT.test(file))) {
     pathSteps.set(EDITOR_WASM_CHECK.label, EDITOR_WASM_CHECK);

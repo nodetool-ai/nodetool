@@ -1,15 +1,15 @@
 .root,
 .composer {
-	--nt-board-surface: var(--semantic-color-background-surface);
-	--nt-board-canvas: var(--semantic-color-background-canvas);
-	--nt-board-ink: var(--semantic-color-text-primary);
-	--nt-board-secondary: var(--semantic-color-text-secondary);
-	--nt-board-line: var(--semantic-color-border-secondary);
-	--nt-board-accent: var(--semantic-color-text-message-sender-1);
-	--nt-board-s: var(--semantic-dimension-space-gap-small);
-	--nt-board-xs: var(--semantic-dimension-space-gap-x-small);
-	--nt-board-gap: var(--semantic-dimension-space-gap-large);
-	--nt-board-round: var(--semantic-dimension-radius-medium);
+	--nt-board-surface: var(--semantic-color-background-surface, #1e1e22);
+	--nt-board-canvas: var(--semantic-color-background-canvas, #141417);
+	--nt-board-ink: var(--semantic-color-text-primary, #f3f3f5);
+	--nt-board-secondary: var(--semantic-color-text-secondary, #a1a1aa);
+	--nt-board-line: var(--semantic-color-border-secondary, #2e2e36);
+	--nt-board-accent: var(--semantic-color-text-message-sender-1, var(--semantic-color-text-link, #60a5fa));
+	--nt-board-s: var(--semantic-dimension-space-gap-small, 0.5rem);
+	--nt-board-xs: var(--semantic-dimension-space-gap-x-small, 0.25rem);
+	--nt-board-gap: var(--semantic-dimension-space-gap-large, 1rem);
+	--nt-board-round: var(--semantic-dimension-radius-medium, 0.5rem);
 	--nt-board-shadow: 0 2px 6px color-mix(in srgb, var(--nt-board-ink) 8%, transparent);
 
 	--nt-canvas-surface: var(--nt-board-surface);
@@ -196,6 +196,48 @@
 	padding: var(--nt-board-s);
 	resize: vertical;
 }
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--nt-board-xs);
+	margin-block-end: var(--nt-board-s);
+}
+.field label {
+	color: var(--nt-board-secondary);
+	font: var(--semantic-typography-ui-secondary, inherit);
+}
+.field select,
+.field input {
+	font: inherit;
+	color: var(--nt-board-ink);
+	background: var(--nt-board-canvas);
+	border: 1px solid var(--nt-board-line);
+	border-radius: var(--semantic-dimension-radius-small, 0.25rem);
+	padding: var(--nt-board-xs) var(--nt-board-s);
+}
+.field select:focus-visible,
+.field input:focus-visible,
+.composer textarea:focus-visible {
+	outline: 2px solid var(--nt-canvas-focus, #60a5fa);
+	outline-offset: 1px;
+}
+.media {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	display: block;
+}
+.audioCard {
+	display: flex;
+	flex-direction: column;
+	gap: var(--nt-board-xs);
+	padding: var(--nt-board-s);
+	width: 100%;
+	box-sizing: border-box;
+}
+.audioCard audio {
+	width: 100%;
+}
 .actions {
 	flex-wrap: wrap;
 	justify-content: flex-end;
@@ -240,7 +282,8 @@
 		max-inline-size: 100%;
 	}
 	.noteLabel,
-	.toolbar .rule {
+	.toolbar .rule,
+	.toolbar [data-connect-status="offline"] {
 		display: none;
 	}
 	.toolbar .group > button {

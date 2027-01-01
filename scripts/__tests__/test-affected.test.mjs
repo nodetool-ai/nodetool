@@ -40,6 +40,38 @@ const plan = (files) => buildPlan(files, PACKAGES, computeAffected);
 const labels = (files) => plan(files).steps.map((s) => s.label);
 
 describe("buildPlan", () => {
+  describe("Pi Roam editors", () => {
+    it.each([
+      "plugins/pi-roam-timeline/view/Timeline.tsx",
+      "plugins/pi-roam-sketch/test/server.browser.test.ts", "plugins/pi-roam-shared/history.ts",
+      "scripts/__tests__/pi-roam-editors.test.mjs", "scripts/__tests__/pi-roam-history.test.mjs"
+    ])("runs only the editor checks for %s", (file) => {
+      expect(plan([file])).toEqual({
+        steps: [{
+          label: "Pi Roam editors", command: "node",
+          args: [
+            "scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts",
+            "scripts/__tests__/pi-roam-editors.test.mjs", "scripts/__tests__/pi-roam-history.test.mjs"
+          ]
+        }],
+        globalFiles: []
+      });
+    });
+
+    it("checks all consumers of the shared installer", () => {
+      expect(labels(["scripts/setup-pi-roam.mjs"])).toEqual(["Pi Roam Canvas", "Pi Roam editors"]);
+    });
+
+    it.each(["canvas-core", "canvas-stage", "timeline-core", "image-editor"])("checks %s once", (pkg) => {
+      const graph = [...PACKAGES, { name: "@nodetool-ai/" + pkg, dir: "packages/" + pkg, internalDeps: [] }];
+      const file = "packages/" + pkg + "/src/index.ts";
+      for (const files of [[file], [file, "plugins/pi-roam-sketch/web.tsx"]]) {
+        const { steps } = buildPlan(files, graph, computeAffected);
+        expect(steps.filter((step) => step.label === "Pi Roam editors")).toHaveLength(1);
+      }
+    });
+  });
+
   describe("Pi Roam Canvas", () => {
     const audit = "scripts/__tests__/pi-roam-canvas.test.mjs";
     const staging = "scripts/__tests__/setup-pi-roam-canvas.test.mjs";

@@ -3,9 +3,9 @@
 Use a React editor in a web page by mounting its package with a host and a
 document or asset ID. The [JS Script example](../examples/jsscript-editor/README.md)
 uses an in-memory host. The [web app](../web/src/editor_host/webEditorHost.ts)
-uses a server host. [Creative Canvas for Pi Roam](../plugins/pi-roam-canvas/README.md)
-shares the canvas editing algorithms with the web app and uses Pi's own
-controls, permissions and storage.
+uses a server host. The [native Pi Roam editors](#native-pi-roam-editors)
+share editing algorithms with the web app and use Pi's own controls,
+permissions and storage.
 
 The [implementation plan](plans/editor-packages-implementation.md) gives
 the dependencies, migration order and acceptance tests. See also
@@ -132,6 +132,31 @@ uses a read-only memory host and the [snapshot viewer](../packages/timeline-edit
 Its [standalone build](../web/vite.timeline-embed.config.ts) loads English
 labels and fixture media without the editing engine.
 
+### Native Pi Roam editors
+
+Install each editor independently. Pi supplies React, Elanor controls and
+the workspace. The plugins work without a running NodeTool server.
+
+| Plugin | Shared code | What leaves the workspace |
+| --- | --- | --- |
+| [Timeline](../plugins/pi-roam-timeline/README.md) | [Timeline defaults and subtitles](../packages/timeline-core/src/) | Sequence JSON or subtitles. Relink Pi media when moving a sequence to NodeTool. |
+| [Sketch](../plugins/pi-roam-sketch/README.md) | [Painting tools](../packages/image-editor/src/painting/) | A PNG of the visible layers. |
+| [Creative Canvas](../plugins/pi-roam-canvas/README.md) | [Canvas geometry](../packages/canvas-core/README.md) and [stage](../packages/canvas-stage/README.md) | The board and its images stay in Pi. |
+
+Keep the web, server and worker entry points independently loadable.
+Share the typed contract between them. The page maps live rows and grants
+to the view. The worker uses the same edit methods as the page. The server
+checks each edit and writes history in the same transaction. Timeline
+[checks the latest writer and revision](../plugins/pi-roam-shared/history.ts)
+before replacing a document. Sketch keeps [per-author stroke history](../plugins/pi-roam-sketch/server/history.ts).
+
+Run `npm run build:packages` with the repository's Node version. The
+[setup script](../scripts/setup-pi-roam.mjs) stages local packages offline
+in a new directory. For example, from the repository root, run
+`npm --prefix plugins/pi-roam-sketch run setup -- --stage "$HOME/nodetool-sketch"`.
+Use the plugin's Node version for Pi and the development SDK. Each plugin
+guide above covers installation and browser tests.
+
 ### Native Pi Roam Canvas
 
 [Creative Canvas](../plugins/pi-roam-canvas/README.md) is the first Pi
@@ -213,7 +238,7 @@ or hide the corresponding feature. Slot props identify the active view.
 | [Web restrictions](../web/editor-boundaries.eslint.mjs) and [baseline](../web/editor-boundary-baseline.json) | Existing app dependencies may shrink. A new violation fails the check. |
 | [Port tests](../packages/editor-kit/src/testing.ts) and [transport tests](../packages/websocket/tests/document-backend-conformance.test.ts) | Host isolation, cleanup and equivalent edits, conflicts and history. |
 | `npm run test:editor:packed` | Clean installs, emitted declarations, Vite builds and offline Chromium interactions. Pass an editor package name to check one consumer. |
-| [Canvas audit](../scripts/__tests__/pi-roam-canvas.test.mjs) and [setup tests](../scripts/__tests__/setup-pi-roam-canvas.test.mjs) | Facet imports, dependency isolation and offline staging. Run the SDK and real-browser checks in the [plugin guide](../plugins/pi-roam-canvas/README.md#develop-the-plugin). |
+| [Pi editor builds](../scripts/__tests__/pi-roam-editors.test.mjs), [Canvas audit](../scripts/__tests__/pi-roam-canvas.test.mjs) and [setup tests](../scripts/__tests__/setup-pi-roam-canvas.test.mjs) | Facet imports, dependency isolation and offline staging. The [browser checks](../.github/workflows/editor-packed.yml) also install the archives in a disposable Pi. |
 | `npm run build:packages` | Dependency order and workspace cycles. |
 
 ### Rules that prevent package sprawl
@@ -222,8 +247,8 @@ or hide the corresponding feature. Slot props identify the active view.
   second consumer needs only that part.
 - Use the repository's workspace versions and its public package exports.
   Keep private modules behind the package boundary.
-- Keep host-specific behavior in adapters. The Pi plugin uses a separate
-  SDK installation and bundles a local tarball of the shared core.
+- Keep host-specific behavior in adapters. Each Pi plugin has its own
+  SDK installation and ships the local packages it needs.
 
 ## Migration
 
@@ -272,4 +297,5 @@ path, check the import report and any external consumers.
   [execution](../web/src/stores/WorkflowRunner.ts),
   [tabs](../web/src/stores/WorkflowManagerStore.ts) and
   [property editors](../web/src/components/node/PropertyInput.resolver.tsx).
-  Revisit extraction when a second host can provide these capabilities.
+  Pi Roam does not ship a separate node graph editor. Saved NodeTool
+  workflows run on the NodeTool backend and place outputs into Pi surfaces.

@@ -13,6 +13,7 @@ import { packageManagerInvocation } from "../package-manager.mjs";
 const sdk = "@earendil-works/pi-roam";
 const core = "@nodetool-ai/canvas-core";
 const stagePkg = "@nodetool-ai/canvas-stage";
+const sharedPkg = "@nodetool-ai/pi-roam-shared";
 const read = (file) => readFileSync(file, "utf8");
 const coreFiles = JSON.parse(read(join(import.meta.dirname, "../../packages/canvas-core/package.json"))).files;
 const stageFiles = JSON.parse(read(join(import.meta.dirname, "../../packages/canvas-stage/package.json"))).files;
@@ -20,7 +21,7 @@ const manifest = {
   name: "canvas-plugin", private: true, type: "module", version: "0.1.0",
   peerDependencies: { [sdk]: "^1.0.0" },
   devDependencies: { [sdk]: "1.0.0" },
-  dependencies: { [core]: "0.1.0", [stagePkg]: "0.1.0" },
+  dependencies: { [core]: "0.1.0", [stagePkg]: "0.1.0", [sharedPkg]: "0.1.0" },
   scripts: { setup: "node ../../scripts/setup-pi-roam-canvas.mjs" }
 };
 
@@ -33,7 +34,7 @@ beforeEach(() => {
   plugin = join(root, "plugins/pi-roam-canvas");
   target = join(root, "my plugin");
   mkdirSync(join(root, "scripts"));
-  for (const script of ["setup-pi-roam-canvas.mjs", "package-manager.mjs"]) {
+  for (const script of ["setup-pi-roam-canvas.mjs", "setup-pi-roam.mjs", "package-manager.mjs"]) {
     copyFileSync(join(import.meta.dirname, "..", script), join(root, "scripts", script));
   }
   mkdirSync(join(plugin, "node_modules"), { recursive: true });
@@ -57,6 +58,14 @@ beforeEach(() => {
   writeFileSync(join(root, "packages/canvas-stage/dist/index.js"), 'export { version } from "@nodetool-ai/canvas-core"; export const stage = true;');
   writeFileSync(join(root, "packages/canvas-stage/dist/stage.css"), ".nt-stage-root { isolation: isolate; }\n");
   writeFileSync(join(root, "packages/canvas-stage/dist/.nodetool-build-stamp"), "build time");
+  mkdirSync(join(root, "plugins/pi-roam-shared"), { recursive: true });
+  writeFileSync(join(root, "plugins/pi-roam-shared/package.json"), JSON.stringify({
+    name: sharedPkg, private: true, type: "module", version: manifest.dependencies[sharedPkg],
+    exports: { "./history.ts": "./history.ts", "./connect.ts": "./connect.ts" },
+    files: ["history.ts", "connect.ts"]
+  }));
+  writeFileSync(join(root, "plugins/pi-roam-shared/history.ts"), "export const history = true;\n");
+  writeFileSync(join(root, "plugins/pi-roam-shared/connect.ts"), "export const connect = true;\n");
   writeFileSync(join(plugin, "package.json"), JSON.stringify(manifest));
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ name: "nodetool.canvas" }));
   writeFileSync(join(plugin, "server.ts"), 'export { version } from "@nodetool-ai/canvas-core";');
@@ -130,7 +139,7 @@ it("stages a folder with only the local core and stage, without resolving Pi's S
   const staged = JSON.parse(read(join(target, "package.json")));
   expect(staged.peerDependencies).toEqual(manifest.peerDependencies);
   expect(staged.devDependencies).toEqual(manifest.devDependencies);
-  for (const dep of [core, stagePkg]) {
+  for (const dep of [core, stagePkg, sharedPkg]) {
     expect(staged.dependencies[dep]).toMatch(/^file:\.\/[^/]+\.tgz$/);
     expect(existsSync(join(target, staged.dependencies[dep].slice(5)))).toBe(true);
     expect(lstatSync(join(target, "node_modules", dep)).isSymbolicLink()).toBe(false);
@@ -342,7 +351,7 @@ it.each(["relative", "empty", "no root modules"])("installs the local developmen
   const configured = kind === "relative" ? "local release" : kind === "empty" ? "" : release;
   const result = npm(["--prefix", plugin, "run", "setup"], caller, configured);
   expect(result.status, result.stderr).toBe(0);
-  for (const dep of [core, stagePkg, sdk]) {
+  for (const dep of [core, stagePkg, sharedPkg, sdk]) {
     const installed = join(plugin, "node_modules", dep);
     expect(lstatSync(installed).isSymbolicLink()).toBe(false);
     expect(JSON.parse(read(join(installed, "package.json"))).name).toBe(dep);
