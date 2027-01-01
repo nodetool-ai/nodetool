@@ -59,6 +59,7 @@ describe("providerDisplay", () => {
       expect(getProviderUrl("aigrow")).toBe("https://aigrow.gg");
       expect(getProviderDisplayName("sidehop")).toBe("Sidehop");
       expect(getProviderUrl("sidehop")).toBe("https://sidehop.com/");
+      expect(getProviderDisplayName("quicksilverpro")).toBe("QuickSilver Pro");
       expect(getProviderDisplayName(undefined)).toBe("");
     });
 

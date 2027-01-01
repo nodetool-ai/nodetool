@@ -235,6 +235,7 @@ describe("cloud provider + pack allowlists", () => {
       "trustedrouter",
       "aigrow",
       "sidehop",
+      "quicksilverpro",
       "fal_ai",
       "kie",
       "replicate",

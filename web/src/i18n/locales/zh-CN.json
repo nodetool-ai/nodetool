@@ -9506,6 +9506,10 @@
           "button": "获取 Sidehop API 密钥",
           "tooltip": "前往 Sidehop API 密钥页面"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "获取 QuickSilver Pro API 密钥",
+          "tooltip": "前往 QuickSilver Pro API 密钥页面"
+        },
         "HF_TOKEN": {
           "button": "获取 Hugging Face 令牌",
           "tooltip": "前往 Hugging Face 令牌页面"

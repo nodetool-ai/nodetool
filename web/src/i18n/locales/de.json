@@ -9506,6 +9506,10 @@
           "button": "Sidehop-API-Schlüssel abrufen",
           "tooltip": "Zur Sidehop-API-Schlüsselseite"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "QuickSilver-Pro-API-Schlüssel abrufen",
+          "tooltip": "Zur QuickSilver-Pro-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"

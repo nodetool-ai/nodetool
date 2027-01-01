@@ -9506,6 +9506,10 @@
           "button": "Hanki Sidehop API-avain",
           "tooltip": "Siirry Sidehopin API-avainsivulle"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "Hanki QuickSilver Pro API-avain",
+          "tooltip": "Hanki API-avain QuickSilver Pro -palvelusta"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"

@@ -59,6 +59,7 @@ One key reaches models from many companies.
 | [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [AIGROW](#aigrow) | ✅ | | | | | | |
 | [Sidehop](#sidehop) | ✅ | | | | | | |
+| [QuickSilver Pro](#quicksilver-pro) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -290,6 +291,10 @@ AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Ge
 ### Sidehop
 
 [Sidehop](https://sidehop.com/) is an OpenAI-compatible API at `https://api.sidehop.com/v1` serving open and uncensored models (GLM, DeepSeek, Kimi, Qwen, gpt-oss, Gemma, and others) through one key, paid from prepaid credits. Text only. Cloud only, keyed by `SIDEHOP_API_KEY`. Get a key at [Sidehop](https://sidehop.com/dashboard/settings/keys/). See the [Sidehop docs](https://sidehop.com/docs/) and the [model list](https://sidehop.com/models/).
+
+### QuickSilver Pro
+
+QuickSilver Pro is an OpenAI-compatible API at `https://api.quicksilverpro.io/v1` for open-weight and commercial chat models (DeepSeek, GLM, Qwen, Kimi, MiniMax, GPT, Gemini, and others) on one key, for example `deepseek-v4.1-flash-1214`. Text only here. Cloud only, keyed by `QUICKSILVERPRO_API_KEY`. Get a key at [QuickSilver Pro](https://quicksilverpro.io/dashboard/?utm_source=nodetool). See the [QuickSilver Pro docs](https://quicksilverpro.io/docs/?utm_source=nodetool).
 
 ### Evolink
 

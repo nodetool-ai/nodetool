@@ -9788,6 +9788,10 @@
           "button": "Получить API-ключ Sidehop",
           "tooltip": "Перейти на страницу API-ключей Sidehop"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "Получить API-ключ QuickSilver Pro",
+          "tooltip": "Перейти на страницу API-ключей QuickSilver Pro"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"
