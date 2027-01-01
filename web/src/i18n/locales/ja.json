@@ -9502,6 +9502,10 @@
           "button": "Sidehop API キーを取得する",
           "tooltip": "Sidehop プラットフォームに移動して API キーを取得します"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "QuickSilver Pro API キーを取得する",
+          "tooltip": "QuickSilver Pro プラットフォームに移動して API キーを取得します"
+        },
         "API_ROUTE_API_KEY": {
           "button": "APIルートキーの取得",
           "tooltip": "API ルートの API キー ページに移動する"

@@ -9506,6 +9506,10 @@
           "button": "Get Sidehop API key",
           "tooltip": "Go to Sidehop API keys page"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "Get QuickSilver Pro API key",
+          "tooltip": "Go to QuickSilver Pro API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"

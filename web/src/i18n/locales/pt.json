@@ -9643,6 +9643,10 @@
           "button": "Obtenha a chave da API Sidehop",
           "tooltip": "Acesse a plataforma Sidehop para obter sua chave API"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "Obtenha a chave da API QuickSilver Pro",
+          "tooltip": "Acesse a plataforma QuickSilver Pro para obter sua chave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtenha a chave de rota da API",
           "tooltip": "Vá para a página de chaves da API Route API"

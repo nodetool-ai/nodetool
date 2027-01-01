@@ -10070,6 +10070,10 @@
           "button": "احصل على مفتاح Sidehop API",
           "tooltip": "انتقل إلى صفحة مفاتيح Sidehop API"
         },
+        "QUICKSILVERPRO_API_KEY": {
+          "button": "احصل على مفتاح QuickSilver Pro API",
+          "tooltip": "انتقل إلى صفحة مفاتيح QuickSilver Pro API"
+        },
         "HF_TOKEN": {
           "button": "احصل على Hugging Face token",
           "tooltip": "انتقل إلى صفحة Hugging Face tokens."

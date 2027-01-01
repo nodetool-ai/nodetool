@@ -466,6 +466,14 @@ registerBuiltinProvider(
   { SIDEHOP_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.QUICKSILVERPRO,
+  () =>
+    import("./quicksilverpro-provider.js").then(
+      (m) => m.QuickSilverProProvider
+    ),
+  { QUICKSILVERPRO_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

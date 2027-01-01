@@ -232,6 +232,8 @@ const SETTING_LINKS: Record<string, string> = {
     "https://trustedrouter.com/console/api-keys?utm_source=nodetool",
   AIGROW_API_KEY: "https://aigrow.gg/dashboard/api",
   SIDEHOP_API_KEY: "https://sidehop.com/dashboard/settings/keys/",
+  QUICKSILVERPRO_API_KEY:
+    "https://quicksilverpro.io/dashboard/?utm_source=nodetool",
   HF_TOKEN: "https://huggingface.co/settings/tokens",
   REPLICATE_API_TOKEN: "https://replicate.com/account/api-tokens",
   ELEVENLABS_API_KEY: "https://elevenlabs.io/subscription",
@@ -268,6 +270,7 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   TRUSTEDROUTER_API_KEY: "TRUSTEDROUTER_API_KEY",
   AIGROW_API_KEY: "AIGROW_API_KEY",
   SIDEHOP_API_KEY: "SIDEHOP_API_KEY",
+  QUICKSILVERPRO_API_KEY: "QUICKSILVERPRO_API_KEY",
   HF_TOKEN: "HF_TOKEN",
   REPLICATE_API_TOKEN: "REPLICATE_API_TOKEN",
   ELEVENLABS_API_KEY: "ELEVENLABS_API_KEY",

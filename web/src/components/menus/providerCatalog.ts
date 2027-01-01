@@ -1001,6 +1001,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://sidehop.com/docs/"
   },
   {
+    key: "QUICKSILVERPRO_API_KEY",
+    providerId: PROVIDER_IDS.QUICKSILVERPRO,
+    name: "QuickSilver Pro",
+    description: "Open-weight and commercial chat models on one key through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://quicksilverpro.io/docs/?utm_source=nodetool"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

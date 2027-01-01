@@ -601,6 +601,11 @@ sec(
   "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/"
 );
 sec(
+  "QUICKSILVERPRO_API_KEY",
+  "QuickSilver Pro",
+  "QuickSilver Pro API key for open-weight and commercial chat models through an OpenAI-compatible API. Get yours at https://quicksilverpro.io/dashboard/?utm_source=nodetool"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"
