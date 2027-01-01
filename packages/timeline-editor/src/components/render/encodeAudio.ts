@@ -65,8 +65,16 @@ export async function encodeAudioBuffer(
   if (format === "mp3" && !(await canEncodeAudio("mp3"))) {
     // No browser ships an MP3 encoder in WebCodecs; the LAME build is loaded
     // only when someone exports MP3.
-    const { registerMp3Encoder } = await import("@mediabunny/mp3-encoder");
-    registerMp3Encoder();
+    let mp3Encoder: typeof import("@mediabunny/mp3-encoder");
+    try {
+      mp3Encoder = await import("@mediabunny/mp3-encoder");
+    } catch (error) {
+      throw new Error(
+        'MP3 export requires the optional peer dependency "@mediabunny/mp3-encoder".',
+        { cause: error }
+      );
+    }
+    mp3Encoder.registerMp3Encoder();
   }
 
   const output = new Output({
