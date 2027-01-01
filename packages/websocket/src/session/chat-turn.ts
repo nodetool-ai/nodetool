@@ -63,11 +63,9 @@ import type {
   ProcessingContext,
   ProviderSession,
   ToolCall as ProviderToolCall,
-  ImageModel as ProviderImageModel,
-  VideoModel as ProviderVideoModel,
+  GenerationResult,
   TextToImageParams,
   ImageToImageParams,
-  ImageToVideoParams,
   NamedReferenceImage,
   ProcessingContextModelInterfaces,
   PromptAssetRef,
@@ -814,6 +812,14 @@ function lastMatchingProviderSession(
   return null;
 }
 
+/** How many images a media turn asks for: 1 to 8. */
+function variationCount(requested: unknown): number {
+  const count = Number(requested ?? 1);
+  return Number.isFinite(count)
+    ? Math.max(1, Math.min(Math.trunc(count), 8))
+    : 1;
+}
+
 /**
  * What a chat turn needs from the connection's job bookkeeping. A chat message
  * bound to a workflow runs that workflow on the same concurrency accounting a
@@ -1230,6 +1236,11 @@ export class ChatTurnHandler {
     return this.chatRequestSeq;
   }
 
+  /** Whether a newer turn, or a Stop, has replaced the one `requestSeq` names. */
+  private isStaleTurn(requestSeq: number | undefined): boolean {
+    return requestSeq !== undefined && requestSeq !== this.chatRequestSeq;
+  }
+
   /** Abort the in-flight turn, if any. Idempotent. */
   cancel(): void {
     this.chatAbort?.abort();
@@ -1243,6 +1254,22 @@ export class ChatTurnHandler {
    */
   endTurn(controller: AbortController | null): void {
     if (controller && this.chatAbort === controller) this.chatAbort = null;
+  }
+
+  /** Give a run's context the connection's executor and node-type lookups. */
+  private exposeResolvers(context: ProcessingContext): void {
+    context.setResolveExecutor((node) => this.session.resolveExecutor(node));
+    const { resolveNodeType } = this.session;
+    if (!resolveNodeType) return;
+    const resolverObj = isFunctionValue(resolveNodeType)
+      ? { resolveNodeType }
+      : resolveNodeType;
+    context.setResolveNodeType(
+      (nodeType) =>
+        resolverObj.resolveNodeType(nodeType) as ReturnType<
+          NonNullable<ProcessingContext["resolveNodeType"]>
+        >
+    );
   }
 
   /** Resolve a client tool call this turn is waiting on. */
@@ -1947,30 +1974,26 @@ export class ChatTurnHandler {
     try {
       graph = await this.deps.hydrateGraph(rawGraph);
     } catch (err) {
-      const missing = missingPackDetailsOf(err);
-      if (missing) {
-        return missing;
-      }
-      return {
-        error: `Failed to prepare node '${nodeType}': ${
-          err instanceof Error ? err.message : String(err)
-        }`
-      };
+      return (
+        missingPackDetailsOf(err) ?? {
+          error: `Failed to prepare node '${nodeType}': ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        }
+      );
     }
 
     if (this.deps.beforeRunJob) {
       try {
         await this.deps.beforeRunJob(graph);
       } catch (err) {
-        const missing = missingPackDetailsOf(err);
-        if (missing) {
-          return missing;
-        }
-        return {
-          error: `Node prerequisites failed: ${
-            err instanceof Error ? err.message : String(err)
-          }`
-        };
+        return (
+          missingPackDetailsOf(err) ?? {
+            error: `Node prerequisites failed: ${
+              err instanceof Error ? err.message : String(err)
+            }`
+          }
+        );
       }
     }
 
@@ -1989,22 +2012,7 @@ export class ChatTurnHandler {
     // with `gateFromContext`; a node run outside a chat turn carries none and
     // gates headless.
     if (gate) context.set(PERMISSION_GATE_CONTEXT_KEY, gate);
-    context.setResolveExecutor((node) => this.session.resolveExecutor(node));
-    if (this.session.resolveNodeType) {
-      const resolverObj = isFunctionValue(this.session.resolveNodeType)
-        ? { resolveNodeType: this.session.resolveNodeType }
-        : this.session.resolveNodeType;
-      context.setResolveNodeType(
-        (type) =>
-          resolverObj.resolveNodeType(type) as Promise<{
-            nodeType: string;
-            propertyTypes?: Record<string, string>;
-            outputs?: Record<string, string>;
-            isDynamic?: boolean;
-            descriptorDefaults?: Record<string, unknown>;
-          } | null>
-      );
-    }
+    this.exposeResolvers(context);
 
     // A node selecting a model this runtime cannot honour is refused before
     // the kernel starts; the tool answers with the reason, like every other
@@ -2206,8 +2214,7 @@ export class ChatTurnHandler {
   ): Promise<void> {
     const userId = this.session.requireUserId();
     const isSuperseded = (): boolean =>
-      Boolean(signal?.aborted) ||
-      (requestSeq !== undefined && requestSeq !== this.chatRequestSeq);
+      Boolean(signal?.aborted) || this.isStaleTurn(requestSeq);
     const fail = (message: string) =>
       this.session.send({ type: "error", message, thread_id: threadId });
     const createCompactionRecord = this.store.createCompactionRecord;
@@ -2284,6 +2291,10 @@ export class ChatTurnHandler {
     // serialized per-thread operation, stamping `summarizedThroughId` so any
     // message inserted concurrently from another session is still preserved by
     // `historySinceCompaction` independently of insertion timestamps.
+    const conflict = {
+      status: "conflict" as const,
+      message: "The conversation changed while compacting. Please try again."
+    };
     const commitResult = await withThreadCompactionLock(threadId, async () => {
       if (isSuperseded()) return { status: "superseded" as const };
       const latestRows = historySinceCompaction(
@@ -2294,10 +2305,7 @@ export class ChatTurnHandler {
         (row) => row.id === lastSummarizedId
       );
       if (boundaryIndex < 0) {
-        return {
-          status: "conflict" as const,
-          message: "The conversation changed while compacting. Please try again."
-        };
+        return conflict;
       }
       let createdAt: string | undefined;
       const firstAfter = latestRows[boundaryIndex + 1];
@@ -2310,10 +2318,7 @@ export class ChatTurnHandler {
           !Number.isFinite(nextTs) ||
           nextTs <= lastTs
         ) {
-          return {
-            status: "conflict" as const,
-            message: "The conversation changed while compacting. Please try again."
-          };
+          return conflict;
         }
         createdAt = new Date(nextTs - 1).toISOString();
       }
@@ -2365,15 +2370,19 @@ export class ChatTurnHandler {
     const userId = this.session.requireUserId();
     const providerId = String(data.provider);
     const model = String(data.model);
-    if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq) return;
+    if (this.isStaleTurn(requestSeq)) return;
 
-    if (!this.session.resolveProvider) {
-      await settleRegisteredRunTrace(rootContext, "failed", "No provider resolver configured");
+    const refuse = async (reason: string): Promise<void> => {
+      await settleRegisteredRunTrace(rootContext, "failed", reason);
       await this.session.send({
         type: "error",
-        message: "No provider resolver configured",
+        message: reason,
         thread_id: threadId
       });
+    };
+
+    if (!this.session.resolveProvider) {
+      await refuse("No provider resolver configured");
       return;
     }
 
@@ -2382,40 +2391,32 @@ export class ChatTurnHandler {
     // a media override (`media_generation.provider` / `media_generation.model`)
     // is checked against the user's credits and model whitelist instead of the
     // top-level chat selection.
-    const mediaGeneration = isObjectLike(data.media_generation)
+    const requestedMedia = isObjectLike(data.media_generation)
       ? (data.media_generation as Record<string, unknown>)
       : null;
-    const mediaTurn =
-      mediaGeneration !== null &&
-      isString(mediaGeneration.mode) &&
-      mediaGeneration.mode !== "chat";
+    // Null for a chat turn, including a media payload in `chat` mode.
+    const mediaRequest =
+      requestedMedia &&
+      isString(requestedMedia.mode) &&
+      requestedMedia.mode !== "chat"
+        ? requestedMedia
+        : null;
 
     // The managed provider spends NodeTool's own keys against the user's
     // credits. Every other managed entry point admits against the balance and
     // the operator's model whitelist first, and so does a chat or media turn.
     const effectiveProviderId =
-      mediaTurn &&
-      mediaGeneration &&
-      isString(mediaGeneration.provider) &&
-      mediaGeneration.provider.length > 0
-        ? mediaGeneration.provider
+      isString(mediaRequest?.provider) && mediaRequest.provider.length > 0
+        ? mediaRequest.provider
         : providerId;
     const effectiveModel =
-      mediaTurn &&
-      mediaGeneration &&
-      isString(mediaGeneration.model) &&
-      mediaGeneration.model.length > 0
-        ? mediaGeneration.model
+      isString(mediaRequest?.model) && mediaRequest.model.length > 0
+        ? mediaRequest.model
         : model;
     if (effectiveProviderId === "nodetool") {
       const decision = await this.admitManagedSpend(userId, effectiveModel);
       if (!decision.allowed) {
-        await settleRegisteredRunTrace(rootContext, "failed", decision.reason);
-        await this.session.send({
-          type: "error",
-          message: decision.reason,
-          thread_id: threadId
-        });
+        await refuse(decision.reason);
         return;
       }
     }
@@ -2438,29 +2439,24 @@ export class ChatTurnHandler {
     // keys. A turn on a provider key the user saved never counts.
     const quota = await this.admitTurnQuota(
       userId,
-      mediaTurn && mediaGeneration
+      mediaRequest
         ? [
             {
               kind: "media",
-              provider: String(mediaGeneration.provider ?? providerId)
+              provider: String(mediaRequest.provider ?? providerId)
             }
           ]
         : [{ kind: "tokens", provider: providerId }]
     );
     if (!quota.allowed) {
-      await settleRegisteredRunTrace(rootContext, "failed", quota.reason);
-      await this.session.send({
-        type: "error",
-        message: quota.reason,
-        thread_id: threadId
-      });
+      await refuse(quota.reason);
       return;
     }
 
-    if (mediaTurn && mediaGeneration) {
+    if (mediaRequest) {
       await this.handleMediaGenerationMessage(
         data,
-        mediaGeneration,
+        mediaRequest,
         requestSeq,
         signal
       );
@@ -2722,12 +2718,7 @@ export class ChatTurnHandler {
       await this.threadProjectId(userId, threadId, chatProjectId)
     );
     if (!turnFolder.ok) {
-      await settleRegisteredRunTrace(rootContext, "failed", turnFolder.reason);
-      await this.session.send({
-        type: "error",
-        message: turnFolder.reason,
-        thread_id: threadId
-      });
+      await refuse(turnFolder.reason);
       return;
     }
     const chatWorkspace = turnFolder.workspace;
@@ -4009,13 +4000,7 @@ export class ChatTurnHandler {
         // Discarding it left the model blind to a side effect it had already
         // caused, and it silently redid the work.
         armIdleTimer();
-        if (
-          !superseded &&
-          requestSeq !== undefined &&
-          requestSeq !== this.chatRequestSeq
-        ) {
-          superseded = true;
-        }
+        superseded ||= this.isStaleTurn(requestSeq);
         if (superseded) {
           if (isProviderMessageEvent(item)) {
             await persistTurnMessage(item.message, false);
@@ -4193,10 +4178,7 @@ export class ChatTurnHandler {
       }
       // Stop and supersede are expected control flow. Their provider errors
       // must not become durable assistant failures or a second terminal frame.
-      if (
-        signal?.aborted === true ||
-        (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
-      ) {
+      if (signal?.aborted === true || this.isStaleTurn(requestSeq)) {
         return;
       }
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -4457,8 +4439,7 @@ export class ChatTurnHandler {
      * pressed Stop. Checked after every provider call, before any write.
      */
     const cancelled = (): boolean =>
-      signal?.aborted === true ||
-      (requestSeq !== undefined && requestSeq !== this.chatRequestSeq);
+      signal?.aborted === true || this.isStaleTurn(requestSeq);
     let terminalDoneSent = false;
     const sendTerminalDone = async (): Promise<void> => {
       if (terminalDoneSent) return;
@@ -4469,6 +4450,35 @@ export class ChatTurnHandler {
         content: "",
         done: true
       });
+    };
+    const sendProgress = (): Promise<void> =>
+      this.session.send({
+        type: "chunk",
+        thread_id: threadId,
+        content: "",
+        content_type: "text",
+        content_metadata: { media_generation: mediaGeneration },
+        done: false
+      });
+    const assistantMessage = (content: unknown): Record<string, unknown> => ({
+      type: "message",
+      role: "assistant",
+      content,
+      thread_id: threadId,
+      workflow_id: workflowId,
+      provider: providerId,
+      model: modelId,
+      media_generation: mediaGeneration
+    });
+    /** Save and send the reply and end the turn, unless it was cancelled. */
+    const deliver = async (
+      content: Array<Record<string, unknown>>
+    ): Promise<void> => {
+      if (cancelled()) return;
+      const reply = assistantMessage(content);
+      await this.saveMessageToDb(reply);
+      await this.session.send(reply);
+      await sendTerminalDone();
     };
 
     log.info("Media generation", {
@@ -4497,7 +4507,7 @@ export class ChatTurnHandler {
       return;
     }
 
-    if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq) return;
+    if (this.isStaleTurn(requestSeq)) return;
 
     let projectId: string | null = null;
     try {
@@ -4569,45 +4579,128 @@ export class ChatTurnHandler {
         interactiveUserAction: true
       });
 
+      const mediaModel = { id: modelId, name: modelId, provider: providerId };
+      const imageSettings = {
+        ...(typeof settings.seed === "number" && { seed: settings.seed }),
+        ...(typeof settings.aspect_ratio === "string" && {
+          aspectRatio: settings.aspect_ratio
+        }),
+        ...(typeof settings.resolution === "string" && {
+          resolution: settings.resolution
+        })
+      };
+      // The clip settings and provider arguments the video modes share.
+      const aspectRatio = isString(mediaGeneration.aspect_ratio)
+        ? mediaGeneration.aspect_ratio
+        : null;
+      const resolution = isString(mediaGeneration.resolution)
+        ? mediaGeneration.resolution
+        : null;
+      const duration = isNumber(mediaGeneration.duration)
+        ? mediaGeneration.duration
+        : null;
+      const numInferenceSteps = isNumber(mediaGeneration.num_inference_steps)
+        ? mediaGeneration.num_inference_steps
+        : null;
+      const clipInputs = {
+        prompt: expandedPrompt,
+        aspect_ratio: aspectRatio,
+        resolution,
+        duration_seconds: duration
+      };
+      const clipParams = {
+        model: mediaModel,
+        prompt: expandedPrompt,
+        aspectRatio,
+        resolution,
+        durationSeconds: duration,
+        numInferenceSteps
+      };
+      const entityClipParams = {
+        ...clipParams,
+        references:
+          entityVideoReferences.length > 0 ? entityVideoReferences : undefined
+      };
+      const animate = (image: Uint8Array, inputs: Record<string, unknown>) =>
+        generate(
+          "image_to_video",
+          { ...inputs, images: [image] },
+          { mime: "video/mp4" },
+          (abort) =>
+            provider.imageToVideo(image, {
+              ...entityClipParams,
+              signal: abort
+            })
+        );
+
+      const deliverImages = async (
+        generated: GenerationResult<Uint8Array[]>
+      ): Promise<void> => {
+        const content: Array<Record<string, unknown>> = [];
+        const outputBuffers =
+          getAttachedGenerationOutputs(generated.output)?.map(
+            (entry) => entry.bytes
+          ) ?? generated.output;
+        for (const [index, bytes] of outputBuffers.entries()) {
+          // Per-variation: a cancel partway through must not keep persisting.
+          if (cancelled()) return;
+          const mimeType = detectImageMime(bytes);
+          const assetId =
+            seamAssetId(generated, index) ??
+            (await storeMediaAsset(
+              bytes,
+              mimeType,
+              IMAGE_MIME_TO_EXT[mimeType] ?? "png"
+            ));
+          content.push({
+            type: "image_url",
+            image: { type: "image", asset_id: assetId, mimeType }
+          });
+        }
+        await deliver(content);
+      };
+      const deliverVideo = async (
+        generated: GenerationResult<Uint8Array>,
+        videoFields: { duration?: number | null } = {}
+      ): Promise<void> => {
+        if (cancelled()) return;
+        const assetId =
+          seamAssetId(generated) ??
+          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
+        await deliver([
+          {
+            type: "video",
+            video: {
+              type: "video",
+              asset_id: assetId,
+              format: "mp4",
+              ...videoFields
+            }
+          }
+        ]);
+      };
+
       if (mode === "image") {
-        const rawVariations = Number(mediaGeneration.variations ?? 1);
-        const variations = Number.isFinite(rawVariations)
-          ? Math.max(1, Math.min(Math.trunc(rawVariations), 8))
-          : 1;
+        const variations = variationCount(mediaGeneration.variations);
         const width = isNumber(mediaGeneration.width)
           ? mediaGeneration.width
           : undefined;
         const height = isNumber(mediaGeneration.height)
           ? mediaGeneration.height
           : undefined;
-        const imageModel: ProviderImageModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
         const params: TextToImageParams = {
-          model: imageModel,
+          model: mediaModel,
           prompt: expandedPrompt,
           width,
           height,
-          ...(typeof settings.seed === "number" && { seed: settings.seed }),
-          ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
-          ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
+          ...imageSettings,
           signal
         };
 
         // Surface a progress chunk so the UI can show the request flight
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
+        await sendProgress();
 
-        if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
-          return;
+        if (this.isStaleTurn(requestSeq)) return;
         const attachedRefs = await this.deps.resolveReferenceMediaBytes(
           data,
           mediaGeneration,
@@ -4620,21 +4713,13 @@ export class ChatTurnHandler {
         // Attached images or a mentioned entity's reference images route the
         // generation through imageToImages, mirroring the generate_media RPC.
         const editParams: ImageToImageParams = {
-          model: imageModel,
+          model: mediaModel,
           prompt: expandedPrompt,
           targetWidth: width ?? null,
           targetHeight: height ?? null,
+          ...imageSettings,
           signal
         };
-        if (typeof settings.seed === "number") {
-          editParams.seed = settings.seed;
-        }
-        if (typeof settings.aspect_ratio === "string") {
-          editParams.aspectRatio = settings.aspect_ratio;
-        }
-        if (typeof settings.resolution === "string") {
-          editParams.resolution = settings.resolution;
-        }
         const generated =
           imageReferenceBytes.length > 0
             ? await generate(
@@ -4669,153 +4754,27 @@ export class ChatTurnHandler {
                     variations
                   )
               );
-        if (cancelled()) return;
-        const imageContents: Array<Record<string, unknown>> = [];
-        const outputBuffers =
-          getAttachedGenerationOutputs(generated.output)?.map(
-            (entry) => entry.bytes
-          ) ?? generated.output;
-        for (const [index, bytes] of outputBuffers.entries()) {
-          // Per-variation: a cancel partway through must not keep persisting.
-          if (cancelled()) return;
-          const mimeType = detectImageMime(bytes);
-          const assetId =
-            seamAssetId(generated, index) ??
-            (await storeMediaAsset(
-              bytes,
-              mimeType,
-              IMAGE_MIME_TO_EXT[mimeType] ?? "png"
-            ));
-          imageContents.push({
-            type: "image_url",
-            image: { type: "image", asset_id: assetId, mimeType }
-          });
-        }
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: imageContents,
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
+        await deliverImages(generated);
         return;
       }
 
       if (mode === "video") {
-        const aspectRatio = isString(mediaGeneration.aspect_ratio)
-          ? (mediaGeneration.aspect_ratio as string)
-          : null;
-        const resolution = isString(mediaGeneration.resolution)
-          ? (mediaGeneration.resolution as string)
-          : null;
-        const duration = isNumber(mediaGeneration.duration)
-          ? (mediaGeneration.duration as number)
-          : null;
-        const videoModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
-
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
+        await sendProgress();
 
         // If the user referenced/attached an image, they want it animated:
         // route to image-to-video so the image actually reaches the provider.
         // Many "video" models (e.g. fal-ai/stable-video) in fact require an
         // image and reject a text-only request with an opaque 422.
-        const sourceBytes = sourceVideoImage;
-        const videoParams = {
-          prompt: expandedPrompt,
-          aspect_ratio: aspectRatio,
-          resolution,
-          duration_seconds: duration
-        };
-        const generated =
-          sourceBytes && sourceBytes.length > 0
-            ? await generate(
-                "image_to_video",
-                { ...videoParams, images: [sourceBytes] },
-                { mime: "video/mp4" },
-                (abort) =>
-                  provider.imageToVideo(sourceBytes, {
-                    model: videoModel,
-                    prompt: expandedPrompt,
-                    references:
-                      entityVideoReferences.length > 0
-                        ? entityVideoReferences
-                        : undefined,
-                    aspectRatio,
-                    resolution,
-                    durationSeconds: duration,
-                    numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
-                    signal: abort
-                  })
-              )
-            : await generate(
-                "text_to_video",
-                videoParams,
-                { mime: "video/mp4" },
-                (abort) =>
-                  provider.textToVideo({
-                    model: videoModel,
-                    prompt: expandedPrompt,
-                    references:
-                      entityVideoReferences.length > 0
-                        ? entityVideoReferences
-                        : undefined,
-                    aspectRatio,
-                    resolution,
-                    durationSeconds: duration,
-                    numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
-                    signal: abort
-                  })
-              );
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: {
-                type: "video",
-                asset_id: assetId,
-                format: "mp4",
-                duration: duration
-              }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
+        const generated = sourceVideoImage?.length
+          ? await animate(sourceVideoImage, clipInputs)
+          : await generate(
+              "text_to_video",
+              clipInputs,
+              { mime: "video/mp4" },
+              (abort) =>
+                provider.textToVideo({ ...entityClipParams, signal: abort })
+            );
+        await deliverVideo(generated, { duration });
         return;
       }
 
@@ -4841,15 +4800,6 @@ export class ChatTurnHandler {
           return;
         }
 
-        const aspectRatio = isString(mediaGeneration.aspect_ratio)
-          ? (mediaGeneration.aspect_ratio as string)
-          : null;
-        const resolution = isString(mediaGeneration.resolution)
-          ? (mediaGeneration.resolution as string)
-          : null;
-        const duration = isNumber(mediaGeneration.duration)
-          ? (mediaGeneration.duration as number)
-          : null;
         // Only some models take it, and a model that does not rejects the
         // request rather than silently dropping the audio, so the flag is
         // forwarded only when the composer set it.
@@ -4857,28 +4807,13 @@ export class ChatTurnHandler {
           typeof mediaGeneration.use_reference_video_audio === "boolean"
             ? (mediaGeneration.use_reference_video_audio as boolean)
             : undefined;
-        const r2vModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
 
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
+        await sendProgress();
 
         const generated = await generate(
           "reference_to_video",
           {
-            prompt: expandedPrompt,
-            aspect_ratio: aspectRatio,
-            resolution,
-            duration_seconds: duration,
+            ...clipInputs,
             reference_images: referenceImages,
             reference_videos: referenceVideos,
             use_reference_video_audio: useReferenceVideoAudio
@@ -4887,48 +4822,10 @@ export class ChatTurnHandler {
           (abort) =>
             provider.referenceToVideo(
               { images: referenceImages, videos: referenceVideos },
-              {
-                model: r2vModel,
-                prompt: expandedPrompt,
-                aspectRatio,
-                resolution,
-                durationSeconds: duration,
-                numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
-                useReferenceVideoAudio,
-                signal: abort
-              }
+              { ...clipParams, useReferenceVideoAudio, signal: abort }
             )
         );
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: {
-                type: "video",
-                asset_id: assetId,
-                format: "mp4",
-                duration
-              }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
+        await deliverVideo(generated, { duration });
         return;
       }
 
@@ -4954,14 +4851,7 @@ export class ChatTurnHandler {
           requestedFormatRaw && supportedFormats.has(requestedFormatRaw)
             ? requestedFormatRaw
             : null;
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
+        await sendProgress();
 
         const durationSeconds = isNumber(mediaGeneration.duration)
           ? mediaGeneration.duration
@@ -4986,11 +4876,7 @@ export class ChatTurnHandler {
                 ? await generateMusicBytes(
                     provider,
                     {
-                      model: {
-                        id: modelId,
-                        name: modelId,
-                        provider: providerId
-                      },
+                      model: mediaModel,
                       prompt: expandedPrompt,
                       durationSeconds
                     },
@@ -5029,30 +4915,16 @@ export class ChatTurnHandler {
           [assetId]
         );
 
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
+        await deliver([
+          {
+            type: "audio",
+            audio: {
               type: "audio",
-              audio: {
-                type: "audio",
-                asset_id: assetId,
-                mimeType: audioMimeType
-              }
+              asset_id: assetId,
+              mimeType: audioMimeType
             }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
+          }
+        ]);
         return;
       }
 
@@ -5093,22 +4965,11 @@ export class ChatTurnHandler {
           });
           return;
         }
-        const sourceBytes = sourceImages[0];
 
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
+        await sendProgress();
 
         if (mode === "image_edit") {
-          const rawVariations = Number(mediaGeneration.variations ?? 1);
-          const variations = Number.isFinite(rawVariations)
-            ? Math.max(1, Math.min(Math.trunc(rawVariations), 8))
-            : 1;
+          const variations = variationCount(mediaGeneration.variations);
           const targetWidth = isNumber(mediaGeneration.width)
             ? (mediaGeneration.width as number)
             : undefined;
@@ -5118,36 +4979,17 @@ export class ChatTurnHandler {
           const strength = isNumber(mediaGeneration.strength)
             ? (mediaGeneration.strength as number)
             : undefined;
-          const numInferenceSteps = isNumber(
-            mediaGeneration.num_inference_steps
-          )
-            ? (mediaGeneration.num_inference_steps as number)
-            : undefined;
-          const editModel: ProviderImageModel = {
-            id: modelId,
-            name: modelId,
-            provider: providerId
-          };
           const params: ImageToImageParams = {
-            model: editModel,
+            model: mediaModel,
             prompt: expandedPrompt,
             targetWidth: targetWidth ?? null,
             targetHeight: targetHeight ?? null,
             strength: strength ?? null,
-            numInferenceSteps: numInferenceSteps ?? null,
+            numInferenceSteps,
+            ...imageSettings,
             signal
           };
-          if (typeof settings.seed === "number") {
-            params.seed = settings.seed;
-          }
-          if (typeof settings.aspect_ratio === "string") {
-            params.aspectRatio = settings.aspect_ratio;
-          }
-          if (typeof settings.resolution === "string") {
-            params.resolution = settings.resolution;
-          }
-          if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
-            return;
+          if (this.isStaleTurn(requestSeq)) return;
           const editImages = [...sourceImages, ...entityImageBytes];
           const generated = await generate(
             "image_to_image",
@@ -5156,7 +4998,7 @@ export class ChatTurnHandler {
               target_width: targetWidth ?? null,
               target_height: targetHeight ?? null,
               strength: strength ?? null,
-              num_inference_steps: numInferenceSteps ?? null,
+              num_inference_steps: numInferenceSteps,
               num_images: variations,
               images: editImages
             },
@@ -5168,124 +5010,16 @@ export class ChatTurnHandler {
                 variations
               )
           );
-          if (cancelled()) return;
-          const imageContents: Array<Record<string, unknown>> = [];
-          const outputBuffers =
-            getAttachedGenerationOutputs(generated.output)?.map(
-              (entry) => entry.bytes
-            ) ?? generated.output;
-          for (const [index, bytes] of outputBuffers.entries()) {
-            // Per-variation: a cancel partway through must not keep persisting.
-            if (cancelled()) return;
-            const mimeType = detectImageMime(bytes);
-            const assetId =
-              seamAssetId(generated, index) ??
-              (await storeMediaAsset(
-                bytes,
-                mimeType,
-                IMAGE_MIME_TO_EXT[mimeType] ?? "png"
-              ));
-            imageContents.push({
-              type: "image_url",
-              image: {
-                type: "image",
-                asset_id: assetId,
-                mimeType
-              }
-            });
-          }
-          const assistantMsgData: Record<string, unknown> = {
-            type: "message",
-            role: "assistant",
-            content: imageContents,
-            thread_id: threadId,
-            workflow_id: workflowId,
-            provider: providerId,
-            model: modelId,
-            media_generation: mediaGeneration
-          };
-          // Re-check: cancellation may have landed while the asset was persisting.
-          if (cancelled()) return;
-          await this.saveMessageToDb(assistantMsgData);
-          await this.session.send(assistantMsgData);
-          await sendTerminalDone();
+          await deliverImages(generated);
           return;
         }
 
         // image_to_video
-        const aspectRatio = isString(mediaGeneration.aspect_ratio)
-          ? (mediaGeneration.aspect_ratio as string)
-          : null;
-        const resolution = isString(mediaGeneration.resolution)
-          ? (mediaGeneration.resolution as string)
-          : null;
-        const duration = isNumber(mediaGeneration.duration)
-          ? (mediaGeneration.duration as number)
-          : null;
-        const numInferenceSteps = isNumber(mediaGeneration.num_inference_steps)
-          ? (mediaGeneration.num_inference_steps as number)
-          : null;
-        const i2vModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
-        const params: ImageToVideoParams = {
-          model: i2vModel,
-          prompt: expandedPrompt,
-          references:
-            entityVideoReferences.length > 0
-              ? entityVideoReferences
-              : undefined,
-          aspectRatio,
-          resolution,
-          durationSeconds: duration,
-          numInferenceSteps,
-          signal
-        };
-        const generated = await generate(
-          "image_to_video",
-          {
-            prompt: expandedPrompt,
-            aspect_ratio: aspectRatio,
-            resolution,
-            duration_seconds: duration,
-            num_inference_steps: numInferenceSteps,
-            images: [sourceBytes]
-          },
-          { mime: "video/mp4" },
-          (abort) =>
-            provider.imageToVideo(sourceBytes, { ...params, signal: abort })
-        );
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: {
-                type: "video",
-                asset_id: assetId,
-                format: "mp4",
-                duration
-              }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
+        const generated = await animate(sourceImages[0], {
+          ...clipInputs,
+          num_inference_steps: numInferenceSteps
+        });
+        await deliverVideo(generated, { duration });
         return;
       }
 
@@ -5311,20 +5045,8 @@ export class ChatTurnHandler {
           });
           return;
         }
-        const sourceModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
 
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
+        await sendProgress();
 
         let generated;
         if (mode === "retake") {
@@ -5339,7 +5061,7 @@ export class ChatTurnHandler {
             { mime: "video/mp4" },
             (abort) =>
               provider.videoToVideo(sourceVideo, {
-                model: sourceModel,
+                model: mediaModel,
                 prompt: expandedPrompt,
                 referenceImages:
                   referenceImages.length > 0 ? referenceImages : undefined,
@@ -5364,7 +5086,7 @@ export class ChatTurnHandler {
             { mime: "video/mp4" },
             (abort) =>
               provider.extendVideo(sourceVideo, {
-                model: sourceModel,
+                model: mediaModel,
                 prompt: expandedPrompt,
                 mode: direction,
                 durationSeconds: seconds,
@@ -5372,31 +5094,7 @@ export class ChatTurnHandler {
               })
           );
         }
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: { type: "video", asset_id: assetId, format: "mp4" }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
+        await deliverVideo(generated);
         return;
       }
 
@@ -5418,18 +5116,9 @@ export class ChatTurnHandler {
       log.error("Media generation error", { threadId, mode, error: errMsg });
       const failure = providerFailureMessage(err, providerId, modelId);
       const failureMessage = `Generation failed: ${failure.message}`;
-      const assistantMsgData: Record<string, unknown> = {
-        type: "message",
-        role: "assistant",
-        content: failureMessage,
-        thread_id: threadId,
-        workflow_id: workflowId,
-        provider: providerId,
-        model: modelId,
-        media_generation: mediaGeneration
-      };
+      const reply = assistantMessage(failureMessage);
       try {
-        await this.saveMessageToDb(assistantMsgData);
+        await this.saveMessageToDb(reply);
       } catch (persistError) {
         this.session.logError("media failure message save failed", persistError);
       }
@@ -5438,7 +5127,7 @@ export class ChatTurnHandler {
         message: failureMessage,
         thread_id: threadId
       });
-      await this.session.send(assistantMsgData);
+      await this.session.send(reply);
       await sendTerminalDone();
     }
   }
@@ -5473,6 +5162,16 @@ export class ChatTurnHandler {
     const jobId = randomUUID();
 
     log.info("Workflow message", { threadId, workflowId, jobId });
+
+    const sendDone = (): Promise<void> =>
+      this.session.send({
+        type: "chunk",
+        content: "",
+        done: true,
+        job_id: jobId,
+        workflow_id: workflowId,
+        thread_id: threadId
+      });
 
     // Assigned once the run's abort listener is registered; released in the
     // finally so a completed workflow's listener can't cancel() a runner that
@@ -5592,22 +5291,7 @@ export class ChatTurnHandler {
       context.runTraceContext = getRunTraceScope() ?? null;
 
       // Expose executor/node-type resolution for sub-workflow nodes
-      context.setResolveExecutor((node) => this.session.resolveExecutor(node));
-      if (this.session.resolveNodeType) {
-        const resolverObj = isFunctionValue(this.session.resolveNodeType)
-          ? { resolveNodeType: this.session.resolveNodeType }
-          : this.session.resolveNodeType;
-        context.setResolveNodeType(
-          (nodeType) =>
-            resolverObj.resolveNodeType(nodeType) as Promise<{
-              nodeType: string;
-              propertyTypes?: Record<string, string>;
-              outputs?: Record<string, string>;
-              supportsDynamicInputs?: boolean;
-              descriptorDefaults?: Record<string, unknown>;
-            } | null>
-        );
-      }
+      this.exposeResolvers(context);
 
       // The run keeps no history row on a store without jobs.
       const keepsJobs = await this.createJobRow(userId, {
@@ -5699,16 +5383,9 @@ export class ChatTurnHandler {
         }
       }
 
-      // A chat Stop / superseding message bumps chatRequestSeq. Unlike the
-      // other chat handlers this one owns a workflow runner, so cancel it and
-      // stop streaming when our turn is no longer current — otherwise the run
-      // completes and delivers an assistant message after the user stopped.
-      const superseded = (): boolean =>
-        requestSeq !== undefined && requestSeq !== this.chatRequestSeq;
-
       // Cancel the moment Stop fires rather than waiting for the streaming loop
       // below to come back around — the run may be parked inside a long node.
-      const onAbort = (): void => {
+      const cancelRun = (): void => {
         try {
           active.session.cancel();
         } catch {
@@ -5716,20 +5393,21 @@ export class ChatTurnHandler {
         }
       };
       if (signal?.aborted) {
-        onAbort();
+        cancelRun();
       } else if (signal) {
-        signal.addEventListener("abort", onAbort, { once: true });
+        signal.addEventListener("abort", cancelRun, { once: true });
         releaseAbortListener = () =>
-          signal.removeEventListener("abort", onAbort);
+          signal.removeEventListener("abort", cancelRun);
       }
 
       while (!active.finished || active.context.hasMessages()) {
-        if (superseded()) {
-          try {
-            active.session.cancel();
-          } catch {
-            // best-effort cancel
-          }
+        // A chat Stop / superseding message bumps chatRequestSeq. Unlike the
+        // other chat handlers this one owns a workflow runner, so cancel it
+        // and stop streaming when our turn is no longer current — otherwise
+        // the run completes and delivers an assistant message after the user
+        // stopped.
+        if (this.isStaleTurn(requestSeq)) {
+          cancelRun();
           active.status = "cancelled";
           try {
             if (keepsJobs) {
@@ -5843,15 +5521,7 @@ export class ChatTurnHandler {
       await this.saveMessageToDb(responseMsg);
       await this.session.send(responseMsg);
 
-      // Signal completion — done chunk with job_id + workflow_id
-      await this.session.send({
-        type: "chunk",
-        content: "",
-        done: true,
-        job_id: jobId,
-        workflow_id: workflowId,
-        thread_id: threadId
-      });
+      await sendDone();
 
       log.debug("Workflow message complete", { threadId, workflowId, jobId });
     } catch (err) {
@@ -5876,14 +5546,7 @@ export class ChatTurnHandler {
       });
 
       // Send done chunk even on error — matches Python
-      await this.session.send({
-        type: "chunk",
-        content: "",
-        done: true,
-        job_id: jobId,
-        workflow_id: workflowId,
-        thread_id: threadId
-      });
+      await sendDone();
     } finally {
       releaseAbortListener?.();
       // Always release the concurrency slot and drain the queue, even if
