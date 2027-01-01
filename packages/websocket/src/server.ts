@@ -1525,7 +1525,7 @@ async function initializeDatabaseAndServices(
   setExternalAssetsSingleUserLocal(singleUserLocal);
   setLocalSqliteLockLocality(singleUserLocal);
 
-  const backendDecision = selectServerDatabaseBackend({
+  let backendDecision = selectServerDatabaseBackend({
     postgresDatabaseUrl,
     sqliteTransient: targetSpec?.transient ?? false,
     supabaseMode,
@@ -1535,6 +1535,40 @@ async function initializeDatabaseAndServices(
     daemonEnv: process.env["NODETOOL_DAEMON"],
     hasDaemonBinary: () => hasDaemonBinaryOrThrow()
   });
+
+  if (
+    backendDecision.backend === "sqlite" &&
+    backendDecision.reason === "daemon_binary_unavailable" &&
+    targetSpec &&
+    !targetSpec.transient
+  ) {
+    let liveDaemonRunning = false;
+    try {
+      const canonicalLocation = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+      const probeClient = await DaemonClient.connect({
+        database: canonicalLocation.dbPath,
+        identity: { kind: "trusted", name: "nodetool-server-probe" },
+        start: false
+      });
+      await probeClient.close().catch(() => undefined);
+      liveDaemonRunning = true;
+    } catch {
+      // No live daemon is serving this database; fall through to direct SQLite.
+    }
+    if (liveDaemonRunning) {
+      backendDecision = selectServerDatabaseBackend({
+        postgresDatabaseUrl,
+        sqliteTransient: false,
+        supabaseMode,
+        oidcMode,
+        enforceAuth,
+        apiUserIds: configuredApiUsers,
+        daemonEnv: process.env["NODETOOL_DAEMON"],
+        hasDaemonBinary: false,
+        hasLiveDaemon: true
+      });
+    }
+  }
 
   if (backendDecision.backend === "postgres" && postgresDatabaseUrl) {
     assertWriterLockHealthy("before opening PostgreSQL database");

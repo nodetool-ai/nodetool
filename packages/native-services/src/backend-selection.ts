@@ -47,6 +47,7 @@ export type ServerDatabaseBackendReason =
   | "daemon_disabled_by_env"
   | "daemon_enabled_by_env"
   | "daemon_binary_available"
+  | "live_daemon_running"
   | "daemon_binary_unavailable";
 
 /** Inputs for `selectServerDatabaseBackend`. */
@@ -81,6 +82,12 @@ export interface ServerDatabaseBackendInput {
    * or explicit `NODETOOL_DAEMON=0`/`1` already determines the backend.
    */
   readonly hasDaemonBinary: boolean | (() => boolean);
+  /**
+   * Whether a live `nodetool-daemon` is already serving the target database/dataDir.
+   * Accepts a lazy thunk so callers only probe when single-user local mode is active,
+   * `NODETOOL_DAEMON !== "0"`, and binary discovery did not already select `"daemon"`.
+   */
+  readonly hasLiveDaemon?: boolean | (() => boolean);
 }
 
 /** Result of `selectServerDatabaseBackend`. */
@@ -438,6 +445,9 @@ export function selectServerDatabaseBackend(
   }
   if (evaluateHasDaemonBinary(input.hasDaemonBinary)) {
     return { backend: "daemon", reason: "daemon_binary_available" };
+  }
+  if (input.hasLiveDaemon !== undefined && evaluateHasDaemonBinary(input.hasLiveDaemon)) {
+    return { backend: "daemon", reason: "live_daemon_running" };
   }
   return { backend: "sqlite", reason: "daemon_binary_unavailable" };
 }

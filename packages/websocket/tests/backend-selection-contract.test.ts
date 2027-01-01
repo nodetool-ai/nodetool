@@ -538,6 +538,36 @@ describe("server startup composition contract (config + daemonBinary + selectSer
       })
     ).toThrow(DaemonError);
   });
+
+  it("selects daemon when a live daemon is already running even if binary discovery returned false", () => {
+    expect(
+      selectServerDatabaseBackend({
+        postgresDatabaseUrl: null,
+        sqliteTransient: false,
+        supabaseMode: false,
+        oidcMode: false,
+        enforceAuth: false,
+        apiUserIds: [],
+        daemonEnv: undefined,
+        hasDaemonBinary: false,
+        hasLiveDaemon: true
+      })
+    ).toEqual({ backend: "daemon", reason: "live_daemon_running" });
+
+    expect(
+      selectServerDatabaseBackend({
+        postgresDatabaseUrl: null,
+        sqliteTransient: false,
+        supabaseMode: false,
+        oidcMode: false,
+        enforceAuth: false,
+        apiUserIds: [],
+        daemonEnv: "0",
+        hasDaemonBinary: false,
+        hasLiveDaemon: true
+      })
+    ).toEqual({ backend: "sqlite", reason: "daemon_disabled_by_env" });
+  });
 });
 
 describe("resolveDaemonTriggerOwnership contract", () => {

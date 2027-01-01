@@ -17,6 +17,7 @@ import { accessSync, constants, existsSync, readFileSync, realpathSync } from "n
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join, posix as posixPath, win32 as win32Path } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import {
   binaryFilename,
   platformPackageName
@@ -46,6 +47,7 @@ export type { ResolvedService };
 
 export const DAEMON_EXECUTABLE_NAME = binaryFilename("nodetool-daemon", process.platform);
 export const STATUS_PIPE_PREFIX = "\\\\.\\pipe\\nodetool-daemon-status-";
+const DEFAULT_MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WINDOWS_EXIT_ACCEPT_GRACE_MS = 250;
 
 /** Explicit dev opt-in environment variable unlocking gated loader/sanitizer/test vars. */
@@ -121,6 +123,7 @@ export interface DaemonBinaryOptions {
   execPath?: string;
   env?: Readonly<NodeJS.ProcessEnv>;
   invocationDir?: string;
+  moduleDir?: string;
   expectedVersion?: string;
   exists?: (path: string) => boolean;
   isFile?: (path: string) => boolean;
@@ -766,6 +769,7 @@ export function resolveDaemonService(
       (options?.env !== undefined ? (options.env.HOME ?? options.env.USERPROFILE ?? "") : undefined),
     env,
     resolveFrom: import.meta.url,
+    moduleDir: options?.moduleDir ?? (platform === process.platform ? DEFAULT_MODULE_DIR : undefined),
     resolvePackageDir: options?.resolvePackageDir,
     expectedVersion: options?.expectedVersion,
     requireCompanionAssets: options?.requireCompanionAssets ?? true,
@@ -840,6 +844,7 @@ export function daemonBinary(daemonPath?: string, options?: DaemonBinaryOptions)
     env,
     home: env.HOME ?? "",
     resolveFrom: import.meta.url,
+    moduleDir: options.moduleDir ?? (platform === process.platform ? DEFAULT_MODULE_DIR : undefined),
     resolvePackageDir: compatResolvePackageDir,
     expectedVersion: options.expectedVersion,
     requireCompanionAssets: false,
