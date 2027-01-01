@@ -81,6 +81,14 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Apps      | `/api/applications/examples/{slug}` | `GET`           | Session auth                                   | no                          | One example's full `ApplicationBundle`; `404` when the slug names nothing shipped |
 | Apps      | `/api/applications/examples/{slug}/install` | `POST`  | Session auth                     | no                          | Install an example into the caller's library, creating the workflows it binds |
 | Apps      | `/api/applications/examples/{slug}/scripts/{key}/run` | `POST` | Session auth                | NDJSON with `Accept: application/x-ndjson` | Run a JS script an example bundle carries, without installing the example |
+| App runs | `/api/app-instances` | `GET`, `POST` | Session auth | no | List the caller's app instances or create one. See [App Instances and Runs](#app-instances-and-runs) |
+| App runs | `/api/app-instances/default` | `POST` | Session auth | no | Return the default instance for a `source_id`, creating it when there is none |
+| App runs | `/api/app-instances/metadata` | `GET` | Session auth | no | Instances without `snapshot` and `variables`, paged with `cursor` |
+| App runs | `/api/app-instances/{id}` | `GET`, `PATCH`, `DELETE` | Session auth | no | Read an instance, save its name or variables, or delete it with its runs |
+| App runs | `/api/app-instances/{id}/advance` | `POST` | Session auth | no | Move an instance to a newer published version of its app |
+| App runs | `/api/app-instances/{id}/duplicate` | `POST` | Session auth | no | Copy an instance without its runs |
+| App runs | `/api/app-instances/{id}/runs` | `GET`, `POST` | Session auth | no | List an instance's runs or reserve a new one |
+| App runs | `/api/app-runs/{id}` | `GET`, `PATCH`, `DELETE` | Session auth | no | Read, settle or cancel, or delete one run |
 | Storyboards | `/api/storyboards/{id}/export-zip` | `GET`           | Session auth                     | streaming                   | One board as a zip of Markdown plus its stills and clips; `404` when the caller does not own it |
 | Games     | `/api/games/{id}/export-zip`       | `GET`             | Session auth                     | streaming                   | A game's published build as a zip: `target=web` (default) or `target=tauri`; `404` when the caller does not own it |
 | Games     | `/api/games/{id}/build-executable` | `POST`            | Session auth                     | NDJSON                      | Compile the desktop app project with cargo on this machine; `403` on a cloud profile, `503` without cargo |
@@ -209,6 +217,8 @@ Procedures by router. Nested routers appear as a dotted path.
 | Router | Queries | Mutations |
 |---|---|---|
 | `agentAccess` | `mcpConnection`, `listTokens`, `getOauthRequest`, `listOauthGrants` | `createToken`, `revokeToken`, `approveOauthRequest`, `denyOauthRequest`, `revokeOauthGrant` |
+| `appInstances` | `get`, `list`, `listMetadata` | `create`, `ensureDefault`, `update`, `advance`, `duplicate`, `delete` |
+| `appRuns` | `get`, `list` | `reserve`, `update`, `delete` |
 | `applications` | `list`, `get`, `versions`, `released`, `releasedDocument`, `deployment`, `budget`, `usage`, `invocations` | `create`, `update`, `delete`, `publish`, `deploy`, `undeploy`, `setBudget`, `beginInvocation`, `settleInvocation`, `release` |
 | `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search`, `resolve` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
 | `codeGen` | — | `generate` |
@@ -1799,6 +1809,176 @@ the draft was posted as `document`.
 
 `nodetool app debug` runs the same simulation locally and writes a full bundle
 to disk; see [CLI](cli.md#nodetool-app-debug-application_id_or_file).
+
+### App Instances and Runs
+
+An app instance is a named, server-side copy of a mini app's state: a frozen
+snapshot of the app document and its workflow graphs, plus the variable values.
+An app run records one operation executed in an instance. The web editor uses
+these routes. Use them from your own client to keep an app's state and run
+history on the server. They answer only the signed-in owner, so a deployed
+app's visitor cannot call them.
+
+```bash
+curl -X POST "http://localhost:7777/api/app-instances" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d '{
+    "source_id": "example:docs",
+    "name": "Spring sale",
+    "snapshot": {
+      "document": {
+        "schemaVersion": 3,
+        "ui": { "root": { "props": {} }, "content": [], "zones": {} },
+        "operations": [
+          { "id": "op", "name": "Run", "workflowId": "<workflow_id>",
+            "inputs": {}, "outputs": {}, "policy": "parallel" }
+        ]
+      }
+    },
+    "variables": { "headline": "Hello" }
+  }'
+```
+
+```json
+{
+  "id": "6f099f20253c43758501c2e399e5b79e",
+  "user_id": "1",
+  "application_id": null,
+  "source_id": "example:docs",
+  "name": "Spring sale",
+  "version": null,
+  "snapshot": {
+    "document": { "schemaVersion": 3, "operations": ["…"], "resources": [], "variables": [] },
+    "workflow_graphs": { "<workflow_id>": { "nodes": ["…"], "edges": ["…"] } },
+    "script_documents": {}
+  },
+  "variables": { "headline": "Hello" },
+  "revision": 0,
+  "is_default": 0,
+  "created_at": "2026-12-31T13:56:39.048Z",
+  "updated_at": "2026-12-31T13:56:39.048Z"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `source_id` | Required. A string that groups instances of the same app, such as an application id or an example slug |
+| `snapshot` | Required. `document`, plus optional `workflow_graphs` and `script_documents`. The server fills in a missing graph or script from your saved workflows and script versions |
+| `application_id` | A saved application the instance belongs to |
+| `version` | A published version of that application. The server builds the snapshot from the release and ignores the one in the body |
+| `name` | 1 to 200 characters. Defaults to `Default` |
+| `variables` | Starting variable values |
+
+`POST /api/app-instances/default` takes the same body. It returns the existing
+default instance for the `source_id` (and `application_id`, when sent), and
+creates it on the first call. A `source_id` that starts with `preview:` is
+replaced by one that carries a hash of the snapshot, so each edit of a draft
+gets its own instance.
+
+`GET /api/app-instances` filters by `application_id` and `source_id` and returns
+up to `limit` instances (1 to 100, default 50), most recently updated first.
+`GET /api/app-instances/metadata` takes the same filters and returns
+`{"instances": [...], "next_cursor": "..."}` without `snapshot` and
+`variables`. Pass `next_cursor` back as `cursor` for the next page. It is `null`
+on the last one.
+
+#### Saving, Copying and Upgrading an Instance
+
+`PATCH` takes `expected_revision`, the `revision` you last read, with `name`,
+`variables`, or both. `variables` replaces the whole map. A stale revision is a
+`409`.
+
+```bash
+curl -X PATCH "http://localhost:7777/api/app-instances/<instance_id>" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d '{"expected_revision": 0, "variables": {"headline": "Summer"}}'
+```
+
+Values under keys such as `api_key`, `token` or `password` are stored as
+`[REDACTED:secret]`. Inline media is stored as `[media omitted]`, so keep files
+in the asset library and put their references in variables. An instance's
+variables are limited to 1 MB.
+
+`POST .../advance` takes `expected_revision` and a published `version` of the
+instance's application. It answers `400` for a preview instance, for one with
+no saved application, and when the new version cannot hold the current
+variables.
+`POST .../duplicate` takes `{}` or `{"name": "..."}` and returns a new instance
+named `<name> copy` by default.
+
+#### Running an Operation
+
+`POST /api/app-instances/{id}/runs` reserves a run. It takes the `operation_id`
+from the snapshot and an `invocation_id` you choose. Nothing executes yet.
+Sending the same pair again returns the run you already have.
+
+```bash
+curl -X POST "http://localhost:7777/api/app-instances/<instance_id>/runs" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d '{"operation_id": "op", "invocation_id": "run-1"}'
+```
+
+The response is the run record. `status` starts as `running`, and the other
+values are `completed`, `failed` and `cancelled`. To execute a workflow
+operation, send `run_job` on [`/ws`](websocket-api.md) with `job_id` set to the
+`invocation_id`:
+
+```json
+{
+  "command": "run_job",
+  "data": {
+    "job_id": "run-1",
+    "workflow_id": "<workflow_id>",
+    "app_run_id": "<run_id>",
+    "instance_id": "<instance_id>",
+    "operation_id": "op",
+    "params": {}
+  }
+}
+```
+
+The server runs the graph frozen in the snapshot. Entries in the instance's
+`__app_inputs` variable, keyed `<operationId>:<nodeId>#<property>`, override
+node properties. When the run completes, its outputs are stored in the
+instance's `__app_outputs` variable. A script operation runs through
+[`POST /api/js-scripts/{id}/run`](#running-a-saved-js-script) with `app_run_id`
+and `instance_id` in the body.
+
+`GET /api/app-instances/{id}/runs?limit=50` lists runs, newest first. A run's
+`state_conflict` is `1` when another write changed a value it wanted to save
+after the run was reserved. The instance keeps the newer value, and the run
+keeps its own `outputs`.
+
+`PATCH /api/app-runs/{id}` takes any of `status`, `inputs`, `outputs`,
+`documents` and `error`. Use it to close a run your client executed itself:
+`outputs`, `documents` and `error` are saved only with a final `status`. While
+the server is executing a run, `cancelled` is the only status it accepts.
+Sending `inputs`, `completed` or `failed` then is a `409`. A finished run is
+returned unchanged. A run's
+`inputs` and `outputs` keep at most 20,000 characters of each string.
+
+```bash
+curl -X PATCH "http://localhost:7777/api/app-runs/<run_id>" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -d '{"status": "cancelled"}'
+```
+
+`DELETE` on a run or an instance answers `{"ok": true}`, or `{"ok": false}`
+when there was nothing to delete. Send it without a
+`Content-Type: application/json` header, because these routes reject an empty
+JSON body. Deleting history removes run content but not the assets the runs
+produced.
+
+Ids can be the full 32 characters or the first 12. Errors are
+`{"detail": "..."}`: `400` for an invalid request, `404` for an instance, run,
+operation or version you do not own or that does not exist, `409` for a stale
+write, and `403` when the app's budget refuses a new run. The same operations
+are tRPC procedures under `appInstances` and `appRuns`, and
+[`nodetool runs`](cli.md#nodetool-runs) reads run history from the command line.
 
 ### Exporting a Storyboard as a Zip
 
