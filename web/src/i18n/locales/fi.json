@@ -9506,6 +9506,10 @@
           "button": "Hanki Sidehop API-avain",
           "tooltip": "Siirry Sidehopin API-avainsivulle"
         },
+        "NODECODE_API_KEY": {
+          "button": "Hanki Nodecode API-avain",
+          "tooltip": "Siirry Nodecoden API-avainsivulle"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"

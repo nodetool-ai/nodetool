@@ -1001,6 +1001,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://sidehop.com/docs/"
   },
   {
+    key: "NODECODE_API_KEY",
+    providerId: PROVIDER_IDS.NODECODE,
+    name: "Nodecode",
+    description: "Cyber v1, an uncensored DeepSeek V4.1 Flash for coding and authorized security testing.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://nodecode.ai/docs/cyber"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

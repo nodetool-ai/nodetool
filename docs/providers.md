@@ -59,6 +59,7 @@ One key reaches models from many companies.
 | [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [AIGROW](#aigrow) | ✅ | | | | | | |
 | [Sidehop](#sidehop) | ✅ | | | | | | |
+| [Nodecode](#nodecode) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -290,6 +291,10 @@ AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Ge
 ### Sidehop
 
 [Sidehop](https://sidehop.com/) is an OpenAI-compatible API at `https://api.sidehop.com/v1` serving open and uncensored models (GLM, DeepSeek, Kimi, Qwen, gpt-oss, Gemma, and others) through one key, paid from prepaid credits. Text only. Cloud only, keyed by `SIDEHOP_API_KEY`. Get a key at [Sidehop](https://sidehop.com/dashboard/settings/keys/). See the [Sidehop docs](https://sidehop.com/docs/) and the [model list](https://sidehop.com/models/).
+
+### Nodecode
+
+[Nodecode](https://nodecode.ai/) is an OpenAI-compatible API at `https://api.nodecode.ai/v1` serving Cyber v1, an uncensored DeepSeek V4.1 Flash for coding and authorized security testing, with a 1M-token context window, paid from prepaid credits. Text only here. Cloud only, keyed by `NODECODE_API_KEY`. Get a key at [Nodecode](https://nodecode.ai/account/keys). See the [Nodecode docs](https://nodecode.ai/docs/cyber).
 
 ### Evolink
 

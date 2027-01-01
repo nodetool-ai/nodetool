@@ -9502,6 +9502,10 @@
           "button": "Sidehop API कुंजी प्राप्त करें",
           "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए Sidehop प्लेटफॉर्म पर जाएं"
         },
+        "NODECODE_API_KEY": {
+          "button": "Nodecode API कुंजी प्राप्त करें",
+          "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए Nodecode प्लेटफॉर्म पर जाएं"
+        },
         "API_ROUTE_API_KEY": {
           "button": "API रूट कुंजी प्राप्त करें",
           "tooltip": "API रूट API कुंजी पृष्ठ पर जाएं"

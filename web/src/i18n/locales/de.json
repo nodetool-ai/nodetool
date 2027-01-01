@@ -9506,6 +9506,10 @@
           "button": "Sidehop-API-Schlüssel abrufen",
           "tooltip": "Zur Sidehop-API-Schlüsselseite"
         },
+        "NODECODE_API_KEY": {
+          "button": "Nodecode-API-Schlüssel abrufen",
+          "tooltip": "Zur Nodecode-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"
