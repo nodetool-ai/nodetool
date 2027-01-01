@@ -1,10 +1,11 @@
 /**
  * Characterization of the turn's refusal and routing branches, the
  * preparation failures of `run_node`, the node-type resolver a chat-started
- * run receives, and a Stop that lands while a workflow run is streaming.
+ * run receives, a Stop that lands while a workflow run is streaming, its
+ * terminal chunk, and the conflicts of a manual compaction.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { initTestDb, Job, Workflow } from "@nodetool-ai/models";
+import { initTestDb, Job, Message, Workflow } from "@nodetool-ai/models";
 import { MissingPackError, type MissingPackDetails } from "@nodetool-ai/protocol";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
@@ -320,5 +321,132 @@ describe("Stop during a streaming workflow run", () => {
       const job = await Job.get(harness.jobs.calls[0].jobId);
       expect(job?.status).toBe("cancelled");
     });
+  });
+});
+
+describe("workflow terminal chunk", () => {
+  beforeEach(() => {
+    initTestDb();
+  });
+
+  it.each([
+    ["a completed run", "wf-done"],
+    ["a failed turn", "wf-missing"]
+  ])("is the last frame of %s", async (_name, workflowId) => {
+    const harness = makeChatTurnHarness({
+      session: {
+        resolveExecutor: () => ({
+          async process() {
+            return { output: "ok" };
+          }
+        }),
+        resolveProvider: async () => fakeProvider({})
+      }
+    });
+    await Workflow.create({
+      id: "wf-done",
+      user_id: "1",
+      name: "wf",
+      graph: {
+        nodes: [{ id: "n1", type: "test.Echo", data: {} }],
+        edges: []
+      },
+      access: "private"
+    });
+    await harness.handler.handleChatMessage({
+      thread_id: "t-chunk",
+      content: "run",
+      workflow_target: "workflow",
+      workflow_id: workflowId
+    });
+    const last = harness.session.messages.at(-1);
+    expect(last).toEqual({
+      type: "chunk",
+      content: "",
+      done: true,
+      job_id: expect.any(String),
+      workflow_id: workflowId,
+      thread_id: "t-chunk"
+    });
+  });
+});
+
+describe("manual compaction conflicts", () => {
+  beforeEach(() => {
+    initTestDb();
+  });
+
+  const at = (second: number): string =>
+    new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+  const row = { thread_id: "t-conflict", user_id: "1" };
+
+  it.each([
+    [
+      "the summarized boundary was deleted",
+      async (lastId: string) => {
+        await (await Message.get(lastId))?.delete();
+      }
+    ],
+    [
+      "a reply landed after the boundary",
+      async () => {
+        await Message.create({
+          ...row,
+          created_at: at(9),
+          role: "assistant",
+          content: "late reply"
+        });
+      }
+    ]
+  ])("refuses when %s", async (_name, interfere) => {
+    let lastId = "";
+    const harness = makeChatTurnHarness({
+      session: {
+        resolveProvider: async () =>
+          fakeProvider({
+            generateMessageTraced: async () => {
+              await interfere(lastId);
+              return { role: "assistant", content: "Summary" };
+            }
+          })
+      }
+    });
+    await harness.handler.handleChatMessage({
+      thread_id: "t-conflict",
+      content: "",
+      provider: "mock",
+      model: "m",
+      compact: true
+    });
+    await Message.create({
+      ...row,
+      created_at: at(1),
+      role: "user",
+      content: "ask"
+    });
+    const last = await Message.create({
+      ...row,
+      created_at: at(2),
+      role: "assistant",
+      content: "answer"
+    });
+    lastId = last.id;
+    harness.session.sent.length = 0;
+
+    await harness.handler.handleChatMessage({
+      thread_id: "t-conflict",
+      content: "",
+      provider: "mock",
+      model: "m",
+      compact: true
+    });
+
+    expect(harness.session.messages).toEqual([
+      {
+        type: "error",
+        message: "The conversation changed while compacting. Please try again.",
+        thread_id: "t-conflict"
+      }
+    ]);
   });
 });
