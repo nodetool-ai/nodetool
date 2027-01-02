@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "artificialanalysis.ai",
-  "generatedAt": "2026-12-27T10:53:01.231Z",
+  "generatedAt": "2027-01-02T11:01:00.517Z",
   "models": {
     "atlascloud:alibaba/happyhorse-1.1/image-to-video": {
       "canonical": "happyhorse-1-1",
@@ -22,7 +22,7 @@
       "creator": "Alibaba-ATH",
       "tasks": {
         "text_to_video": {
-          "score": 1033,
+          "score": 1032,
           "normalized": 0.4255,
           "rank": 28,
           "of": 48
@@ -36,9 +36,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1041,
-          "normalized": 0.2295,
-          "rank": 48,
-          "of": 62
+          "normalized": 0.2258,
+          "rank": 49,
+          "of": 63
         }
       }
     },
@@ -49,9 +49,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1015,
-          "normalized": 0.3953,
-          "rank": 53,
-          "of": 87
+          "normalized": 0.3908,
+          "rank": 54,
+          "of": 88
         }
       }
     },
@@ -62,9 +62,9 @@
       "tasks": {
         "text_to_image": {
           "score": 984,
-          "normalized": 0.2093,
-          "rank": 69,
-          "of": 87
+          "normalized": 0.2069,
+          "rank": 70,
+          "of": 88
         }
       }
     },
@@ -75,9 +75,9 @@
       "tasks": {
         "text_to_image": {
           "score": 990,
-          "normalized": 0.2674,
-          "rank": 64,
-          "of": 87
+          "normalized": 0.2644,
+          "rank": 65,
+          "of": 88
         }
       }
     },
@@ -100,7 +100,7 @@
       "creator": "Alibaba",
       "tasks": {
         "text_to_video": {
-          "score": 1138,
+          "score": 1139,
           "normalized": 0.8298,
           "rank": 9,
           "of": 48
@@ -113,10 +113,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 996,
-          "normalized": 0.0656,
-          "rank": 58,
-          "of": 62
+          "score": 998,
+          "normalized": 0.0645,
+          "rank": 59,
+          "of": 63
         }
       }
     },
@@ -127,9 +127,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1024,
-          "normalized": 0.5,
-          "rank": 44,
-          "of": 87
+          "normalized": 0.4943,
+          "rank": 45,
+          "of": 88
         }
       }
     },
@@ -139,10 +139,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 1006,
-          "normalized": 0.1311,
-          "rank": 54,
-          "of": 62
+          "score": 1007,
+          "normalized": 0.129,
+          "rank": 55,
+          "of": 63
         }
       }
     },
@@ -153,9 +153,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1002,
-          "normalized": 0.3605,
-          "rank": 56,
-          "of": 87
+          "normalized": 0.3563,
+          "rank": 57,
+          "of": 88
         }
       }
     },
@@ -166,9 +166,9 @@
       "tasks": {
         "text_to_image": {
           "score": 812,
-          "normalized": 0.0116,
-          "rank": 86,
-          "of": 87
+          "normalized": 0.0115,
+          "rank": 87,
+          "of": 88
         }
       }
     },
@@ -180,8 +180,8 @@
         "text_to_image": {
           "score": 743,
           "normalized": 0,
-          "rank": 87,
-          "of": 87
+          "rank": 88,
+          "of": 88
         }
       }
     },
@@ -192,9 +192,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1030,
-          "normalized": 0.5581,
-          "rank": 39,
-          "of": 87
+          "normalized": 0.5517,
+          "rank": 40,
+          "of": 88
         }
       }
     },
@@ -205,9 +205,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1038,
-          "normalized": 0.1967,
-          "rank": 50,
-          "of": 62
+          "normalized": 0.1935,
+          "rank": 51,
+          "of": 63
         }
       }
     },
@@ -218,9 +218,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1016,
-          "normalized": 0.407,
-          "rank": 52,
-          "of": 87
+          "normalized": 0.4023,
+          "rank": 53,
+          "of": 88
         }
       }
     },
@@ -230,10 +230,10 @@
       "creator": "ByteDance Seed",
       "tasks": {
         "image_to_image": {
-          "score": 1059,
-          "normalized": 0.3115,
-          "rank": 43,
-          "of": 62
+          "score": 1058,
+          "normalized": 0.3065,
+          "rank": 44,
+          "of": 63
         }
       }
     },
@@ -244,9 +244,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1139,
-          "normalized": 0.7213,
-          "rank": 18,
-          "of": 62
+          "normalized": 0.7097,
+          "rank": 19,
+          "of": 63
         }
       }
     },
@@ -257,22 +257,22 @@
       "tasks": {
         "text_to_image": {
           "score": 1105,
-          "normalized": 0.7093,
-          "rank": 26,
-          "of": 87
+          "normalized": 0.7011,
+          "rank": 27,
+          "of": 88
         }
       }
     },
     "atlascloud:elevenlabs/v3/text-to-speech": {
       "canonical": "xai-text-to-speech",
       "name": "SpaceXAI TTS",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_speech": {
-          "score": 1166,
-          "normalized": 0.7054,
-          "rank": 34,
-          "of": 113
+          "score": 1168,
+          "normalized": 0.7009,
+          "rank": 36,
+          "of": 118
         }
       }
     },
@@ -282,10 +282,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1221,
-          "normalized": 0.8393,
-          "rank": 19,
-          "of": 113
+          "score": 1223,
+          "normalized": 0.8291,
+          "rank": 21,
+          "of": 118
         }
       }
     },
@@ -295,10 +295,10 @@
       "creator": "Google",
       "tasks": {
         "image_to_image": {
-          "score": 1054,
-          "normalized": 0.2787,
-          "rank": 45,
-          "of": 62
+          "score": 1055,
+          "normalized": 0.2742,
+          "rank": 46,
+          "of": 63
         }
       }
     },
@@ -309,9 +309,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1108,
-          "normalized": 0.7209,
-          "rank": 25,
-          "of": 87
+          "normalized": 0.7126,
+          "rank": 26,
+          "of": 88
         }
       }
     },
@@ -321,10 +321,10 @@
       "creator": "Google",
       "tasks": {
         "image_to_image": {
-          "score": 1129,
-          "normalized": 0.6557,
-          "rank": 22,
-          "of": 62
+          "score": 1128,
+          "normalized": 0.6452,
+          "rank": 23,
+          "of": 63
         }
       }
     },
@@ -335,9 +335,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1146,
-          "normalized": 0.814,
-          "rank": 17,
-          "of": 87
+          "normalized": 0.8046,
+          "rank": 18,
+          "of": 88
         }
       }
     },
@@ -360,7 +360,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 950,
+          "score": 949,
           "normalized": 0.2553,
           "rank": 36,
           "of": 48
@@ -386,7 +386,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 938,
+          "score": 937,
           "normalized": 0.234,
           "rank": 37,
           "of": 48
@@ -426,9 +426,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1024,
-          "normalized": 0.4884,
-          "rank": 45,
-          "of": 87
+          "normalized": 0.4828,
+          "rank": 46,
+          "of": 88
         }
       }
     },
@@ -491,9 +491,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1096,
-          "normalized": 0.5246,
-          "rank": 30,
-          "of": 62
+          "normalized": 0.5161,
+          "rank": 31,
+          "of": 63
         }
       }
     },
@@ -504,9 +504,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1039,
-          "normalized": 0.6163,
-          "rank": 34,
-          "of": 87
+          "normalized": 0.6092,
+          "rank": 35,
+          "of": 88
         }
       }
     },
@@ -517,9 +517,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1126,
-          "normalized": 0.6393,
-          "rank": 23,
-          "of": 62
+          "normalized": 0.629,
+          "rank": 24,
+          "of": 63
         }
       }
     },
@@ -530,9 +530,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1119,
-          "normalized": 0.7674,
-          "rank": 21,
-          "of": 87
+          "normalized": 0.7586,
+          "rank": 22,
+          "of": 88
         }
       }
     },
@@ -556,8 +556,8 @@
       "tasks": {
         "text_to_video": {
           "score": 1134,
-          "normalized": 0.7872,
-          "rank": 11,
+          "normalized": 0.766,
+          "rank": 12,
           "of": 48
         }
       }
@@ -568,10 +568,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1125,
-          "normalized": 0.6071,
-          "rank": 45,
-          "of": 113
+          "score": 1126,
+          "normalized": 0.5897,
+          "rank": 49,
+          "of": 118
         }
       }
     },
@@ -581,10 +581,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1128,
-          "normalized": 0.6161,
-          "rank": 44,
-          "of": 113
+          "score": 1129,
+          "normalized": 0.6068,
+          "rank": 47,
+          "of": 118
         }
       }
     },
@@ -594,10 +594,10 @@
       "creator": "OpenAI",
       "tasks": {
         "image_to_image": {
-          "score": 1190,
-          "normalized": 0.9344,
-          "rank": 5,
-          "of": 62
+          "score": 1191,
+          "normalized": 0.9194,
+          "rank": 6,
+          "of": 63
         }
       }
     },
@@ -608,9 +608,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1214,
-          "normalized": 0.9651,
+          "normalized": 0.9655,
           "rank": 4,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -621,9 +621,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1207,
-          "normalized": 0.9672,
+          "normalized": 0.9677,
           "rank": 3,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -634,9 +634,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1229,
-          "normalized": 0.9884,
+          "normalized": 0.9885,
           "rank": 2,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -646,10 +646,10 @@
       "creator": "OpenAI",
       "tasks": {
         "image_to_image": {
-          "score": 1147,
-          "normalized": 0.7541,
-          "rank": 16,
-          "of": 62
+          "score": 1150,
+          "normalized": 0.7419,
+          "rank": 17,
+          "of": 63
         }
       }
     },
@@ -660,9 +660,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1200,
-          "normalized": 0.9302,
+          "normalized": 0.931,
           "rank": 7,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -698,10 +698,10 @@
       "creator": "Alibaba",
       "tasks": {
         "image_to_image": {
-          "score": 1092,
-          "normalized": 0.5082,
-          "rank": 31,
-          "of": 62
+          "score": 1090,
+          "normalized": 0.5,
+          "rank": 32,
+          "of": 63
         }
       }
     },
@@ -712,9 +712,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1093,
-          "normalized": 0.686,
-          "rank": 28,
-          "of": 87
+          "normalized": 0.6782,
+          "rank": 29,
+          "of": 88
         }
       }
     },
@@ -724,10 +724,10 @@
       "creator": "Alibaba",
       "tasks": {
         "image_to_image": {
-          "score": 1071,
-          "normalized": 0.3934,
-          "rank": 38,
-          "of": 62
+          "score": 1070,
+          "normalized": 0.3871,
+          "rank": 39,
+          "of": 63
         }
       }
     },
@@ -738,9 +738,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1078,
-          "normalized": 0.6744,
-          "rank": 29,
-          "of": 87
+          "normalized": 0.6667,
+          "rank": 30,
+          "of": 88
         }
       }
     },
@@ -763,7 +763,7 @@
       "creator": "Vidu",
       "tasks": {
         "text_to_video": {
-          "score": 903,
+          "score": 902,
           "normalized": 0.1489,
           "rank": 41,
           "of": 48
@@ -773,59 +773,59 @@
     "atlascloud:xai/grok-imagine-image-2.0/edit": {
       "canonical": "grok-imagine-image-2-0",
       "name": "Grok Imagine Image 2.0",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "image_to_image": {
-          "score": 1117,
-          "normalized": 0.5738,
-          "rank": 27,
-          "of": 62
+          "score": 1119,
+          "normalized": 0.5645,
+          "rank": 28,
+          "of": 63
         }
       }
     },
     "atlascloud:xai/grok-imagine-image-2.0/text-to-image": {
       "canonical": "grok-imagine-image-2-0",
       "name": "Grok Imagine Image 2.0",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1166,
-          "normalized": 0.8488,
-          "rank": 14,
-          "of": 87
+          "normalized": 0.8391,
+          "rank": 15,
+          "of": 88
         }
       }
     },
     "atlascloud:xai/grok-imagine-image/edit": {
       "canonical": "grok-imagine-image",
       "name": "grok-imagine-image",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "image_to_image": {
-          "score": 1073,
-          "normalized": 0.4098,
-          "rank": 37,
-          "of": 62
+          "score": 1074,
+          "normalized": 0.4032,
+          "rank": 38,
+          "of": 63
         }
       }
     },
     "atlascloud:xai/grok-imagine-image/text-to-image": {
       "canonical": "grok-imagine-image",
       "name": "grok-imagine-image",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1023,
-          "normalized": 0.4767,
-          "rank": 46,
-          "of": 87
+          "normalized": 0.4713,
+          "rank": 47,
+          "of": 88
         }
       }
     },
     "atlascloud:xai/grok-imagine-video-v1.5/image-to-video": {
       "canonical": "grok-imagine-video-1.5",
       "name": "Grok Imagine Video 1.5",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "image_to_video": {
           "score": 1040,
@@ -838,10 +838,10 @@
     "atlascloud:xai/grok-imagine-video-v1.5/text-to-video": {
       "canonical": "grok-imagine-video-1.5",
       "name": "Grok Imagine Video 1.5",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_video": {
-          "score": 1043,
+          "score": 1042,
           "normalized": 0.4681,
           "rank": 26,
           "of": 48
@@ -854,10 +854,10 @@
       "creator": "OpenAI",
       "tasks": {
         "text_to_speech": {
-          "score": 1089,
-          "normalized": 0.4732,
-          "rank": 60,
-          "of": 113
+          "score": 1091,
+          "normalized": 0.4701,
+          "rank": 63,
+          "of": 118
         }
       }
     },
@@ -868,9 +868,9 @@
       "tasks": {
         "text_to_image": {
           "score": 935,
-          "normalized": 0.0814,
-          "rank": 80,
-          "of": 87
+          "normalized": 0.0805,
+          "rank": 81,
+          "of": 88
         }
       }
     },
@@ -881,9 +881,9 @@
       "tasks": {
         "text_to_speech": {
           "score": 1074,
-          "normalized": 0.4196,
-          "rank": 66,
-          "of": 113
+          "normalized": 0.4188,
+          "rank": 69,
+          "of": 118
         }
       }
     },
@@ -893,10 +893,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1091,
-          "normalized": 0.4821,
-          "rank": 59,
-          "of": 113
+          "score": 1093,
+          "normalized": 0.4872,
+          "rank": 61,
+          "of": 118
         }
       }
     },
@@ -906,10 +906,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1093,
-          "normalized": 0.4911,
-          "rank": 58,
-          "of": 113
+          "score": 1095,
+          "normalized": 0.5043,
+          "rank": 59,
+          "of": 118
         }
       }
     },
@@ -919,10 +919,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1199,
-          "normalized": 0.7857,
-          "rank": 25,
-          "of": 113
+          "score": 1200,
+          "normalized": 0.7692,
+          "rank": 28,
+          "of": 118
         }
       }
     },
@@ -932,10 +932,10 @@
       "creator": "Alibaba",
       "tasks": {
         "text_to_speech": {
-          "score": 1360,
-          "normalized": 1,
-          "rank": 1,
-          "of": 113
+          "score": 1366,
+          "normalized": 0.9915,
+          "rank": 2,
+          "of": 118
         }
       }
     },
@@ -945,10 +945,10 @@
       "creator": "Alibaba",
       "tasks": {
         "image_to_image": {
-          "score": 1071,
-          "normalized": 0.3934,
-          "rank": 38,
-          "of": 62
+          "score": 1070,
+          "normalized": 0.3871,
+          "rank": 39,
+          "of": 63
         }
       }
     },
@@ -959,9 +959,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1078,
-          "normalized": 0.6744,
-          "rank": 29,
-          "of": 87
+          "normalized": 0.6667,
+          "rank": 30,
+          "of": 88
         }
       }
     },
@@ -984,7 +984,7 @@
       "creator": "Alibaba",
       "tasks": {
         "text_to_video": {
-          "score": 1138,
+          "score": 1139,
           "normalized": 0.8298,
           "rank": 9,
           "of": 48
@@ -1063,9 +1063,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1088,
-          "normalized": 0.4754,
-          "rank": 33,
-          "of": 62
+          "normalized": 0.4677,
+          "rank": 34,
+          "of": 63
         }
       }
     },
@@ -1076,15 +1076,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1036,
-          "normalized": 0.593,
-          "rank": 36,
-          "of": 87
+          "normalized": 0.5862,
+          "rank": 37,
+          "of": 88
         },
         "image_to_image": {
           "score": 1088,
-          "normalized": 0.4754,
-          "rank": 33,
-          "of": 62
+          "normalized": 0.4677,
+          "rank": 34,
+          "of": 63
         }
       }
     },
@@ -1120,10 +1120,10 @@
       "creator": "ByteDance Seed",
       "tasks": {
         "image_to_image": {
-          "score": 1155,
-          "normalized": 0.7869,
-          "rank": 14,
-          "of": 62
+          "score": 1153,
+          "normalized": 0.7742,
+          "rank": 15,
+          "of": 63
         }
       }
     },
@@ -1134,9 +1134,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1134,
-          "normalized": 0.8023,
-          "rank": 18,
-          "of": 87
+          "normalized": 0.7931,
+          "rank": 19,
+          "of": 88
         }
       }
     },
@@ -1146,10 +1146,10 @@
       "creator": "ByteDance Seed",
       "tasks": {
         "image_to_image": {
-          "score": 1059,
-          "normalized": 0.3115,
-          "rank": 43,
-          "of": 62
+          "score": 1058,
+          "normalized": 0.3065,
+          "rank": 44,
+          "of": 63
         }
       }
     },
@@ -1160,9 +1160,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1016,
-          "normalized": 0.407,
-          "rank": 52,
-          "of": 87
+          "normalized": 0.4023,
+          "rank": 53,
+          "of": 88
         }
       }
     },
@@ -1173,9 +1173,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1139,
-          "normalized": 0.7213,
-          "rank": 18,
-          "of": 62
+          "normalized": 0.7097,
+          "rank": 19,
+          "of": 63
         }
       }
     },
@@ -1186,9 +1186,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1105,
-          "normalized": 0.7093,
-          "rank": 26,
-          "of": 87
+          "normalized": 0.7011,
+          "rank": 27,
+          "of": 88
         }
       }
     },
@@ -1198,9 +1198,9 @@
       "creator": "Creatify",
       "tasks": {
         "text_to_video": {
-          "score": 827,
-          "normalized": 0.0213,
-          "rank": 47,
+          "score": 826,
+          "normalized": 0.0426,
+          "rank": 46,
           "of": 48
         }
       }
@@ -1211,10 +1211,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1342,
-          "normalized": 0.9643,
-          "rank": 5,
-          "of": 113
+          "score": 1343,
+          "normalized": 0.9573,
+          "rank": 6,
+          "of": 118
         }
       }
     },
@@ -1225,9 +1225,9 @@
       "tasks": {
         "text_to_speech": {
           "score": 1344,
-          "normalized": 0.9821,
-          "rank": 3,
-          "of": 113
+          "normalized": 0.9658,
+          "rank": 5,
+          "of": 118
         }
       }
     },
@@ -1238,9 +1238,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1038,
-          "normalized": 0.1967,
-          "rank": 50,
-          "of": 62
+          "normalized": 0.1935,
+          "rank": 51,
+          "of": 63
         }
       }
     },
@@ -1251,9 +1251,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1030,
-          "normalized": 0.5581,
-          "rank": 39,
-          "of": 87
+          "normalized": 0.5517,
+          "rank": 40,
+          "of": 88
         }
       }
     },
@@ -1263,10 +1263,10 @@
       "creator": "ByteDance Seed",
       "tasks": {
         "image_to_image": {
-          "score": 1059,
-          "normalized": 0.3115,
-          "rank": 43,
-          "of": 62
+          "score": 1058,
+          "normalized": 0.3065,
+          "rank": 44,
+          "of": 63
         }
       }
     },
@@ -1276,10 +1276,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1199,
-          "normalized": 0.7857,
-          "rank": 25,
-          "of": 113
+          "score": 1200,
+          "normalized": 0.7692,
+          "rank": 28,
+          "of": 118
         }
       }
     },
@@ -1289,10 +1289,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1199,
-          "normalized": 0.7857,
-          "rank": 25,
-          "of": 113
+          "score": 1200,
+          "normalized": 0.7692,
+          "rank": 28,
+          "of": 118
         }
       }
     },
@@ -1302,10 +1302,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1091,
-          "normalized": 0.4821,
-          "rank": 59,
-          "of": 113
+          "score": 1093,
+          "normalized": 0.4872,
+          "rank": 61,
+          "of": 118
         }
       }
     },
@@ -1315,10 +1315,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1093,
-          "normalized": 0.4911,
-          "rank": 58,
-          "of": 113
+          "score": 1095,
+          "normalized": 0.5043,
+          "rank": 59,
+          "of": 118
         }
       }
     },
@@ -1329,9 +1329,9 @@
       "tasks": {
         "text_to_image": {
           "score": 812,
-          "normalized": 0.0116,
-          "rank": 86,
-          "of": 87
+          "normalized": 0.0115,
+          "rank": 87,
+          "of": 88
         }
       }
     },
@@ -1343,8 +1343,8 @@
         "text_to_image": {
           "score": 743,
           "normalized": 0,
-          "rank": 87,
-          "of": 87
+          "rank": 88,
+          "of": 88
         }
       }
     },
@@ -1355,9 +1355,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1024,
-          "normalized": 0.5,
-          "rank": 44,
-          "of": 87
+          "normalized": 0.4943,
+          "rank": 45,
+          "of": 88
         }
       }
     },
@@ -1367,10 +1367,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 996,
-          "normalized": 0.0656,
-          "rank": 58,
-          "of": 62
+          "score": 998,
+          "normalized": 0.0645,
+          "rank": 59,
+          "of": 63
         }
       }
     },
@@ -1381,9 +1381,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1020,
-          "normalized": 0.4535,
-          "rank": 48,
-          "of": 87
+          "normalized": 0.4483,
+          "rank": 49,
+          "of": 88
         }
       }
     },
@@ -1393,10 +1393,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 1002,
-          "normalized": 0.0984,
-          "rank": 56,
-          "of": 62
+          "score": 1001,
+          "normalized": 0.0968,
+          "rank": 57,
+          "of": 63
         }
       }
     },
@@ -1407,9 +1407,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1002,
-          "normalized": 0.3605,
-          "rank": 56,
-          "of": 87
+          "normalized": 0.3563,
+          "rank": 57,
+          "of": 88
         }
       }
     },
@@ -1419,10 +1419,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 1006,
-          "normalized": 0.1311,
-          "rank": 54,
-          "of": 62
+          "score": 1007,
+          "normalized": 0.129,
+          "rank": 55,
+          "of": 63
         }
       }
     },
@@ -1433,9 +1433,9 @@
       "tasks": {
         "text_to_image": {
           "score": 835,
-          "normalized": 0.0233,
-          "rank": 85,
-          "of": 87
+          "normalized": 0.023,
+          "rank": 86,
+          "of": 88
         }
       }
     },
@@ -1447,8 +1447,8 @@
         "image_to_image": {
           "score": 935,
           "normalized": 0,
-          "rank": 62,
-          "of": 62
+          "rank": 63,
+          "of": 63
         }
       }
     },
@@ -1459,9 +1459,9 @@
       "tasks": {
         "text_to_image": {
           "score": 929,
-          "normalized": 0.0698,
-          "rank": 81,
-          "of": 87
+          "normalized": 0.069,
+          "rank": 82,
+          "of": 88
         }
       }
     },
@@ -1471,10 +1471,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 1009,
-          "normalized": 0.1475,
-          "rank": 53,
-          "of": 62
+          "score": 1008,
+          "normalized": 0.1452,
+          "rank": 54,
+          "of": 63
         }
       }
     },
@@ -1485,9 +1485,9 @@
       "tasks": {
         "text_to_image": {
           "score": 812,
-          "normalized": 0.0116,
-          "rank": 86,
-          "of": 87
+          "normalized": 0.0115,
+          "rank": 87,
+          "of": 88
         }
       }
     },
@@ -1499,8 +1499,8 @@
         "text_to_image": {
           "score": 743,
           "normalized": 0,
-          "rank": 87,
-          "of": 87
+          "rank": 88,
+          "of": 88
         }
       }
     },
@@ -1510,10 +1510,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1221,
-          "normalized": 0.8393,
-          "rank": 19,
-          "of": 113
+          "score": 1223,
+          "normalized": 0.8291,
+          "rank": 21,
+          "of": 118
         }
       }
     },
@@ -1524,22 +1524,22 @@
       "tasks": {
         "text_to_image": {
           "score": 979,
-          "normalized": 0.1628,
-          "rank": 73,
-          "of": 87
+          "normalized": 0.1609,
+          "rank": 74,
+          "of": 88
         }
       }
     },
     "fal_ai:fal-ai/index-tts-2/text-to-speech": {
       "canonical": "xai-text-to-speech",
       "name": "SpaceXAI TTS",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_speech": {
-          "score": 1166,
-          "normalized": 0.7054,
-          "rank": 34,
-          "of": 113
+          "score": 1168,
+          "normalized": 0.7009,
+          "rank": 36,
+          "of": 118
         }
       }
     },
@@ -1549,10 +1549,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1099,
-          "normalized": 0.5268,
-          "rank": 54,
-          "of": 113
+          "score": 1102,
+          "normalized": 0.5299,
+          "rank": 56,
+          "of": 118
         }
       }
     },
@@ -1562,10 +1562,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1086,
-          "normalized": 0.4464,
-          "rank": 63,
-          "of": 113
+          "score": 1087,
+          "normalized": 0.453,
+          "rank": 65,
+          "of": 118
         }
       }
     },
@@ -1575,10 +1575,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1125,
-          "normalized": 0.6071,
-          "rank": 45,
-          "of": 113
+          "score": 1126,
+          "normalized": 0.5897,
+          "rank": 49,
+          "of": 118
         }
       }
     },
@@ -1588,10 +1588,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1128,
-          "normalized": 0.6161,
-          "rank": 44,
-          "of": 113
+          "score": 1129,
+          "normalized": 0.6068,
+          "rank": 47,
+          "of": 118
         }
       }
     },
@@ -1601,10 +1601,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1172,
-          "normalized": 0.7143,
-          "rank": 33,
-          "of": 113
+          "score": 1174,
+          "normalized": 0.7179,
+          "rank": 34,
+          "of": 118
         }
       }
     },
@@ -1614,10 +1614,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1151,
-          "normalized": 0.6696,
-          "rank": 38,
-          "of": 113
+          "score": 1153,
+          "normalized": 0.6667,
+          "rank": 40,
+          "of": 118
         }
       }
     },
@@ -1628,9 +1628,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1146,
-          "normalized": 0.814,
-          "rank": 17,
-          "of": 87
+          "normalized": 0.8046,
+          "rank": 18,
+          "of": 88
         }
       }
     },
@@ -1641,15 +1641,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1146,
-          "normalized": 0.814,
-          "rank": 17,
-          "of": 87
+          "normalized": 0.8046,
+          "rank": 18,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1129,
-          "normalized": 0.6557,
-          "rank": 22,
-          "of": 62
+          "score": 1128,
+          "normalized": 0.6452,
+          "rank": 23,
+          "of": 63
         }
       }
     },
@@ -1686,9 +1686,9 @@
       "tasks": {
         "text_to_image": {
           "score": 910,
-          "normalized": 0.0349,
-          "rank": 84,
-          "of": 87
+          "normalized": 0.0345,
+          "rank": 85,
+          "of": 88
         }
       }
     },
@@ -1699,9 +1699,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1020,
-          "normalized": 0.4419,
-          "rank": 49,
-          "of": 87
+          "normalized": 0.4368,
+          "rank": 50,
+          "of": 88
         }
       }
     },
@@ -1712,35 +1712,35 @@
       "tasks": {
         "text_to_image": {
           "score": 1025,
-          "normalized": 0.5116,
-          "rank": 43,
-          "of": 87
+          "normalized": 0.5057,
+          "rank": 44,
+          "of": 88
         }
       }
     },
     "fal_ai:fal-ai/tada/1b/text-to-speech": {
       "canonical": "xai-text-to-speech",
       "name": "SpaceXAI TTS",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_speech": {
-          "score": 1166,
-          "normalized": 0.7054,
-          "rank": 34,
-          "of": 113
+          "score": 1168,
+          "normalized": 0.7009,
+          "rank": 36,
+          "of": 118
         }
       }
     },
     "fal_ai:fal-ai/tada/3b/text-to-speech": {
       "canonical": "xai-text-to-speech",
       "name": "SpaceXAI TTS",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_speech": {
-          "score": 1166,
-          "normalized": 0.7054,
-          "rank": 34,
-          "of": 113
+          "score": 1168,
+          "normalized": 0.7009,
+          "rank": 36,
+          "of": 118
         }
       }
     },
@@ -1769,7 +1769,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 950,
+          "score": 949,
           "normalized": 0.2553,
           "rank": 36,
           "of": 48
@@ -1814,7 +1814,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 938,
+          "score": 937,
           "normalized": 0.234,
           "rank": 37,
           "of": 48
@@ -1860,9 +1860,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1041,
-          "normalized": 0.2131,
-          "rank": 49,
-          "of": 62
+          "normalized": 0.2097,
+          "rank": 50,
+          "of": 63
         }
       }
     },
@@ -1873,9 +1873,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1049,
-          "normalized": 0.2623,
-          "rank": 46,
-          "of": 62
+          "normalized": 0.2581,
+          "rank": 47,
+          "of": 63
         }
       }
     },
@@ -1886,9 +1886,9 @@
       "tasks": {
         "text_to_image": {
           "score": 984,
-          "normalized": 0.2093,
-          "rank": 69,
-          "of": 87
+          "normalized": 0.2069,
+          "rank": 70,
+          "of": 88
         }
       }
     },
@@ -1899,9 +1899,9 @@
       "tasks": {
         "text_to_image": {
           "score": 990,
-          "normalized": 0.2674,
-          "rank": 64,
-          "of": 87
+          "normalized": 0.2644,
+          "rank": 65,
+          "of": 88
         }
       }
     },
@@ -1912,9 +1912,9 @@
       "tasks": {
         "text_to_image": {
           "score": 935,
-          "normalized": 0.0814,
-          "rank": 80,
-          "of": 87
+          "normalized": 0.0805,
+          "rank": 81,
+          "of": 88
         }
       }
     },
@@ -1925,9 +1925,9 @@
       "tasks": {
         "text_to_speech": {
           "score": 1270,
-          "normalized": 0.8839,
-          "rank": 14,
-          "of": 113
+          "normalized": 0.8718,
+          "rank": 16,
+          "of": 118
         }
       }
     },
@@ -1937,10 +1937,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1288,
-          "normalized": 0.9107,
-          "rank": 11,
-          "of": 113
+          "score": 1287,
+          "normalized": 0.8974,
+          "rank": 13,
+          "of": 118
         }
       }
     },
@@ -1989,7 +1989,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 1109,
+          "score": 1110,
           "normalized": 0.7021,
           "rank": 15,
           "of": 48
@@ -2003,9 +2003,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1169,
-          "normalized": 0.8605,
-          "rank": 13,
-          "of": 87
+          "normalized": 0.8506,
+          "rank": 14,
+          "of": 88
         }
       }
     },
@@ -2016,15 +2016,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1169,
-          "normalized": 0.8605,
-          "rank": 13,
-          "of": 87
+          "normalized": 0.8506,
+          "rank": 14,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1150,
-          "normalized": 0.7705,
-          "rank": 15,
-          "of": 62
+          "score": 1151,
+          "normalized": 0.7581,
+          "rank": 16,
+          "of": 63
         }
       }
     },
@@ -2035,9 +2035,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1214,
-          "normalized": 0.9535,
+          "normalized": 0.954,
           "rank": 5,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -2048,9 +2048,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1190,
-          "normalized": 0.918,
-          "rank": 6,
-          "of": 62
+          "normalized": 0.9032,
+          "rank": 7,
+          "of": 63
         }
       }
     },
@@ -2061,9 +2061,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1001,
-          "normalized": 0.3488,
-          "rank": 57,
-          "of": 87
+          "normalized": 0.3448,
+          "rank": 58,
+          "of": 88
         }
       }
     },
@@ -2074,9 +2074,9 @@
       "tasks": {
         "text_to_image": {
           "score": 985,
-          "normalized": 0.2209,
-          "rank": 68,
-          "of": 87
+          "normalized": 0.2184,
+          "rank": 69,
+          "of": 88
         }
       }
     },
@@ -2086,10 +2086,10 @@
       "creator": "Ideogram",
       "tasks": {
         "image_to_image": {
-          "score": 1088,
-          "normalized": 0.459,
-          "rank": 34,
-          "of": 62
+          "score": 1089,
+          "normalized": 0.4839,
+          "rank": 33,
+          "of": 63
         }
       }
     },
@@ -2100,9 +2100,9 @@
       "tasks": {
         "text_to_image": {
           "score": 965,
-          "normalized": 0.1163,
-          "rank": 77,
-          "of": 87
+          "normalized": 0.1149,
+          "rank": 78,
+          "of": 88
         }
       }
     },
@@ -2113,9 +2113,9 @@
       "tasks": {
         "text_to_image": {
           "score": 983,
-          "normalized": 0.186,
-          "rank": 71,
-          "of": 87
+          "normalized": 0.1839,
+          "rank": 72,
+          "of": 88
         }
       }
     },
@@ -2152,9 +2152,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1035,
-          "normalized": 0.5814,
-          "rank": 37,
-          "of": 87
+          "normalized": 0.5747,
+          "rank": 38,
+          "of": 88
         }
       }
     },
@@ -2165,9 +2165,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1013,
-          "normalized": 0.3837,
-          "rank": 54,
-          "of": 87
+          "normalized": 0.3793,
+          "rank": 55,
+          "of": 88
         }
       }
     },
@@ -2178,9 +2178,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1018,
-          "normalized": 0.4186,
-          "rank": 51,
-          "of": 87
+          "normalized": 0.4138,
+          "rank": 52,
+          "of": 88
         }
       }
     },
@@ -2191,9 +2191,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1186,
-          "normalized": 0.9186,
-          "rank": 8,
-          "of": 87
+          "normalized": 0.908,
+          "rank": 9,
+          "of": 88
         }
       }
     },
@@ -2204,9 +2204,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1161,
-          "normalized": 0.8361,
-          "rank": 11,
-          "of": 62
+          "normalized": 0.8226,
+          "rank": 12,
+          "of": 63
         }
       }
     },
@@ -2217,9 +2217,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1132,
-          "normalized": 0.6885,
+          "normalized": 0.6935,
           "rank": 20,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -2230,9 +2230,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1127,
-          "normalized": 0.7907,
-          "rank": 19,
-          "of": 87
+          "normalized": 0.7816,
+          "rank": 20,
+          "of": 88
         }
       }
     },
@@ -2243,9 +2243,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1119,
-          "normalized": 0.7674,
-          "rank": 21,
-          "of": 87
+          "normalized": 0.7586,
+          "rank": 22,
+          "of": 88
         }
       }
     },
@@ -2256,9 +2256,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1116,
-          "normalized": 0.7442,
-          "rank": 23,
-          "of": 87
+          "normalized": 0.7356,
+          "rank": 24,
+          "of": 88
         }
       }
     },
@@ -2269,15 +2269,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1116,
-          "normalized": 0.7442,
-          "rank": 23,
-          "of": 87
+          "normalized": 0.7356,
+          "rank": 24,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1124,
-          "normalized": 0.623,
-          "rank": 24,
-          "of": 62
+          "score": 1125,
+          "normalized": 0.6129,
+          "rank": 25,
+          "of": 63
         }
       }
     },
@@ -2288,9 +2288,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1126,
-          "normalized": 0.6393,
-          "rank": 23,
-          "of": 62
+          "normalized": 0.629,
+          "rank": 24,
+          "of": 63
         }
       }
     },
@@ -2300,10 +2300,10 @@
       "creator": "Microsoft AI",
       "tasks": {
         "image_to_image": {
-          "score": 1220,
+          "score": 1219,
           "normalized": 1,
           "rank": 1,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -2313,10 +2313,10 @@
       "creator": "Microsoft AI",
       "tasks": {
         "image_to_image": {
-          "score": 1180,
-          "normalized": 0.8852,
+          "score": 1181,
+          "normalized": 0.8871,
           "rank": 8,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -2327,9 +2327,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1163,
-          "normalized": 0.8372,
-          "rank": 15,
-          "of": 87
+          "normalized": 0.8276,
+          "rank": 16,
+          "of": 88
         }
       }
     },
@@ -2340,9 +2340,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1206,
-          "normalized": 0.9419,
+          "normalized": 0.9425,
           "rank": 6,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -2352,10 +2352,10 @@
       "creator": "MiniMax",
       "tasks": {
         "image_to_image": {
-          "score": 1130,
-          "normalized": 0.6721,
+          "score": 1131,
+          "normalized": 0.6774,
           "rank": 21,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -2365,10 +2365,10 @@
       "creator": "MiniMax",
       "tasks": {
         "image_to_image": {
-          "score": 1132,
-          "normalized": 0.7049,
-          "rank": 19,
-          "of": 62
+          "score": 1131,
+          "normalized": 0.6613,
+          "rank": 22,
+          "of": 63
         }
       }
     },
@@ -2379,9 +2379,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1068,
-          "normalized": 0.6628,
-          "rank": 30,
-          "of": 87
+          "normalized": 0.6552,
+          "rank": 31,
+          "of": 88
         }
       }
     },
@@ -2392,9 +2392,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1064,
-          "normalized": 0.6512,
-          "rank": 31,
-          "of": 87
+          "normalized": 0.6437,
+          "rank": 32,
+          "of": 88
         }
       }
     },
@@ -2418,8 +2418,8 @@
       "tasks": {
         "text_to_video": {
           "score": 1134,
-          "normalized": 0.7872,
-          "rank": 11,
+          "normalized": 0.766,
+          "rank": 12,
           "of": 48
         }
       }
@@ -2430,10 +2430,10 @@
       "creator": "OpenAI",
       "tasks": {
         "image_to_image": {
-          "score": 1190,
-          "normalized": 0.9344,
-          "rank": 5,
-          "of": 62
+          "score": 1191,
+          "normalized": 0.9194,
+          "rank": 6,
+          "of": 63
         }
       }
     },
@@ -2444,9 +2444,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1214,
-          "normalized": 0.9651,
+          "normalized": 0.9655,
           "rank": 4,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -2457,9 +2457,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1207,
-          "normalized": 0.9672,
+          "normalized": 0.9677,
           "rank": 3,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -2470,9 +2470,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1229,
-          "normalized": 0.9884,
+          "normalized": 0.9885,
           "rank": 2,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -2483,9 +2483,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1207,
-          "normalized": 0.9508,
+          "normalized": 0.9516,
           "rank": 4,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -2496,9 +2496,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1229,
-          "normalized": 0.9767,
+          "normalized": 0.977,
           "rank": 3,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -2508,10 +2508,10 @@
       "creator": "OpenAI",
       "tasks": {
         "image_to_image": {
-          "score": 1213,
-          "normalized": 0.9836,
+          "score": 1215,
+          "normalized": 0.9839,
           "rank": 2,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -2524,7 +2524,7 @@
           "score": 1265,
           "normalized": 1,
           "rank": 1,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -2561,22 +2561,22 @@
       "tasks": {
         "text_to_image": {
           "score": 949,
-          "normalized": 0.093,
-          "rank": 79,
-          "of": 87
+          "normalized": 0.092,
+          "rank": 80,
+          "of": 88
         }
       }
     },
     "fal_ai:resemble-ai/chatterboxhd/text-to-speech": {
       "canonical": "xai-text-to-speech",
       "name": "SpaceXAI TTS",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_speech": {
-          "score": 1166,
-          "normalized": 0.7054,
-          "rank": 34,
-          "of": 113
+          "score": 1168,
+          "normalized": 0.7009,
+          "rank": 36,
+          "of": 118
         }
       }
     },
@@ -2599,9 +2599,9 @@
       "creator": "Sand.ai",
       "tasks": {
         "text_to_video": {
-          "score": 1139,
-          "normalized": 0.8511,
-          "rank": 8,
+          "score": 1140,
+          "normalized": 0.8723,
+          "rank": 7,
           "of": 48
         }
       }
@@ -2613,80 +2613,80 @@
       "tasks": {
         "text_to_image": {
           "score": 1015,
-          "normalized": 0.3953,
-          "rank": 53,
-          "of": 87
+          "normalized": 0.3908,
+          "rank": 54,
+          "of": 88
         }
       }
     },
     "fal_ai:xai/grok-imagine-image": {
       "canonical": "grok-imagine-image",
       "name": "grok-imagine-image",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1023,
-          "normalized": 0.4767,
-          "rank": 46,
-          "of": 87
+          "normalized": 0.4713,
+          "rank": 47,
+          "of": 88
         }
       }
     },
     "fal_ai:xai/grok-imagine-image/edit": {
       "canonical": "grok-imagine-image",
       "name": "grok-imagine-image",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1023,
-          "normalized": 0.4767,
-          "rank": 46,
-          "of": 87
+          "normalized": 0.4713,
+          "rank": 47,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1073,
-          "normalized": 0.4098,
-          "rank": 37,
-          "of": 62
+          "score": 1074,
+          "normalized": 0.4032,
+          "rank": 38,
+          "of": 63
         }
       }
     },
     "fal_ai:xai/grok-imagine-image/v2.0/edit": {
       "canonical": "grok-imagine-image-2-0",
       "name": "Grok Imagine Image 2.0",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1166,
-          "normalized": 0.8488,
-          "rank": 14,
-          "of": 87
+          "normalized": 0.8391,
+          "rank": 15,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1117,
-          "normalized": 0.5738,
-          "rank": 27,
-          "of": 62
+          "score": 1119,
+          "normalized": 0.5645,
+          "rank": 28,
+          "of": 63
         }
       }
     },
     "fal_ai:xai/grok-imagine-image/v2.0/text-to-image": {
       "canonical": "grok-imagine-image-2-0",
       "name": "Grok Imagine Image 2.0",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1166,
-          "normalized": 0.8488,
-          "rank": 14,
-          "of": 87
+          "normalized": 0.8391,
+          "rank": 15,
+          "of": 88
         }
       }
     },
     "fal_ai:xai/grok-imagine-video/v1.5/image-to-video": {
       "canonical": "grok-imagine-video-1.5",
       "name": "Grok Imagine Video 1.5",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "image_to_video": {
           "score": 1040,
@@ -2699,7 +2699,7 @@
     "fal_ai:xai/grok-imagine-video/v1.5/lite/image-to-video": {
       "canonical": "grok-imagine-video-1-5-lite",
       "name": "Grok Imagine Video 1.5 Lite",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "image_to_video": {
           "score": 997,
@@ -2712,10 +2712,10 @@
     "fal_ai:xai/grok-imagine-video/v1.5/lite/text-to-video": {
       "canonical": "grok-imagine-video-1-5-lite",
       "name": "Grok Imagine Video 1.5 Lite",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_video": {
-          "score": 970,
+          "score": 971,
           "normalized": 0.2979,
           "rank": 34,
           "of": 48
@@ -2725,10 +2725,10 @@
     "fal_ai:xai/grok-imagine-video/v1.5/text-to-video": {
       "canonical": "grok-imagine-video-1.5",
       "name": "Grok Imagine Video 1.5",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_video": {
-          "score": 1043,
+          "score": 1042,
           "normalized": 0.4681,
           "rank": 26,
           "of": 48
@@ -2741,10 +2741,10 @@
       "creator": "OpenAI",
       "tasks": {
         "text_to_speech": {
-          "score": 1089,
-          "normalized": 0.4732,
-          "rank": 60,
-          "of": 113
+          "score": 1091,
+          "normalized": 0.4701,
+          "rank": 63,
+          "of": 118
         }
       }
     },
@@ -2755,15 +2755,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1108,
-          "normalized": 0.7209,
-          "rank": 25,
-          "of": 87
+          "normalized": 0.7126,
+          "rank": 26,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1054,
-          "normalized": 0.2787,
-          "rank": 45,
-          "of": 62
+          "score": 1055,
+          "normalized": 0.2742,
+          "rank": 46,
+          "of": 63
         }
       }
     },
@@ -2773,10 +2773,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1221,
-          "normalized": 0.8393,
-          "rank": 19,
-          "of": 113
+          "score": 1223,
+          "normalized": 0.8291,
+          "rank": 21,
+          "of": 118
         }
       }
     },
@@ -2787,9 +2787,9 @@
       "tasks": {
         "text_to_speech": {
           "score": 1270,
-          "normalized": 0.8839,
-          "rank": 14,
-          "of": 113
+          "normalized": 0.8718,
+          "rank": 16,
+          "of": 118
         }
       }
     },
@@ -2799,10 +2799,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1288,
-          "normalized": 0.9107,
-          "rank": 11,
-          "of": 113
+          "score": 1287,
+          "normalized": 0.8974,
+          "rank": 13,
+          "of": 118
         }
       }
     },
@@ -2813,15 +2813,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1169,
-          "normalized": 0.8605,
-          "rank": 13,
-          "of": 87
+          "normalized": 0.8506,
+          "rank": 14,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1150,
-          "normalized": 0.7705,
-          "rank": 15,
-          "of": 62
+          "score": 1151,
+          "normalized": 0.7581,
+          "rank": 16,
+          "of": 63
         }
       }
     },
@@ -2832,15 +2832,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1214,
-          "normalized": 0.9535,
+          "normalized": 0.954,
           "rank": 5,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
           "score": 1190,
-          "normalized": 0.918,
-          "rank": 6,
-          "of": 62
+          "normalized": 0.9032,
+          "rank": 7,
+          "of": 63
         }
       }
     },
@@ -2850,7 +2850,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 950,
+          "score": 949,
           "normalized": 0.2553,
           "rank": 36,
           "of": 48
@@ -2888,7 +2888,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 938,
+          "score": 937,
           "normalized": 0.234,
           "rank": 37,
           "of": 48
@@ -2907,10 +2907,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 996,
-          "normalized": 0.0656,
-          "rank": 58,
-          "of": 62
+          "score": 998,
+          "normalized": 0.0645,
+          "rank": 59,
+          "of": 63
         }
       }
     },
@@ -2921,9 +2921,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1024,
-          "normalized": 0.5,
-          "rank": 44,
-          "of": 87
+          "normalized": 0.4943,
+          "rank": 45,
+          "of": 88
         }
       }
     },
@@ -2933,10 +2933,10 @@
       "creator": "Black Forest Labs",
       "tasks": {
         "image_to_image": {
-          "score": 1006,
-          "normalized": 0.1311,
-          "rank": 54,
-          "of": 62
+          "score": 1007,
+          "normalized": 0.129,
+          "rank": 55,
+          "of": 63
         }
       }
     },
@@ -2947,9 +2947,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1002,
-          "normalized": 0.3605,
-          "rank": 56,
-          "of": 87
+          "normalized": 0.3563,
+          "rank": 57,
+          "of": 88
         }
       }
     },
@@ -2959,10 +2959,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1221,
-          "normalized": 0.8393,
-          "rank": 19,
-          "of": 113
+          "score": 1223,
+          "normalized": 0.8291,
+          "rank": 21,
+          "of": 118
         }
       }
     },
@@ -2973,9 +2973,9 @@
       "tasks": {
         "text_to_speech": {
           "score": 1270,
-          "normalized": 0.8839,
-          "rank": 14,
-          "of": 113
+          "normalized": 0.8718,
+          "rank": 16,
+          "of": 118
         }
       }
     },
@@ -2985,10 +2985,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1288,
-          "normalized": 0.9107,
-          "rank": 11,
-          "of": 113
+          "score": 1287,
+          "normalized": 0.8974,
+          "rank": 13,
+          "of": 118
         }
       }
     },
@@ -3017,10 +3017,10 @@
       "creator": "OpenAI",
       "tasks": {
         "image_to_image": {
-          "score": 1190,
-          "normalized": 0.9344,
-          "rank": 5,
-          "of": 62
+          "score": 1191,
+          "normalized": 0.9194,
+          "rank": 6,
+          "of": 63
         }
       }
     },
@@ -3031,9 +3031,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1214,
-          "normalized": 0.9651,
+          "normalized": 0.9655,
           "rank": 4,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -3044,9 +3044,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1207,
-          "normalized": 0.9672,
+          "normalized": 0.9677,
           "rank": 3,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -3057,9 +3057,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1229,
-          "normalized": 0.9884,
+          "normalized": 0.9885,
           "rank": 2,
-          "of": 87
+          "of": 88
         }
       }
     },
@@ -3069,10 +3069,10 @@
       "creator": "OpenAI",
       "tasks": {
         "image_to_image": {
-          "score": 1147,
-          "normalized": 0.7541,
-          "rank": 16,
-          "of": 62
+          "score": 1150,
+          "normalized": 0.7419,
+          "rank": 17,
+          "of": 63
         }
       }
     },
@@ -3083,32 +3083,32 @@
       "tasks": {
         "text_to_image": {
           "score": 1200,
-          "normalized": 0.9302,
+          "normalized": 0.931,
           "rank": 7,
-          "of": 87
+          "of": 88
         }
       }
     },
     "kie:grok-imagine-image-2-0/text-to-image": {
       "canonical": "grok-imagine-image-2-0",
       "name": "Grok Imagine Image 2.0",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1166,
-          "normalized": 0.8488,
-          "rank": 14,
-          "of": 87
+          "normalized": 0.8391,
+          "rank": 15,
+          "of": 88
         }
       }
     },
     "kie:grok-imagine-video-1-5-preview": {
       "canonical": "grok-imagine-video-1.5",
       "name": "Grok Imagine Video 1.5",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_video": {
-          "score": 1043,
+          "score": 1042,
           "normalized": 0.4681,
           "rank": 26,
           "of": 48
@@ -3140,7 +3140,7 @@
       "creator": "Alibaba-ATH",
       "tasks": {
         "text_to_video": {
-          "score": 1033,
+          "score": 1032,
           "normalized": 0.4255,
           "rank": 28,
           "of": 48
@@ -3154,15 +3154,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1146,
-          "normalized": 0.814,
-          "rank": 17,
-          "of": 87
+          "normalized": 0.8046,
+          "rank": 18,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1129,
-          "normalized": 0.6557,
-          "rank": 22,
-          "of": 62
+          "score": 1128,
+          "normalized": 0.6452,
+          "rank": 23,
+          "of": 63
         }
       }
     },
@@ -3173,15 +3173,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1169,
-          "normalized": 0.8605,
-          "rank": 13,
-          "of": 87
+          "normalized": 0.8506,
+          "rank": 14,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1150,
-          "normalized": 0.7705,
-          "rank": 15,
-          "of": 62
+          "score": 1151,
+          "normalized": 0.7581,
+          "rank": 16,
+          "of": 63
         }
       }
     },
@@ -3192,15 +3192,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1108,
-          "normalized": 0.7209,
-          "rank": 25,
-          "of": 87
+          "normalized": 0.7126,
+          "rank": 26,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1054,
-          "normalized": 0.2787,
-          "rank": 45,
-          "of": 62
+          "score": 1055,
+          "normalized": 0.2742,
+          "rank": 46,
+          "of": 63
         }
       }
     },
@@ -3263,9 +3263,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1038,
-          "normalized": 0.1967,
-          "rank": 50,
-          "of": 62
+          "normalized": 0.1935,
+          "rank": 51,
+          "of": 63
         }
       }
     },
@@ -3276,9 +3276,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1030,
-          "normalized": 0.5581,
-          "rank": 39,
-          "of": 87
+          "normalized": 0.5517,
+          "rank": 40,
+          "of": 88
         }
       }
     },
@@ -3288,10 +3288,10 @@
       "creator": "ByteDance Seed",
       "tasks": {
         "image_to_image": {
-          "score": 1059,
-          "normalized": 0.3115,
-          "rank": 43,
-          "of": 62
+          "score": 1058,
+          "normalized": 0.3065,
+          "rank": 44,
+          "of": 63
         }
       }
     },
@@ -3302,9 +3302,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1016,
-          "normalized": 0.407,
-          "rank": 52,
-          "of": 87
+          "normalized": 0.4023,
+          "rank": 53,
+          "of": 88
         }
       }
     },
@@ -3315,9 +3315,9 @@
       "tasks": {
         "image_to_image": {
           "score": 1139,
-          "normalized": 0.7213,
-          "rank": 18,
-          "of": 62
+          "normalized": 0.7097,
+          "rank": 19,
+          "of": 63
         }
       }
     },
@@ -3328,9 +3328,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1105,
-          "normalized": 0.7093,
-          "rank": 26,
-          "of": 87
+          "normalized": 0.7011,
+          "rank": 27,
+          "of": 88
         }
       }
     },
@@ -3360,9 +3360,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1064,
-          "normalized": 0.6512,
-          "rank": 31,
-          "of": 87
+          "normalized": 0.6437,
+          "rank": 32,
+          "of": 88
         }
       }
     },
@@ -3373,9 +3373,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1068,
-          "normalized": 0.6628,
-          "rank": 30,
-          "of": 87
+          "normalized": 0.6552,
+          "rank": 31,
+          "of": 88
         }
       }
     },
@@ -3385,10 +3385,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1099,
-          "normalized": 0.5268,
-          "rank": 54,
-          "of": 113
+          "score": 1102,
+          "normalized": 0.5299,
+          "rank": 56,
+          "of": 118
         }
       }
     },
@@ -3398,10 +3398,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1086,
-          "normalized": 0.4464,
-          "rank": 63,
-          "of": 113
+          "score": 1087,
+          "normalized": 0.453,
+          "rank": 65,
+          "of": 118
         }
       }
     },
@@ -3411,10 +3411,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1125,
-          "normalized": 0.6071,
-          "rank": 45,
-          "of": 113
+          "score": 1126,
+          "normalized": 0.5897,
+          "rank": 49,
+          "of": 118
         }
       }
     },
@@ -3424,10 +3424,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1128,
-          "normalized": 0.6161,
-          "rank": 44,
-          "of": 113
+          "score": 1129,
+          "normalized": 0.6068,
+          "rank": 47,
+          "of": 118
         }
       }
     },
@@ -3437,10 +3437,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1172,
-          "normalized": 0.7143,
-          "rank": 33,
-          "of": 113
+          "score": 1174,
+          "normalized": 0.7179,
+          "rank": 34,
+          "of": 118
         }
       }
     },
@@ -3450,10 +3450,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1151,
-          "normalized": 0.6696,
-          "rank": 38,
-          "of": 113
+          "score": 1153,
+          "normalized": 0.6667,
+          "rank": 40,
+          "of": 118
         }
       }
     },
@@ -3464,15 +3464,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1200,
-          "normalized": 0.9302,
+          "normalized": 0.931,
           "rank": 7,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
-          "score": 1147,
-          "normalized": 0.7541,
-          "rank": 16,
-          "of": 62
+          "score": 1150,
+          "normalized": 0.7419,
+          "rank": 17,
+          "of": 63
         }
       }
     },
@@ -3483,15 +3483,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1214,
-          "normalized": 0.9651,
+          "normalized": 0.9655,
           "rank": 4,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
-          "score": 1190,
-          "normalized": 0.9344,
-          "rank": 5,
-          "of": 62
+          "score": 1191,
+          "normalized": 0.9194,
+          "rank": 6,
+          "of": 63
         }
       }
     },
@@ -3502,15 +3502,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1229,
-          "normalized": 0.9884,
+          "normalized": 0.9885,
           "rank": 2,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
           "score": 1207,
-          "normalized": 0.9672,
+          "normalized": 0.9677,
           "rank": 3,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -3521,15 +3521,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1229,
-          "normalized": 0.9767,
+          "normalized": 0.977,
           "rank": 3,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
           "score": 1207,
-          "normalized": 0.9508,
+          "normalized": 0.9516,
           "rank": 4,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -3542,13 +3542,13 @@
           "score": 1265,
           "normalized": 1,
           "rank": 1,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
-          "score": 1213,
-          "normalized": 0.9836,
+          "score": 1215,
+          "normalized": 0.9839,
           "rank": 2,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -3558,10 +3558,10 @@
       "creator": "OpenAI",
       "tasks": {
         "text_to_speech": {
-          "score": 1089,
-          "normalized": 0.4732,
-          "rank": 60,
-          "of": 113
+          "score": 1091,
+          "normalized": 0.4701,
+          "rank": 63,
+          "of": 118
         }
       }
     },
@@ -3571,10 +3571,10 @@
       "creator": "OpenAI",
       "tasks": {
         "text_to_speech": {
-          "score": 1109,
-          "normalized": 0.5536,
-          "rank": 51,
-          "of": 113
+          "score": 1108,
+          "normalized": 0.547,
+          "rank": 54,
+          "of": 118
         }
       }
     },
@@ -3603,7 +3603,7 @@
       "creator": "Alibaba-ATH",
       "tasks": {
         "text_to_video": {
-          "score": 1033,
+          "score": 1032,
           "normalized": 0.4255,
           "rank": 28,
           "of": 48
@@ -3623,15 +3623,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1078,
-          "normalized": 0.6744,
-          "rank": 29,
-          "of": 87
+          "normalized": 0.6667,
+          "rank": 30,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1071,
-          "normalized": 0.3934,
-          "rank": 38,
-          "of": 62
+          "score": 1070,
+          "normalized": 0.3871,
+          "rank": 39,
+          "of": 63
         }
       }
     },
@@ -3642,15 +3642,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1093,
-          "normalized": 0.686,
-          "rank": 28,
-          "of": 87
+          "normalized": 0.6782,
+          "rank": 29,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1092,
-          "normalized": 0.5082,
-          "rank": 31,
-          "of": 62
+          "score": 1090,
+          "normalized": 0.5,
+          "rank": 32,
+          "of": 63
         }
       }
     },
@@ -3660,7 +3660,7 @@
       "creator": "Alibaba",
       "tasks": {
         "text_to_video": {
-          "score": 1138,
+          "score": 1139,
           "normalized": 0.8298,
           "rank": 9,
           "of": 48
@@ -3680,15 +3680,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1000,
-          "normalized": 0.3372,
-          "rank": 58,
-          "of": 87
+          "normalized": 0.3333,
+          "rank": 59,
+          "of": 88
         },
         "image_to_image": {
           "score": 1000,
-          "normalized": 0.082,
-          "rank": 57,
-          "of": 62
+          "normalized": 0.0806,
+          "rank": 58,
+          "of": 63
         }
       }
     },
@@ -3699,15 +3699,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1024,
-          "normalized": 0.5,
-          "rank": 44,
-          "of": 87
+          "normalized": 0.4943,
+          "rank": 45,
+          "of": 88
         },
         "image_to_image": {
-          "score": 996,
-          "normalized": 0.0656,
-          "rank": 58,
-          "of": 62
+          "score": 998,
+          "normalized": 0.0645,
+          "rank": 59,
+          "of": 63
         }
       }
     },
@@ -3718,15 +3718,15 @@
       "tasks": {
         "text_to_image": {
           "score": 835,
-          "normalized": 0.0233,
-          "rank": 85,
-          "of": 87
+          "normalized": 0.023,
+          "rank": 86,
+          "of": 88
         },
         "image_to_image": {
           "score": 935,
           "normalized": 0,
-          "rank": 62,
-          "of": 62
+          "rank": 63,
+          "of": 63
         }
       }
     },
@@ -3737,15 +3737,15 @@
       "tasks": {
         "text_to_image": {
           "score": 929,
-          "normalized": 0.0698,
-          "rank": 81,
-          "of": 87
+          "normalized": 0.069,
+          "rank": 82,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1009,
-          "normalized": 0.1475,
-          "rank": 53,
-          "of": 62
+          "score": 1008,
+          "normalized": 0.1452,
+          "rank": 54,
+          "of": 63
         }
       }
     },
@@ -3756,15 +3756,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1020,
-          "normalized": 0.4535,
-          "rank": 48,
-          "of": 87
+          "normalized": 0.4483,
+          "rank": 49,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1002,
-          "normalized": 0.0984,
-          "rank": 56,
-          "of": 62
+          "score": 1001,
+          "normalized": 0.0968,
+          "rank": 57,
+          "of": 63
         }
       }
     },
@@ -3775,15 +3775,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1002,
-          "normalized": 0.3605,
-          "rank": 56,
-          "of": 87
+          "normalized": 0.3563,
+          "rank": 57,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1006,
-          "normalized": 0.1311,
-          "rank": 54,
-          "of": 62
+          "score": 1007,
+          "normalized": 0.129,
+          "rank": 55,
+          "of": 63
         }
       }
     },
@@ -3813,15 +3813,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1115,
-          "normalized": 0.7326,
-          "rank": 24,
-          "of": 87
+          "normalized": 0.7241,
+          "rank": 25,
+          "of": 88
         },
         "image_to_image": {
           "score": 1121,
-          "normalized": 0.5902,
-          "rank": 26,
-          "of": 62
+          "normalized": 0.5806,
+          "rank": 27,
+          "of": 63
         }
       }
     },
@@ -3832,9 +3832,9 @@
       "tasks": {
         "text_to_image": {
           "score": 812,
-          "normalized": 0.0116,
-          "rank": 86,
-          "of": 87
+          "normalized": 0.0115,
+          "rank": 87,
+          "of": 88
         }
       }
     },
@@ -3846,8 +3846,8 @@
         "text_to_image": {
           "score": 743,
           "normalized": 0,
-          "rank": 87,
-          "of": 87
+          "rank": 88,
+          "of": 88
         }
       }
     },
@@ -3858,15 +3858,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1030,
-          "normalized": 0.5581,
-          "rank": 39,
-          "of": 87
+          "normalized": 0.5517,
+          "rank": 40,
+          "of": 88
         },
         "image_to_image": {
           "score": 1038,
-          "normalized": 0.1967,
-          "rank": 50,
-          "of": 62
+          "normalized": 0.1935,
+          "rank": 51,
+          "of": 63
         }
       }
     },
@@ -3877,15 +3877,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1016,
-          "normalized": 0.407,
-          "rank": 52,
-          "of": 87
+          "normalized": 0.4023,
+          "rank": 53,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1059,
-          "normalized": 0.3115,
-          "rank": 43,
-          "of": 62
+          "score": 1058,
+          "normalized": 0.3065,
+          "rank": 44,
+          "of": 63
         }
       }
     },
@@ -3896,15 +3896,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1105,
-          "normalized": 0.7093,
-          "rank": 26,
-          "of": 87
+          "normalized": 0.7011,
+          "rank": 27,
+          "of": 88
         },
         "image_to_image": {
           "score": 1139,
-          "normalized": 0.7213,
-          "rank": 18,
-          "of": 62
+          "normalized": 0.7097,
+          "rank": 19,
+          "of": 63
         }
       }
     },
@@ -3915,9 +3915,9 @@
       "tasks": {
         "text_to_speech": {
           "score": 1074,
-          "normalized": 0.4196,
-          "rank": 66,
-          "of": 113
+          "normalized": 0.4188,
+          "rank": 69,
+          "of": 118
         }
       }
     },
@@ -3927,10 +3927,10 @@
       "creator": "ElevenLabs",
       "tasks": {
         "text_to_speech": {
-          "score": 1093,
-          "normalized": 0.4911,
-          "rank": 58,
-          "of": 113
+          "score": 1095,
+          "normalized": 0.5043,
+          "rank": 59,
+          "of": 118
         }
       }
     },
@@ -3940,10 +3940,10 @@
       "creator": "Google",
       "tasks": {
         "text_to_speech": {
-          "score": 1221,
-          "normalized": 0.8393,
-          "rank": 19,
-          "of": 113
+          "score": 1223,
+          "normalized": 0.8291,
+          "rank": 21,
+          "of": 118
         }
       }
     },
@@ -3954,15 +3954,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1146,
-          "normalized": 0.814,
-          "rank": 17,
-          "of": 87
+          "normalized": 0.8046,
+          "rank": 18,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1129,
-          "normalized": 0.6557,
-          "rank": 22,
-          "of": 62
+          "score": 1128,
+          "normalized": 0.6452,
+          "rank": 23,
+          "of": 63
         }
       }
     },
@@ -3973,15 +3973,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1169,
-          "normalized": 0.8605,
-          "rank": 13,
-          "of": 87
+          "normalized": 0.8506,
+          "rank": 14,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1150,
-          "normalized": 0.7705,
-          "rank": 15,
-          "of": 62
+          "score": 1151,
+          "normalized": 0.7581,
+          "rank": 16,
+          "of": 63
         }
       }
     },
@@ -4010,7 +4010,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 950,
+          "score": 949,
           "normalized": 0.2553,
           "rank": 36,
           "of": 48
@@ -4029,7 +4029,7 @@
       "creator": "Google",
       "tasks": {
         "text_to_video": {
-          "score": 938,
+          "score": 937,
           "normalized": 0.234,
           "rank": 37,
           "of": 48
@@ -4049,9 +4049,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1024,
-          "normalized": 0.4884,
-          "rank": 45,
-          "of": 87
+          "normalized": 0.4828,
+          "rank": 46,
+          "of": 88
         }
       }
     },
@@ -4061,10 +4061,10 @@
       "creator": "Inworld",
       "tasks": {
         "text_to_speech": {
-          "score": 1277,
-          "normalized": 0.8929,
-          "rank": 13,
-          "of": 113
+          "score": 1280,
+          "normalized": 0.8803,
+          "rank": 15,
+          "of": 118
         }
       }
     },
@@ -4075,9 +4075,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1035,
-          "normalized": 0.5814,
-          "rank": 37,
-          "of": 87
+          "normalized": 0.5747,
+          "rank": 38,
+          "of": 88
         }
       }
     },
@@ -4088,9 +4088,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1013,
-          "normalized": 0.3837,
-          "rank": 54,
-          "of": 87
+          "normalized": 0.3793,
+          "rank": 55,
+          "of": 88
         }
       }
     },
@@ -4119,7 +4119,7 @@
       "creator": "Lightricks",
       "tasks": {
         "text_to_video": {
-          "score": 844,
+          "score": 842,
           "normalized": 0.0851,
           "rank": 44,
           "of": 48
@@ -4157,7 +4157,7 @@
       "creator": "Lightricks",
       "tasks": {
         "text_to_video": {
-          "score": 922,
+          "score": 921,
           "normalized": 0.1915,
           "rank": 39,
           "of": 48
@@ -4189,10 +4189,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1125,
-          "normalized": 0.6071,
-          "rank": 45,
-          "of": 113
+          "score": 1126,
+          "normalized": 0.5897,
+          "rank": 49,
+          "of": 118
         }
       }
     },
@@ -4202,10 +4202,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1128,
-          "normalized": 0.6161,
-          "rank": 44,
-          "of": 113
+          "score": 1129,
+          "normalized": 0.6068,
+          "rank": 47,
+          "of": 118
         }
       }
     },
@@ -4215,10 +4215,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1172,
-          "normalized": 0.7143,
-          "rank": 33,
-          "of": 113
+          "score": 1174,
+          "normalized": 0.7179,
+          "rank": 34,
+          "of": 118
         }
       }
     },
@@ -4228,10 +4228,10 @@
       "creator": "MiniMax",
       "tasks": {
         "text_to_speech": {
-          "score": 1151,
-          "normalized": 0.6696,
-          "rank": 38,
-          "of": 113
+          "score": 1153,
+          "normalized": 0.6667,
+          "rank": 40,
+          "of": 118
         }
       }
     },
@@ -4242,15 +4242,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1214,
-          "normalized": 0.9651,
+          "normalized": 0.9655,
           "rank": 4,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
-          "score": 1190,
-          "normalized": 0.9344,
-          "rank": 5,
-          "of": 62
+          "score": 1191,
+          "normalized": 0.9194,
+          "rank": 6,
+          "of": 63
         }
       }
     },
@@ -4261,15 +4261,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1229,
-          "normalized": 0.9884,
+          "normalized": 0.9885,
           "rank": 2,
-          "of": 87
+          "of": 88
         },
         "image_to_image": {
           "score": 1207,
-          "normalized": 0.9672,
+          "normalized": 0.9677,
           "rank": 3,
-          "of": 62
+          "of": 63
         }
       }
     },
@@ -4318,9 +4318,9 @@
       "tasks": {
         "image_to_image": {
           "score": 980,
-          "normalized": 0.0328,
-          "rank": 60,
-          "of": 62
+          "normalized": 0.0323,
+          "rank": 61,
+          "of": 63
         }
       }
     },
@@ -4343,7 +4343,7 @@
       "creator": "Pruna AI",
       "tasks": {
         "text_to_video": {
-          "score": 1104,
+          "score": 1103,
           "normalized": 0.6596,
           "rank": 17,
           "of": 48
@@ -4363,9 +4363,9 @@
       "tasks": {
         "text_to_image": {
           "score": 935,
-          "normalized": 0.0814,
-          "rank": 80,
-          "of": 87
+          "normalized": 0.0805,
+          "rank": 81,
+          "of": 88
         }
       }
     },
@@ -4376,9 +4376,9 @@
       "tasks": {
         "text_to_image": {
           "score": 910,
-          "normalized": 0.0349,
-          "rank": 84,
-          "of": 87
+          "normalized": 0.0345,
+          "rank": 85,
+          "of": 88
         }
       }
     },
@@ -4388,10 +4388,10 @@
       "creator": "Alibaba",
       "tasks": {
         "text_to_speech": {
-          "score": 929,
-          "normalized": 0.0982,
-          "rank": 102,
-          "of": 113
+          "score": 931,
+          "normalized": 0.094,
+          "rank": 107,
+          "of": 118
         }
       }
     },
@@ -4402,9 +4402,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1025,
-          "normalized": 0.5116,
-          "rank": 43,
-          "of": 87
+          "normalized": 0.5057,
+          "rank": 44,
+          "of": 88
         }
       }
     },
@@ -4415,9 +4415,9 @@
       "tasks": {
         "text_to_image": {
           "score": 1020,
-          "normalized": 0.4419,
-          "rank": 49,
-          "of": 87
+          "normalized": 0.4368,
+          "rank": 50,
+          "of": 88
         }
       }
     },
@@ -4427,10 +4427,10 @@
       "creator": "Resemble AI",
       "tasks": {
         "text_to_speech": {
-          "score": 1021,
-          "normalized": 0.1786,
-          "rank": 93,
-          "of": 113
+          "score": 1024,
+          "normalized": 0.1795,
+          "rank": 97,
+          "of": 118
         }
       }
     },
@@ -4440,7 +4440,7 @@
       "creator": "Vidu",
       "tasks": {
         "text_to_video": {
-          "score": 903,
+          "score": 902,
           "normalized": 0.1489,
           "rank": 41,
           "of": 48
@@ -4459,7 +4459,7 @@
       "creator": "Vidu",
       "tasks": {
         "text_to_video": {
-          "score": 891,
+          "score": 890,
           "normalized": 0.1277,
           "rank": 42,
           "of": 48
@@ -4479,54 +4479,54 @@
       "tasks": {
         "text_to_image": {
           "score": 910,
-          "normalized": 0.0349,
-          "rank": 84,
-          "of": 87
+          "normalized": 0.0345,
+          "rank": 85,
+          "of": 88
         }
       }
     },
     "replicate:xai/grok-imagine-image": {
       "canonical": "grok-imagine-image",
       "name": "grok-imagine-image",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1023,
-          "normalized": 0.4767,
-          "rank": 46,
-          "of": 87
+          "normalized": 0.4713,
+          "rank": 47,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1073,
-          "normalized": 0.4098,
-          "rank": 37,
-          "of": 62
+          "score": 1074,
+          "normalized": 0.4032,
+          "rank": 38,
+          "of": 63
         }
       }
     },
     "replicate:xai/grok-imagine-image-2": {
       "canonical": "grok-imagine-image-2-0",
       "name": "Grok Imagine Image 2.0",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "text_to_image": {
           "score": 1166,
-          "normalized": 0.8488,
-          "rank": 14,
-          "of": 87
+          "normalized": 0.8391,
+          "rank": 15,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1117,
-          "normalized": 0.5738,
-          "rank": 27,
-          "of": 62
+          "score": 1119,
+          "normalized": 0.5645,
+          "rank": 28,
+          "of": 63
         }
       }
     },
     "replicate:xai/grok-imagine-video-1.5": {
       "canonical": "grok-imagine-video-1.5",
       "name": "Grok Imagine Video 1.5",
-      "creator": "SpaceXAI",
+      "creator": "SpaceX",
       "tasks": {
         "image_to_video": {
           "score": 1040,
@@ -4543,15 +4543,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1000,
-          "normalized": 0.3372,
-          "rank": 58,
-          "of": 87
+          "normalized": 0.3333,
+          "rank": 59,
+          "of": 88
         },
         "image_to_image": {
           "score": 1000,
-          "normalized": 0.082,
-          "rank": 57,
-          "of": 62
+          "normalized": 0.0806,
+          "rank": 58,
+          "of": 63
         }
       }
     },
@@ -4562,15 +4562,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1024,
-          "normalized": 0.5,
-          "rank": 44,
-          "of": 87
+          "normalized": 0.4943,
+          "rank": 45,
+          "of": 88
         },
         "image_to_image": {
-          "score": 996,
-          "normalized": 0.0656,
-          "rank": 58,
-          "of": 62
+          "score": 998,
+          "normalized": 0.0645,
+          "rank": 59,
+          "of": 63
         }
       }
     },
@@ -4581,15 +4581,15 @@
       "tasks": {
         "text_to_image": {
           "score": 1002,
-          "normalized": 0.3605,
-          "rank": 56,
-          "of": 87
+          "normalized": 0.3563,
+          "rank": 57,
+          "of": 88
         },
         "image_to_image": {
-          "score": 1006,
-          "normalized": 0.1311,
-          "rank": 54,
-          "of": 62
+          "score": 1007,
+          "normalized": 0.129,
+          "rank": 55,
+          "of": 63
         }
       }
     }
