@@ -459,7 +459,8 @@ export {
 } from "./image-model-tasks.js";
 export {
   fetchExternalMedia,
-  privateMediaFetchAllowed
+  privateMediaFetchAllowed,
+  readBoundedResponseBytes
 } from "./external-media-fetch.js";
 export {
   assetRefToPromptToken,

@@ -18,6 +18,7 @@
 import { isRecord, isString } from "@nodetool-ai/node-sdk";
 import {
   fetchExternalMedia,
+  readBoundedResponseBytes,
   type EndpointCallResult,
   type ProcessingContext
 } from "@nodetool-ai/runtime";
@@ -133,59 +134,6 @@ function decodeBase64Payload(input: string): Uint8Array {
   return new Uint8Array(Buffer.from(input, "base64"));
 }
 
-async function readBoundedResponseBytes(
-  res: Response,
-  uri: string
-): Promise<Uint8Array> {
-  const declared = Number(res.headers?.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > MAX_MEDIA_BYTES) {
-    await res.body?.cancel().catch(() => {
-      // Best-effort cancellation on oversized response.
-    });
-    throw new Error(
-      `Media from ${uri} exceeds ${MAX_MEDIA_BYTES}-byte limit`
-    );
-  }
-  if (!res.body) {
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength > MAX_MEDIA_BYTES) {
-      throw new Error(
-        `Media from ${uri} exceeds ${MAX_MEDIA_BYTES}-byte limit`
-      );
-    }
-    return bytes;
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      total += value.byteLength;
-      if (total > MAX_MEDIA_BYTES) {
-        await reader.cancel().catch(() => {
-          // Best-effort cancellation on oversized response.
-        });
-        throw new Error(
-          `Media from ${uri} exceeds ${MAX_MEDIA_BYTES}-byte limit`
-        );
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
 /** Read the raw bytes behind an image/audio/video ref (data URI, base64, asset, or URL). */
 export async function refToBytes(
   ref: MediaRef,
@@ -226,7 +174,7 @@ export async function refToBytes(
         });
         throw new Error(`Failed to fetch media from ${uri}: ${res.status}`);
       }
-      return readBoundedResponseBytes(res, uri);
+      return readBoundedResponseBytes(res, MAX_MEDIA_BYTES, `Media from ${uri}`);
     }
     throw new Error(`Unsupported media URI: ${uri}`);
   }

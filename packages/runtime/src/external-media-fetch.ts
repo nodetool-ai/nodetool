@@ -52,25 +52,29 @@ export async function fetchExternalMedia(
 
 /**
  * Stream a `Response` body into a `Uint8Array` while enforcing `maxBytes`.
- * Cancels the body and throws as soon as the limit is exceeded.
+ * Cancels the body and throws as soon as the limit is exceeded. `label`
+ * starts the error message: `<label> exceeds <maxBytes>-byte limit`.
  */
 export async function readBoundedResponseBytes(
   response: Response,
-  maxBytes = MAX_EXTERNAL_MEDIA_BYTES
+  maxBytes = MAX_EXTERNAL_MEDIA_BYTES,
+  label = "External media response"
 ): Promise<Uint8Array> {
-  const declared = Number(response.headers?.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel().catch(() => {});
-    throw new Error(
-      `External media response exceeds ${maxBytes}-byte limit (${declared} bytes)`
+  const tooLarge = (actual?: number): Error =>
+    new Error(
+      actual === undefined
+        ? `${label} exceeds ${maxBytes}-byte limit`
+        : `${label} exceeds ${maxBytes}-byte limit (${actual} bytes)`
     );
+  const declared = Number(response.headers?.get?.("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel?.().catch(() => {});
+    throw tooLarge(declared);
   }
   if (!response.body) {
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.byteLength > maxBytes) {
-      throw new Error(
-        `External media response exceeds ${maxBytes}-byte limit (${bytes.byteLength} bytes)`
-      );
+      throw tooLarge(bytes.byteLength);
     }
     return bytes;
   }
@@ -85,9 +89,7 @@ export async function readBoundedResponseBytes(
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel().catch(() => {});
-        throw new Error(
-          `External media response exceeds ${maxBytes}-byte limit`
-        );
+        throw tooLarge();
       }
       chunks.push(value);
     }
