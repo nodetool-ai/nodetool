@@ -335,7 +335,9 @@ installed-pack policy applies.
 
 ### `nodetool workflows run <workflow_id_or_file>`
 
-Executes a workflow by ID (from the local database), JSON file, or TypeScript DSL file.
+Executes a workflow by ID (from the local database), JSON file, or TypeScript DSL file. This is the `cli-workflow` command, reached as `nodetool feature cli-workflow workflows run`.
+
+Without the `feature` prefix, `nodetool workflows run <id>` [runs the workflow on a server](#nodetool-workflows) and takes only `--params`. A `.ts` or `.js` file, `--trace-file` or `--trace-stdout` sends it to `cli-workflow` instead.
 
 **Arguments:**
 
@@ -353,20 +355,20 @@ Executes a workflow by ID (from the local database), JSON file, or TypeScript DS
 **Examples:**
 
 ```bash
-# Run workflow by ID
-nodetool workflows run workflow_abc123
+# Run workflow by ID from the local database
+nodetool feature cli-workflow workflows run workflow_abc123
 
 # Run workflow from JSON file
-nodetool workflows run ./my_workflow.json
+nodetool feature cli-workflow workflows run ./my_workflow.json
 
 # Run workflow from TypeScript DSL
 nodetool workflows run ./my_workflow.ts
 
 # Run with parameters as JSON
-nodetool workflows run workflow_abc123 --params '{"input": "hello"}'
+nodetool feature cli-workflow workflows run workflow_abc123 --params '{"input": "hello"}'
 
 # JSON output for automation
-nodetool workflows run ./my_workflow.json --json
+nodetool feature cli-workflow workflows run ./my_workflow.json --json
 ```
 
 `--json` never expands a large binary output into the JSON text. An image,
@@ -501,8 +503,8 @@ answers with one verdict — retry, repair the output, skip the item, or fail.
 Without the flag nothing changes: no escalation is constructed and the run is
 the run it was before.
 
-Available on `nodetool run`, `nodetool workflows run`, and `nodetool debug`
-(server surface).
+Available on `nodetool run`, `nodetool feature cli-workflow workflows run`, and
+`nodetool debug` (server surface).
 
 **Options:**
 
@@ -639,23 +641,53 @@ nodetool chat --url ws://localhost:7777/ws
 
 ### `nodetool workflows`
 
-Manage workflows. Reads the local database by default; `--api-url` targets a remote server.
+Manage workflows. In the default CLI, `list`, `get`, `create`, `update`, `delete` and `run` call a server and print JSON.
 
-**Subcommands:** `list` and `get` (both take `--api-url <url>` and `--json`, and `list` takes `--limit <n>`, default 100), `run`, `examples`, `export-dsl`, `export-script`, `export-example`, `export-bundle`, `import-bundle`,
-`migrate-code-inputs`
+**Subcommands:** `list`, `get`, `create`, `update`, `delete`, `run`. The `cli-workflow` feature adds `examples`, `init`, `export-dsl`, `export-script`, `export-example`, `export-bundle` and `import-bundle`. `migrate-code-inputs` comes from `cli-admin`.
 
 With the `cli-workflow` feature installed, `examples`, `export-dsl`, `export-script`, `export-example`, `export-bundle` and `import-bundle` also run without the `workflows` prefix. `nodetool examples --no-keys` is the same as `nodetool workflows examples --no-keys`.
 
+The server commands need a token, from `--token` or `NODETOOL_API_TOKEN`. They call `--api-url`, then `NODETOOL_API_URL`, then `http://127.0.0.1:7777`. The [default CLI guide](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli/README.md#start-an-authenticated-server) shows how to start `nodetool serve`. `<id>` is a full workflow ID or its first 12 characters.
+
+| Command | Result |
+|---|---|
+| `workflows list` | `{"workflows": [...], "next": ...}`. `--limit <number>` takes 1 to 500 (default 100). Pass `next` to `--cursor <id>` for the following page; it is `null` on the last one. `--project-id <id>` and `--run-mode <mode>` (such as `tool`) filter the list |
+| `workflows get <id>` | The workflow record, including its `graph` |
+| `workflows create <file>` | Posts the JSON file as a new workflow and prints the saved record |
+| `workflows update <id> <file>` | Sends the JSON file as a `PUT` and prints the saved record |
+| `workflows delete <id>` | `{"ok": true}`. It does not ask for confirmation |
+| `workflows run <id>` | Runs the saved workflow with `--params <json>` (default `{}`) |
+
+The file for `create` and `update` has the shape `{"name": ..., "graph": {"nodes": [...], "edges": [...]}}`. `nodetool nodes --example` prints one from the nodes built into `nodetool serve`. The full server does not have its LLM node. The two servers also treat the file differently:
+
+| | `nodetool serve` | Full server (desktop app, `nodetool server serve`) |
+|---|---|---|
+| `create` without a `graph` key | Saves an empty workflow, even when the file has top-level `nodes` and `edges` | Returns 400 |
+| `create` with an `id` in the file | Keeps the ID and overwrites your workflow that has it | Assigns a new ID |
+| `update` | Merges the fields you send into the saved workflow | Requires `graph`. Send the whole workflow |
+| `update` with an unknown ID | Returns 404 | Creates a workflow with that ID |
+| `run` | Returns `{"job_id": ...}` at once. `nodetool jobs get <job_id>` shows `status`, with outputs in `metadata_json.result` | Waits and returns `status`, `outputs` and `error`. A failed run still exits 0, so check `status` |
+
+To copy a workflow with `create`, remove `id` from the file first.
+
 ```bash
-# List all workflows
-nodetool workflows list
-nodetool workflows list --api-url http://localhost:7777 --json
+nodetool nodes --example > flow.json
+nodetool workflows create flow.json                      # the reply carries the new id
+nodetool workflows list --limit 20
+nodetool workflows run <workflow_id> --params '{"topic":"rivers"}'
 
-# Get a workflow by ID
-nodetool workflows get <workflow_id>
+# Edit a saved workflow
+nodetool workflows get <workflow_id> > workflow.json
+nodetool workflows update <workflow_id> workflow.json
 
-# Run a workflow (see above for full options)
-nodetool workflows run <workflow_id_or_file>
+nodetool workflows delete <workflow_id>
+```
+
+To read the local database without a server, call the `cli-workflow` commands through `nodetool feature`. Their `list` and `get` take `--json`, and `list` takes `--limit <n>` (default 100). If `--api-url` or `NODETOOL_API_URL` is set, they query that server instead, which must be the full server.
+
+```bash
+nodetool feature cli-workflow workflows list --json
+nodetool feature cli-workflow workflows get <workflow_id> --json
 
 # Export as a TypeScript DSL file (see above)
 nodetool workflows export-dsl <workflow_id_or_file>
@@ -3578,7 +3610,7 @@ after adding or removing packs. Packs for one core version are not reused by
 another. After upgrading the CLI, use `nodetool packs add --restore` to
 install the recorded pack and runtime set for the new version.
 
-`run`, `debug`, `node run` and `workflows run` accept `--install-missing`.
+`run`, `debug`, `node run` and `feature cli-workflow workflows run` accept `--install-missing`.
 `NODETOOL_AUTO_INSTALL=1` also authorizes those commands. They install missing
 npm requirements and re-execute once, forwarding the child exit code. Serve,
 MCP and agent tools do not install packages automatically. Install external

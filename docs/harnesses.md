@@ -202,16 +202,16 @@ after its own error handling raises an escalation, and the agent answers with
 one verdict — retry, repair the output, skip the item, or fail. Without the
 flag no escalation is ever constructed and the run is unchanged.
 
-Available on `nodetool run`, `nodetool workflows run`, and `nodetool debug`
-(server surface). The flags configure `ExecutionSessionOptions.supervisor` —
+Available on `nodetool run`, `nodetool feature cli-workflow workflows run`, and
+`nodetool debug` (server surface). The flags configure `ExecutionSessionOptions.supervisor` —
 the one integration point every surface shares; no CLI code touches
 `WorkflowRunner`.
 
 ```bash
-npm run dev:nodetool -- workflows run <id> --supervise
+npm run dev:nodetool -- feature cli-workflow workflows run <id> --supervise
 npm run dev:nodetool -- run workflow.ts --supervise --max-decisions 5
 npm run dev:nodetool -- debug <id> --supervise --supervisor-cost-cap 0.25
-npm run dev:nodetool -- workflows run <id> --supervise \
+npm run dev:nodetool -- feature cli-workflow workflows run <id> --supervise \
   --supervisor-model openrouter/openai/gpt-5.4-mini --max-retries 1
 ```
 
@@ -2690,22 +2690,27 @@ graph returns a revision conflict before applying the edit. Unsaved editor
 changes produce a different revision from the saved graph. The revision does
 not cover workflow metadata or transient editor selection and execution state.
 
-Reads and writes the local database directly — no running server needed. Pass
-`--api-url <url>` (or set `NODETOOL_API_URL`) to target a remote server instead.
-The same applies to `jobs`, `assets`, and `models list/ollama/huggingface`.
+The default CLI's `workflows list`, `get` and `run` call a server and need
+`NODETOOL_API_TOKEN` ([reference](cli.md#nodetool-workflows)). The
+`cli-workflow` forms, reached through `feature cli-workflow`, read and write the
+local database unless `NODETOOL_API_URL` is set. [`jobs`](cli.md#nodetool-jobs) and
+[`assets`](cli.md#nodetool-assets) split the same way.
 
 ```bash
-npm run dev:nodetool -- workflows list                          # List all workflows
-npm run dev:nodetool -- workflows list --json                   # JSON output
+# Server
+npm run dev:nodetool -- workflows list                          # List workflows
 npm run dev:nodetool -- workflows get <workflow_id>             # Get workflow details
-npm run dev:nodetool -- workflows get <id> --json               # JSON output
-
-# Run workflow by ID (uses local DB), JSON file, or DSL file
-npm run dev:nodetool -- workflows run <workflow_id>
 npm run dev:nodetool -- workflows run <workflow_id> --params '{"key": "value"}'
-npm run dev:nodetool -- workflows run workflow.json
-npm run dev:nodetool -- workflows run workflow.ts
-npm run dev:nodetool -- workflows run <id> --json               # JSON output
+
+# Local database
+npm run dev:nodetool -- feature cli-workflow workflows list --json
+npm run dev:nodetool -- feature cli-workflow workflows get <id> --json
+npm run dev:nodetool -- feature cli-workflow workflows run <workflow_id>
+npm run dev:nodetool -- feature cli-workflow workflows run <id> --json
+
+# Run a JSON or DSL file
+npm run dev:nodetool -- run workflow.json
+npm run dev:nodetool -- run workflow.ts
 
 # Export workflow as TypeScript DSL
 npm run dev:nodetool -- workflows export-dsl <workflow_id>
