@@ -136,7 +136,12 @@
         "adjacent",
         "macos-helpers",
         "npm-package",
-        "installed-app"
+        "installed-app",
+        "dev-build"
+      ],
+      "standaloneDevBuildDirs": [
+        "native/daemon/build-release/server",
+        "native/daemon/build/server"
       ],
       "excludeEphemeralCaches": false,
       "companionAssets": {

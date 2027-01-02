@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 /** The four places a dock group can sit. Editors decide which panels start where. */
 export const DOCK_REGIONS = ["left", "right", "bottom", "viewport"] as const;
 export type DockRegion = typeof DOCK_REGIONS[number];
@@ -12,29 +10,110 @@ export interface DockPanelRegistration {
   readonly defaultRegion: DockRegion;
 }
 
-const panelId = z.string().min(1).max(256);
-const group = z.object({
-  id: panelId,
-  panels: z.array(panelId).min(1).max(512),
-  activePanelId: panelId,
+export interface DockLayoutGroup {
+  id: string;
+  panels: string[];
+  activePanelId: string;
   /** Share of its region's length, relative to the other groups there. Absent means 1. */
-  weight: z.number().finite().min(0.05).max(20).optional()
-}).strict();
-const groups = z.array(group).max(128);
+  weight?: number;
+}
 
-const baseDockLayoutSchema = z.object({
-  version: z.literal(1),
-  regions: z.object({ left: groups, right: groups, bottom: groups, viewport: groups }).strict(),
-  hidden: z.array(panelId).max(512),
-  sizes: z.object({
-    left: z.number().finite().min(100).max(1600),
-    right: z.number().finite().min(100).max(1600),
-    bottom: z.number().finite().min(80).max(1000)
-  }).strict()
-}).strict();
+export interface DockLayout {
+  version: 1;
+  regions: {
+    left: DockLayoutGroup[];
+    right: DockLayoutGroup[];
+    bottom: DockLayoutGroup[];
+    viewport: DockLayoutGroup[];
+  };
+  hidden: string[];
+  sizes: {
+    left: number;
+    right: number;
+    bottom: number;
+  };
+}
 
-export type DockLayout = z.infer<typeof baseDockLayoutSchema>;
-export type DockLayoutGroup = DockLayout["regions"][DockRegion][number];
+export type DockLayoutParseResult<T> =
+  | { readonly success: true; readonly data: T }
+  | { readonly success: false; readonly error: { readonly issues: readonly { readonly message: string }[] } };
+
+export interface DockLayoutSchema<T = DockLayout> {
+  readonly parse: (value: unknown) => T;
+  readonly safeParse: (value: unknown) => DockLayoutParseResult<T>;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasOnlyKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) { return false; }
+  }
+  return true;
+}
+
+function isPanelId(value: unknown): value is string {
+  return typeof value === "string" && value.length >= 1 && value.length <= 256;
+}
+
+function isFiniteInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+}
+
+const GROUP_KEYS = new Set(["id", "panels", "activePanelId", "weight"]);
+const REGION_KEYS = new Set<string>(DOCK_REGIONS);
+const SIZE_KEYS = new Set(["left", "right", "bottom"]);
+const LAYOUT_KEYS = new Set(["version", "regions", "hidden", "sizes"]);
+
+function parseGroup(value: unknown): DockLayoutGroup | null {
+  if (!isPlainRecord(value) || !hasOnlyKeys(value, GROUP_KEYS)) { return null; }
+  if (!isPanelId(value["id"]) || !isPanelId(value["activePanelId"])) { return null; }
+  const panels = value["panels"];
+  if (!Array.isArray(panels) || panels.length < 1 || panels.length > 512 || !panels.every(isPanelId)) { return null; }
+  const weight = value["weight"];
+  if (weight !== undefined && !isFiniteInRange(weight, 0.05, 20)) { return null; }
+  return weight === undefined
+    ? { id: value["id"], panels: [...panels], activePanelId: value["activePanelId"] }
+    : { id: value["id"], panels: [...panels], activePanelId: value["activePanelId"], weight };
+}
+
+function parseGroups(value: unknown): DockLayoutGroup[] | null {
+  if (!Array.isArray(value) || value.length > 128) { return null; }
+  const parsed: DockLayoutGroup[] = [];
+  for (const entry of value) {
+    const g = parseGroup(entry);
+    if (!g) { return null; }
+    parsed.push(g);
+  }
+  return parsed;
+}
+
+function parseBaseDockLayout(value: unknown): DockLayout | null {
+  if (!isPlainRecord(value) || !hasOnlyKeys(value, LAYOUT_KEYS)) { return null; }
+  if (value["version"] !== 1) { return null; }
+  const regions = value["regions"];
+  if (!isPlainRecord(regions) || !hasOnlyKeys(regions, REGION_KEYS)) { return null; }
+  const left = parseGroups(regions["left"]);
+  const right = parseGroups(regions["right"]);
+  const bottom = parseGroups(regions["bottom"]);
+  const viewport = parseGroups(regions["viewport"]);
+  if (!left || !right || !bottom || !viewport) { return null; }
+  const hidden = value["hidden"];
+  if (!Array.isArray(hidden) || hidden.length > 512 || !hidden.every(isPanelId)) { return null; }
+  const sizes = value["sizes"];
+  if (!isPlainRecord(sizes) || !hasOnlyKeys(sizes, SIZE_KEYS)) { return null; }
+  if (!isFiniteInRange(sizes["left"], 100, 1600)
+    || !isFiniteInRange(sizes["right"], 100, 1600)
+    || !isFiniteInRange(sizes["bottom"], 80, 1000)) { return null; }
+  return {
+    version: 1,
+    regions: { left, right, bottom, viewport },
+    hidden: [...hidden],
+    sizes: { left: sizes["left"], right: sizes["right"], bottom: sizes["bottom"] }
+  };
+}
 export type DockLayoutAction =
   | {
     readonly type: "move"; readonly panelId: string; readonly region: DockRegion; readonly groupId: string; readonly index: number;
@@ -65,7 +144,7 @@ export interface DockLayoutConfig {
 }
 
 export interface DockLayoutModel extends DockLayoutConfig {
-  readonly schema: z.ZodType<DockLayout>;
+  readonly schema: DockLayoutSchema<DockLayout>;
   readonly createLayout: (name?: string) => DockLayout;
   readonly hydrate: (value: unknown) => DockLayout;
   readonly registerMissingPanels: (layout: DockLayout, panels: readonly DockPanelRegistration[]) => DockLayout;
@@ -108,31 +187,49 @@ export function sameDockLayout(a: DockLayout, b: DockLayout): boolean {
 export function createDockLayoutModel(config: DockLayoutConfig): DockLayoutModel {
   if (config.presets.length === 0) { throw new Error("A dock needs at least one preset"); }
   const required = new Set(config.requiredPanels);
-  const schema: z.ZodType<DockLayout> = baseDockLayoutSchema.superRefine((layout, context) => {
-    const panelIds = new Set<string>();
-    const groupIds = new Set<string>();
-    for (const region of DOCK_REGIONS) {
-      for (const entry of layout.regions[region]) {
-        if (groupIds.has(entry.id)) { context.addIssue({ code: "custom", message: "Duplicate group placement" }); }
-        groupIds.add(entry.id);
-        if (!entry.panels.includes(entry.activePanelId)) {
-          context.addIssue({ code: "custom", message: "Active panel is outside its group" });
-        }
-        for (const id of entry.panels) {
-          if (panelIds.has(id)) { context.addIssue({ code: "custom", message: "Duplicate panel placement" }); }
-          panelIds.add(id);
+  const schema: DockLayoutSchema<DockLayout> = {
+    safeParse(value): DockLayoutParseResult<DockLayout> {
+      const layout = parseBaseDockLayout(value);
+      if (!layout) {
+        return { success: false, error: { issues: [{ message: "Invalid dock layout" }] } };
+      }
+      const issues: { readonly message: string }[] = [];
+      const panelIds = new Set<string>();
+      const groupIds = new Set<string>();
+      for (const region of DOCK_REGIONS) {
+        for (const entry of layout.regions[region]) {
+          if (groupIds.has(entry.id)) { issues.push({ message: "Duplicate group placement" }); }
+          groupIds.add(entry.id);
+          if (!entry.panels.includes(entry.activePanelId)) {
+            issues.push({ message: "Active panel is outside its group" });
+          }
+          for (const id of entry.panels) {
+            if (panelIds.has(id)) { issues.push({ message: "Duplicate panel placement" }); }
+            panelIds.add(id);
+          }
         }
       }
-    }
-    for (const id of required) {
-      if (!panelIds.has(id) || layout.hidden.includes(id)) {
-        context.addIssue({ code: "custom", message: `The ${id} must remain available` });
+      for (const id of required) {
+        if (!panelIds.has(id) || layout.hidden.includes(id)) {
+          issues.push({ message: `The ${id} must remain available` });
+        }
       }
+      if (new Set(layout.hidden).size !== layout.hidden.length) {
+        issues.push({ message: "Duplicate hidden panel" });
+      }
+      if (issues.length > 0) {
+        return { success: false, error: { issues } };
+      }
+      return { success: true, data: layout };
+    },
+    parse(value): DockLayout {
+      const result = schema.safeParse(value);
+      if (!result.success) {
+        throw new Error(result.error.issues[0]?.message ?? "Invalid dock layout");
+      }
+      return result.data;
     }
-    if (new Set(layout.hidden).size !== layout.hidden.length) {
-      context.addIssue({ code: "custom", message: "Duplicate hidden panel" });
-    }
-  });
+  };
 
   const createLayout = (name: string = config.presets[0] ?? ""): DockLayout => schema.parse(config.createPreset(name));
 

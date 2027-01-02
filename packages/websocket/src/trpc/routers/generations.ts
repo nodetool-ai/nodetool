@@ -2,6 +2,11 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { Prediction, deriveGenerationStatus } from "@nodetool-ai/models";
 import { cancelGenerationForUser } from "@nodetool-ai/agents";
+import { getModelUnitPrice } from "@nodetool-ai/model-pricing";
+import genspendPricingCatalog, { GENSPEND_CURRENCY } from "@nodetool-ai/model-pricing/genspend-catalog";
+import falUnitPricingCatalog from "@nodetool-ai/model-pricing/fal-unit-pricing-catalog";
+import kieUnitPricingCatalog from "@nodetool-ai/model-pricing/kie-unit-pricing-catalog";
+import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 
@@ -141,5 +146,170 @@ export const generationsRouter = router({
       const row = await requireGeneration(ctx.userId, input.id, input.project_id);
       const outcome = await cancelGenerationForUser(row.id, ctx.userId);
       return { id: row.id, outcome: outcome.status };
+    }),
+  estimateCost: protectedProcedure
+    .input(z.object({
+      provider: z.string().min(1),
+      model: z.string().min(1),
+      kind: z.string().optional(),
+      count: z.number().positive().optional(),
+      quantity: z.number().positive().optional(),
+      durationSec: z.number().positive().optional(),
+      resolution: z.string().optional(),
+      width: z.number().positive().optional(),
+      height: z.number().positive().optional(),
+      withAudio: z.boolean().optional(),
+      tier: z.string().optional(),
+      referenceImages: z.number().nonnegative().optional(),
+      referenceVideoSeconds: z.number().nonnegative().optional(),
+      megapixels: z.number().positive().optional(),
+      characters: z.number().nonnegative().optional()
+    }))
+    .output(z.object({
+      estimatedUsd: z.number().nullable(),
+      unitPriceUsd: z.number().nullable(),
+      billingUnit: z.string().nullable(),
+      currency: z.string(),
+      priceSource: z.string().nullable(),
+      breakdown: z.string().nullable(),
+      assumptions: z.array(z.string()),
+      warnings: z.array(z.string()),
+      declinedReason: z.string().nullable()
+    }))
+    .query(({ input }) => {
+      const resolution =
+        input.resolution ??
+        (input.width && input.height ? `${input.width}x${input.height}` : undefined);
+      const megapixels =
+        input.megapixels ??
+        (input.width && input.height ? (input.width * input.height) / 1_000_000 : undefined);
+      const priced = getModelUnitPrice(
+        { provider: input.provider, id: input.model },
+        {
+          resolution,
+          seconds: input.durationSec,
+          withAudio: input.withAudio,
+          tier: input.tier,
+          referenceImages: input.referenceImages,
+          referenceVideoSeconds: input.referenceVideoSeconds,
+          megapixels,
+          characters: input.characters
+        }
+      );
+      if (!priced) {
+        return {
+          estimatedUsd: null,
+          unitPriceUsd: null,
+          billingUnit: null,
+          currency: GENSPEND_CURRENCY,
+          priceSource: null,
+          breakdown: null,
+          assumptions: [],
+          warnings: [],
+          declinedReason: null
+        };
+      }
+      if (priced.declined) {
+        return {
+          estimatedUsd: null,
+          unitPriceUsd: null,
+          billingUnit: priced.billing_unit || null,
+          currency: priced.currency ?? GENSPEND_CURRENCY,
+          priceSource: priced.source ?? null,
+          breakdown: priced.breakdown ?? null,
+          assumptions: priced.assumptions ?? [],
+          warnings: priced.warnings ?? [],
+          declinedReason: priced.declined
+        };
+      }
+      const multiplier = input.count ?? input.quantity ?? 1;
+      const unitPriceUsd = Number.isFinite(priced.unit_price) ? priced.unit_price : null;
+      const estimatedUsd = unitPriceUsd !== null ? unitPriceUsd * multiplier : null;
+      return {
+        estimatedUsd,
+        unitPriceUsd,
+        billingUnit: priced.billing_unit || null,
+        currency: priced.currency ?? GENSPEND_CURRENCY,
+        priceSource: priced.source ?? null,
+        breakdown: priced.breakdown ?? null,
+        assumptions: priced.assumptions ?? [],
+        warnings: priced.warnings ?? [],
+        declinedReason: null
+      };
+    }),
+  listModelPrices: protectedProcedure
+    .input(z.object({
+      providers: z.array(z.string().min(1)).optional()
+    }).optional())
+    .output(z.object({
+      prices: z.array(z.object({
+        provider: z.string(),
+        model: z.string(),
+        unitPriceUsd: z.number(),
+        billingUnit: z.string().nullable(),
+        currency: z.string(),
+        priceSource: z.string().nullable()
+      }))
+    }))
+    .query(({ input }) => {
+      const providerFilter =
+        input?.providers && input.providers.length > 0 ? new Set(input.providers) : null;
+      const seen = new Set<string>();
+      const prices: Array<{
+        provider: string;
+        model: string;
+        unitPriceUsd: number;
+        billingUnit: string | null;
+        currency: string;
+        priceSource: string | null;
+      }> = [];
+
+      const pushEntry = (
+        provider: string,
+        model: string,
+        unitPriceUsd: unknown,
+        billingUnit: unknown,
+        currency: unknown
+      ): void => {
+        if (providerFilter && !providerFilter.has(provider)) return;
+        if (typeof unitPriceUsd !== "number" || !Number.isFinite(unitPriceUsd)) return;
+        const key = `${provider}::${model}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        prices.push({
+          provider,
+          model,
+          unitPriceUsd,
+          billingUnit: typeof billingUnit === "string" && billingUnit.length > 0 ? billingUnit : null,
+          currency: typeof currency === "string" && currency.length > 0 ? currency : GENSPEND_CURRENCY,
+          priceSource: "bundle"
+        });
+      };
+
+      for (const [key, entry] of Object.entries(genspendPricingCatalog.prices)) {
+        const sep = key.indexOf(":");
+        if (sep <= 0) continue;
+        const provider = key.slice(0, sep);
+        const model = key.slice(sep + 1);
+        pushEntry(provider, model, entry.unit_price, entry.billing_unit, GENSPEND_CURRENCY);
+      }
+
+      if (!providerFilter || providerFilter.has(PROVIDER_IDS.FAL_AI)) {
+        const falPrices = falUnitPricingCatalog.prices ?? {};
+        for (const [model, entry] of Object.entries(falPrices)) {
+          const row = entry as { unit_price?: unknown; billing_unit?: unknown; currency?: unknown };
+          pushEntry(PROVIDER_IDS.FAL_AI, model, row.unit_price, row.billing_unit, row.currency);
+        }
+      }
+
+      if (!providerFilter || providerFilter.has(PROVIDER_IDS.KIE)) {
+        const kiePrices = kieUnitPricingCatalog.prices ?? {};
+        for (const [model, entry] of Object.entries(kiePrices)) {
+          const row = entry as { usd_price?: unknown; billing_unit?: unknown };
+          pushEntry(PROVIDER_IDS.KIE, model, row.usd_price, row.billing_unit, GENSPEND_CURRENCY);
+        }
+      }
+
+      return { prices };
     })
 });

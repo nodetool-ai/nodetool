@@ -1314,4 +1314,84 @@ describe("ASTRA2-14: readConfiguredUserIdsReadOnly", () => {
       reason: "invalid_path"
     });
   });
+
+  it("discovers nodetool-daemon in source-checkout build-release/server and build/server, preferring build-release", () => {
+    const repoRoot = "/workspace/nodetool";
+    const moduleDir = `${repoRoot}/packages/daemon-client/dist`;
+    const releaseBin = `${repoRoot}/native/daemon/build-release/server/nodetool-daemon`;
+    const debugBin = `${repoRoot}/native/daemon/build/server/nodetool-daemon`;
+    const manifestJson = JSON.stringify({
+      name: "nodetool",
+      workspaces: ["packages/native-services", "packages/daemon-client"]
+    });
+
+    const files = new Set<string>([
+      `${repoRoot}/package.json`,
+      releaseBin,
+      `${repoRoot}/native/daemon/build-release/server/nodetool-migrate`,
+      `${repoRoot}/native/daemon/build-release/server/modules/descriptors.json`,
+      `${repoRoot}/native/daemon/build-release/server/modules/migrate.bin`,
+      debugBin,
+      `${repoRoot}/native/daemon/build/server/nodetool-migrate`,
+      `${repoRoot}/native/daemon/build/server/modules/descriptors.json`,
+      `${repoRoot}/native/daemon/build/server/modules/migrate.bin`
+    ]);
+    const dirs = new Set<string>([`${repoRoot}/native/daemon`]);
+
+    const resolvedRelease = resolveService("nodetool-daemon", {
+      platform: "darwin",
+      arch: "arm64",
+      execPath: "/nonexistent/node",
+      env: {},
+      home: "",
+      moduleDir,
+      resolvePackageDir: () => null,
+      isFile: (p) => files.has(p),
+      isDirectory: (p) => dirs.has(p),
+      isExecutable: (p) => files.has(p),
+      readFile: (p) => (p === `${repoRoot}/package.json` ? manifestJson : "{}")
+    });
+    expect(resolvedRelease).toMatchObject({
+      status: "found",
+      source: "dev-build",
+      executable: releaseBin
+    });
+
+    // Falls back to build/server when build-release/server is absent
+    files.delete(releaseBin);
+    const resolvedDebug = resolveService("nodetool-daemon", {
+      platform: "darwin",
+      arch: "arm64",
+      execPath: "/nonexistent/node",
+      env: {},
+      home: "",
+      moduleDir,
+      resolvePackageDir: () => null,
+      isFile: (p) => files.has(p),
+      isDirectory: (p) => dirs.has(p),
+      isExecutable: (p) => files.has(p),
+      readFile: (p) => (p === `${repoRoot}/package.json` ? manifestJson : "{}")
+    });
+    expect(resolvedDebug).toMatchObject({
+      status: "found",
+      source: "dev-build",
+      executable: debugBin
+    });
+
+    // Never walks out of node_modules
+    const fromNodeModules = resolveService("nodetool-daemon", {
+      platform: "darwin",
+      arch: "arm64",
+      execPath: "/nonexistent/node",
+      env: {},
+      home: "",
+      moduleDir: `${repoRoot}/node_modules/@nodetool-ai/daemon-client/dist`,
+      resolvePackageDir: () => null,
+      isFile: (p) => files.has(p),
+      isDirectory: (p) => dirs.has(p),
+      isExecutable: (p) => files.has(p),
+      readFile: (p) => (p === `${repoRoot}/package.json` ? manifestJson : "{}")
+    });
+    expect(fromNodeModules.status).toBe("unavailable");
+  });
 });

@@ -592,4 +592,126 @@ describe("@nodetool-ai/native-services/backend-selection", () => {
       )
     ).toEqual({ backend: "sqlite", reason: "multi_tenant_api_users" });
   });
+
+  it("selects daemon when a live daemon is already running in single-user local mode, preserving all exclusions", () => {
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          hasDaemonBinary: false,
+          hasLiveDaemon: true
+        })
+      )
+    ).toEqual({ backend: "daemon", reason: "live_daemon_running" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          hasDaemonBinary: false,
+          hasLiveDaemon: () => true
+        })
+      )
+    ).toEqual({ backend: "daemon", reason: "live_daemon_running" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          hasDaemonBinary: false,
+          hasLiveDaemon: false
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "daemon_binary_unavailable" });
+
+    const mustNotProbe = (): boolean => {
+      throw new Error("hasLiveDaemon must not be evaluated when another rule already decided");
+    };
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          postgresDatabaseUrl: "postgresql://localhost/nodetool",
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "postgres", reason: "postgres_configured" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          sqliteTransient: true,
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "transient_sqlite" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          supabaseMode: true,
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_supabase" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          oidcMode: true,
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_oidc" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          enforceAuth: true,
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_auth_enforced" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          apiUserIds: ["1", "2"],
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "multi_tenant_api_users" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          daemonEnv: "0",
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "sqlite", reason: "daemon_disabled_by_env" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          configuredUsersStatus: "unknown",
+          hasDaemonBinary: false,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "unknown", reason: "configured_users_unknown" });
+
+    expect(
+      selectServerDatabaseBackend(
+        makeServerInput({
+          hasDaemonBinary: true,
+          hasLiveDaemon: mustNotProbe
+        })
+      )
+    ).toEqual({ backend: "daemon", reason: "daemon_binary_available" });
+  });
 });
