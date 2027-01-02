@@ -65,7 +65,7 @@ int storedStart(const std::string& body) {
 class TimedReceiver final : public host::Receiver {
 public:
     void post(std::function<void()> fn) override {
-        QMetaObject::invokeMethod(qApp, [this, fn = std::move(fn)] {  // the test keeps this receiver alive past its loop
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [this, fn = std::move(fn)] {  // the test keeps this receiver alive past its loop
             QElapsedTimer clock;
             clock.start();
             fn();

@@ -1198,7 +1198,7 @@ void testConcurrentShutdownAndWatchdogRace() {
     racingConnect = callOp(host, "python:connect", Json::object());
   });
   for (int i = 0; i < 6; ++i) {
-    threads.emplace_back([&]() {
+    threads.emplace_back([&, i]() {
       while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
       if (i % 2 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(15));
       shutdown();

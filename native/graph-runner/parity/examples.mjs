@@ -99,7 +99,18 @@ function sandboxed(command, args, env, options = {}) {
   }
   return spawn(
     "/usr/bin/unshare",
-    ["-rn", "/usr/bin/env", "-i", ...pairs, "/bin/sh", "-c", 'ip link set lo up && exec "$@"', "sh", command, ...args],
+    [
+      "-rn",
+      "/usr/bin/env",
+      "-i",
+      ...pairs,
+      "/bin/sh",
+      "-c",
+      'for p in /usr/sbin/ip /sbin/ip /usr/bin/ip; do if [ -x "$p" ]; then "$p" link set lo up; break; fi; done; exec "$@"',
+      "sh",
+      command,
+      ...args,
+    ],
     { env: {}, ...options }
   );
 }

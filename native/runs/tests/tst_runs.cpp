@@ -56,10 +56,8 @@ namespace {
 class QueueReceiver final : public Receiver {
 public:
     void post(std::function<void()> fn) override {
-        {
-            std::lock_guard lock(m_mutex);
-            m_queue.push_back(std::move(fn));
-        }
+        std::lock_guard lock(m_mutex);
+        m_queue.push_back(std::move(fn));
         m_cv.notify_all();
     }
     // Runs queued functions until `done` or the timeout. Returns done().
