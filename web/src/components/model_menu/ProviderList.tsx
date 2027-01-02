@@ -110,6 +110,7 @@ import featherlessColorIcon from "../../icons/providers/featherless-color.svg";
 import voyageColorIcon from "../../icons/providers/voyage-color.svg";
 import zaiIcon from "../../icons/providers/zai.svg";
 import gmiIcon from "../../icons/gmi.svg";
+import aiapiNetworkIcon from "../../icons/aiapi-network.svg";
 
 // Chinese providers
 import alibabacloudColorIcon from "../../icons/providers/alibabacloud-color.svg";
@@ -193,6 +194,7 @@ const providerIconMap: Record<string, string> = {
   "stable-diffusion": stabilityColorIcon,
   cerebras: cerebrasColorIcon,
   gmi: gmiIcon,
+  aiapi_network: aiapiNetworkIcon,
   moonshot: moonshotIcon,
   novita: novitaColorIcon,
   sambanova: sambanovaColorIcon,

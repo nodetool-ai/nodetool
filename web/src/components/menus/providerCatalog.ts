@@ -45,6 +45,7 @@ import assetfeedIcon from "../../icons/providers/assetfeed.svg";
 import voyageColorIcon from "../../icons/providers/voyage-color.svg";
 import evolinkIcon from "../../icons/evolink.svg";
 import gmiIcon from "../../icons/gmi.svg";
+import aiapiNetworkIcon from "../../icons/aiapi-network.svg";
 import metaColorIcon from "../../icons/providers/meta-color.svg";
 import azureColorIcon from "../../icons/providers/azure-color.svg";
 import bedrockColorIcon from "../../icons/providers/bedrock-color.svg";
@@ -999,6 +1000,16 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "gateways",
     makes: ["chat"],
     docsUrl: "https://sidehop.com/docs/"
+  },
+  {
+    key: "AIAPI_NETWORK_API_KEY",
+    providerId: PROVIDER_IDS.AIAPI_NETWORK,
+    name: "AI API (aiapi.network)",
+    description: "Claude, GPT, Gemini and other chat models on one key through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://docs.aiapi.network",
+    icon: aiapiNetworkIcon
   },
   {
     key: "SERPAPI_API_KEY",

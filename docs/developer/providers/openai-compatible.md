@@ -5,9 +5,9 @@ description: "How to add a new OpenAI-compatible cloud provider (Groq, Mistral, 
 ---
 
 These providers share one implementation pattern:
-**Groq**, **Mistral**, **DeepSeek**, **Moonshot (Kimi)**, **Cerebras**, **Alibaba Cloud (Qwen)**, **Cohere**, **OpenRouter**, **Requesty**, **Opper**, **API Route**, **Cheaper Inference**, **Runcrate**, **Standard Compute**, **MartLLM**, **Morse**, **Atlara**, **bf16.ai**, **Kunavo**, **TrustedRouter**, **AIGROW**, and **Sidehop**.
+**Groq**, **Mistral**, **DeepSeek**, **Moonshot (Kimi)**, **Cerebras**, **Alibaba Cloud (Qwen)**, **Cohere**, **OpenRouter**, **Requesty**, **Opper**, **API Route**, **Cheaper Inference**, **Runcrate**, **Standard Compute**, **MartLLM**, **Morse**, **Atlara**, **bf16.ai**, **Kunavo**, **TrustedRouter**, **AIGROW**, **Sidehop**, and **AI API (aiapi.network)**.
 
-> **Runs:** cloud. **Needs:** one key per provider, for example `GROQ_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY` (Moonshot), `CEREBRAS_API_KEY`, `DASHSCOPE_API_KEY` (Alibaba Cloud), `COHERE_API_KEY`, `OPENROUTER_API_KEY`, `REQUESTY_API_KEY`, `OPPER_API_KEY`, `API_ROUTE_API_KEY`, `CHEAPER_INFERENCE_API_KEY`, `RUNCRATE_API_KEY`, `STANDARDCOMPUTE_API_KEY`, `UBERLLM_API_KEY`, `MORSE_API_KEY`, `ATLARA_API_KEY`, `BF16_API_KEY`, `KUNAVO_API_KEY`, `TRUSTEDROUTER_API_KEY`, `AIGROW_API_KEY`, `SIDEHOP_API_KEY`. Each provider's `requiredSecrets()` names its key.
+> **Runs:** cloud. **Needs:** one key per provider, for example `GROQ_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY` (Moonshot), `CEREBRAS_API_KEY`, `DASHSCOPE_API_KEY` (Alibaba Cloud), `COHERE_API_KEY`, `OPENROUTER_API_KEY`, `REQUESTY_API_KEY`, `OPPER_API_KEY`, `API_ROUTE_API_KEY`, `CHEAPER_INFERENCE_API_KEY`, `RUNCRATE_API_KEY`, `STANDARDCOMPUTE_API_KEY`, `UBERLLM_API_KEY`, `MORSE_API_KEY`, `ATLARA_API_KEY`, `BF16_API_KEY`, `KUNAVO_API_KEY`, `TRUSTEDROUTER_API_KEY`, `AIGROW_API_KEY`, `SIDEHOP_API_KEY`, `AIAPI_NETWORK_API_KEY`. Each provider's `requiredSecrets()` names its key.
 {: .callout-note}
 
 ## No code needed: add an endpoint from Settings
@@ -204,6 +204,7 @@ Groq, Mistral, Cerebras, Moonshot, and Alibaba Cloud follow this pattern. Differ
 - **TrustedRouter** reads `/models` once and keeps the rows whose `trustedrouter.supports_chat` is `true`, falling back to the shared `classifyListedModel` helper for a row without that field. It reads `supported_parameters` per model, and only a listed model without `tools` disables tools. `getContextWindow` answers the row's `context_length`, and the picker shows `name` when present. Requests carry `HTTP-Referer` and `X-Title`, like OpenRouter's.
 - **AIGROW** reads `/models` once and keeps the rows the shared `classifyListedModel` helper judges to be language models, using `architecture.output_modalities`. Tool support reads `supported_parameters`, `getContextWindow` answers `context_length`, and the picker shows `name` when present.
 - **Sidehop** reads `/models` once and keeps the rows served on `/v1/chat/completions`, dropping the decisions model. A row whose `supported_parameters` lacks `tools` disables tools for that model. `getContextWindow` answers `context_length`, and the picker shows the model id.
+- **AI API (aiapi.network)** reads `/models` once and keeps the rows whose `type` is `text`, dropping image, video, audio and embedding models. A row whose `features` lacks `tools` disables tools for that model, and a row without `features` keeps them on. `getContextWindow` answers `context_length`, and the picker shows `name` when present.
 
 ## Add a brand-new OpenAI-compatible provider
 
@@ -271,7 +272,7 @@ A new upstream chat model appears in the model picker on the next call to `getAv
 
 ### Tool-support overrides
 
-`hasToolSupport(model: string)` controls whether the UI offers tool/function calling for a given model. Groq, Mistral, Cerebras, DeepSeek, Moonshot, and Cheaper Inference return `true` unconditionally. API Route does not override it and inherits `OpenAIProvider`, which returns `false` for ids starting with `o1` or `o3`. OpenRouter, Alibaba Cloud, Requesty, Opper, Runcrate, Standard Compute, MartLLM, Morse, Atlara, bf16.ai, Kunavo, TrustedRouter, AIGROW, and Sidehop decide per model. OpenRouter checks the model id:
+`hasToolSupport(model: string)` controls whether the UI offers tool/function calling for a given model. Groq, Mistral, Cerebras, DeepSeek, Moonshot, and Cheaper Inference return `true` unconditionally. API Route does not override it and inherits `OpenAIProvider`, which returns `false` for ids starting with `o1` or `o3`. OpenRouter, Alibaba Cloud, Requesty, Opper, Runcrate, Standard Compute, MartLLM, Morse, Atlara, bf16.ai, Kunavo, TrustedRouter, AIGROW, Sidehop, and AI API (aiapi.network) decide per model. OpenRouter checks the model id:
 
 ```ts
 // packages/runtime/src/providers/openrouter-provider.ts

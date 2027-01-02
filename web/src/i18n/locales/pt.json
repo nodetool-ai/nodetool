@@ -9643,6 +9643,10 @@
           "button": "Obtenha a chave da API Sidehop",
           "tooltip": "Acesse a plataforma Sidehop para obter sua chave API"
         },
+        "AIAPI_NETWORK_API_KEY": {
+          "button": "Obtenha a chave da AI API (aiapi.network)",
+          "tooltip": "Acesse a plataforma AI API (aiapi.network) para obter sua chave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtenha a chave de rota da API",
           "tooltip": "Vá para a página de chaves da API Route API"

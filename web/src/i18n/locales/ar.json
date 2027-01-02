@@ -10070,6 +10070,10 @@
           "button": "احصل على مفتاح Sidehop API",
           "tooltip": "انتقل إلى صفحة مفاتيح Sidehop API"
         },
+        "AIAPI_NETWORK_API_KEY": {
+          "button": "احصل على مفتاح AI API (aiapi.network)",
+          "tooltip": "انتقل إلى صفحة مفاتيح AI API (aiapi.network)"
+        },
         "HF_TOKEN": {
           "button": "احصل على Hugging Face token",
           "tooltip": "انتقل إلى صفحة Hugging Face tokens."

@@ -59,6 +59,10 @@ describe("providerDisplay", () => {
       expect(getProviderUrl("aigrow")).toBe("https://aigrow.gg");
       expect(getProviderDisplayName("sidehop")).toBe("Sidehop");
       expect(getProviderUrl("sidehop")).toBe("https://sidehop.com/");
+      expect(getProviderDisplayName("aiapi_network")).toBe(
+        "AI API (aiapi.network)"
+      );
+      expect(getProviderUrl("aiapi_network")).toBe("https://aiapi.network");
       expect(getProviderDisplayName(undefined)).toBe("");
     });
 

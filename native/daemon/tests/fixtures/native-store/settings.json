@@ -998,6 +998,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "AIAPI_NETWORK_API_KEY",
+                  "group": "AI API (aiapi.network)",
+                  "description": "AI API (aiapi.network) key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aiapi.network/keys",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "ANTHROPIC_API_KEY",
                   "group": "Anthropic",
                   "description": "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys",
@@ -2777,6 +2786,15 @@
                   "env_var": "SIDEHOP_API_KEY",
                   "group": "Sidehop",
                   "description": "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "AIAPI_NETWORK_API_KEY",
+                  "group": "AI API (aiapi.network)",
+                  "description": "AI API (aiapi.network) key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aiapi.network/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4644,6 +4662,15 @@
                   "env_var": "SIDEHOP_API_KEY",
                   "group": "Sidehop",
                   "description": "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "AIAPI_NETWORK_API_KEY",
+                  "group": "AI API (aiapi.network)",
+                  "description": "AI API (aiapi.network) key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aiapi.network/keys",
                   "enum": null,
                   "value": null,
                   "is_secret": true
