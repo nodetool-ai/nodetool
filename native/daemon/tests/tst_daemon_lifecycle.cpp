@@ -840,10 +840,14 @@ void schedulerTriggerUnitValidation() {
     // 2. Relative and whitespace-padded runner/guest overrides MUST be rejected even when CWD has a complete unit.
     struct CwdGuard {
         fs::path prev = fs::current_path();
-        ~CwdGuard() {
+        bool active = true;
+        void restore() {
+            if (!active) return;
+            active = false;
             std::error_code ec;
             fs::current_path(prev, ec);
         }
+        ~CwdGuard() { restore(); }
     } cwdGuard;
     fs::current_path(completeDir);
 
@@ -891,6 +895,7 @@ void schedulerTriggerUnitValidation() {
             "ASTRA2-7: validated absolute NODETOOL_GUEST_BUNDLE with custom.assets/ succeeds");
 
     guard.clear("NODETOOL_GUEST_BUNDLE");
+    cwdGuard.restore();
     fs::remove_all(root);
 }
 

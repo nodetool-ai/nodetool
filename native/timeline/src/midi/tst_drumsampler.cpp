@@ -650,8 +650,20 @@ private slots:
         std::fprintf(stderr, "DRUM1 CPU benchmark: 64 voices x 512 frames = %.4f ms/block (%.2f%% of %.2f ms RT budget)\n",
                      perBlockMs, 100.0 * perBlockMs / budgetMs, budgetMs);
 
-        // Must be well under real time (<= 25% of RT budget even in unoptimized builds).
-        QVERIFY2(perBlockMs < budgetMs * 0.25,
+        // Must be well under real time (<= 25% of RT budget even in unoptimized builds;
+        // relaxed under sanitizers where instrumentation adds ~2-3x overhead).
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_UNDEFINED__)
+        constexpr double kMaxBudgetFraction = 0.75;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+        constexpr double kMaxBudgetFraction = 0.75;
+#else
+        constexpr double kMaxBudgetFraction = 0.25;
+#endif
+#else
+        constexpr double kMaxBudgetFraction = 0.25;
+#endif
+        QVERIFY2(perBlockMs < budgetMs * kMaxBudgetFraction,
                  qPrintable(QString("Too slow: %1 ms vs %2 ms budget").arg(perBlockMs).arg(budgetMs)));
         QVERIFY(peakAbs(stereo, 0, kBlockFrames) > 0.01f);
     }

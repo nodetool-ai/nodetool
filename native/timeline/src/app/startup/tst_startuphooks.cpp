@@ -187,7 +187,9 @@ private slots:
     // The saver keeps the envelope of a timeline file, not its `document`:
     // every save writes the current document in its place.
     void timelineFileSaverKeepsNoDocument() {
-        QVERIFY(nt::test::heapProbeAvailable());
+        if (!nt::test::heapProbeAvailable()) {
+            QSKIP("Heap probe unavailable under sanitizer");
+        }
         QTemporaryDir dir;
         const auto path = dir.filePath("large.timeline.json");
         constexpr qsizetype kPayload = 32 * 1024 * 1024;

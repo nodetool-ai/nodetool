@@ -743,15 +743,22 @@ if(PROJECT_IS_TOP_LEVEL)
   include(unittests/canvas.cmake)
   include(unittests/webassembly.cmake)
 
-  # A TSan build runs the guest about ten times slower (a bundle load takes
-  # about 35 s), so each test's TIMEOUT is scaled. ctest's --timeout does not
-  # override a test's own TIMEOUT property.
+  # Sanitizer builds run the guest significantly slower (a bundle load takes
+  # ~25 s under ASan and ~35 s under TSan), so each test's TIMEOUT is scaled.
+  # ctest's --timeout does not override a test's own TIMEOUT property.
   if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+    set(_gr_timeout_scale 4)
+  elseif(CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+    set(_gr_timeout_scale 2)
+  else()
+    set(_gr_timeout_scale 1)
+  endif()
+  if(_gr_timeout_scale GREATER 1)
     get_property(_gr_tests DIRECTORY PROPERTY TESTS)
     foreach(_gr_test IN LISTS _gr_tests)
       get_test_property(${_gr_test} TIMEOUT _gr_timeout)
       if(_gr_timeout)
-        math(EXPR _gr_timeout "${_gr_timeout} * 4")
+        math(EXPR _gr_timeout "${_gr_timeout} * ${_gr_timeout_scale}")
         set_tests_properties(${_gr_test} PROPERTIES TIMEOUT ${_gr_timeout})
       endif()
     endforeach()

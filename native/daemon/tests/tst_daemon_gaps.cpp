@@ -133,7 +133,9 @@ void importHappyPath() {
     const std::string handle = staged.at("handle");
     watch.attach(*client, "asset", handle);
     require(staged.at("assetId") == handle, "the staged asset id is the handle");
-    require(fs::path(staged.at("path").get<std::string>()).parent_path() == f.folder() / ".nodetool" / "staging", "the staging folder");
+    std::error_code eqEc;
+    require(fs::equivalent(fs::path(staged.at("path").get<std::string>()).parent_path(), f.folder() / ".nodetool" / "staging", eqEc) && !eqEc,
+            "the staging folder");
     const auto first = okValue(client->call("assets.import", {{"handle", handle}, {"metadata", {{"origin", "test"}}}}).wait(), "assets.import");
     require(first.result.at("replayed") == false, "the first import is not a replay");
     const Json row = payloadOf(first);

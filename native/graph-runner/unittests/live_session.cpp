@@ -39,6 +39,27 @@ void require(bool cond, const std::string& msg) {
   }
 }
 
+// Wait for at least `quantaDelta` audio/control quanta to complete, then at
+// least `frameDelta` render frames to start and finish afterward. This ensures
+// a preceding setParam() or slot update has been applied before sampling pixels
+// even under slow sanitizer / software-GPU builds (TSan + Lavapipe).
+bool waitForRenderSync(gr::LiveSession& session, uint64_t frameDelta = 2, uint64_t quantaDelta = 2,
+                       int timeoutMs = 5000) {
+  const auto deadline = Clock::now() + std::chrono::milliseconds(timeoutMs);
+  if (quantaDelta > 0) {
+    const uint64_t targetQuanta = session.stats().quanta + quantaDelta;
+    while (session.stats().quanta < targetQuanta && Clock::now() < deadline) {
+      std::this_thread::sleep_for(10ms);
+    }
+    if (session.stats().quanta < targetQuanta) return false;
+  }
+  const uint64_t targetFrames = session.stats().framesRendered + frameDelta;
+  while (session.stats().framesRendered < targetFrames && Clock::now() < deadline) {
+    std::this_thread::sleep_for(10ms);
+  }
+  return session.stats().framesRendered >= targetFrames;
+}
+
 // Live descriptors for the test graph nodes (matches WP17 descriptor schema).
 Json testLiveDescriptors() {
   return Json{
@@ -435,7 +456,7 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
 
   // Capture rendered frame with invert amount = 0.0 -> should see batch image [220, 40, 20]!
   session->setParam("level", "value", "0.0");
-  std::this_thread::sleep_for(80ms);
+  require(waitForRenderSync(*session), "Timed out waiting for rendered frame after level=0.0");
   std::vector<uint8_t> frame0;
   uint32_t fw = 0, fh = 0;
   require(session->readLastFrameRgba(frame0, fw, fh), "readLastFrameRgba failed for amount=0");
@@ -447,7 +468,7 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
 
   // Move shared scalar to 1.0 -> invert shader flips [220, 40, 20] -> ~[35, 215, 235] AND raises audio gain!
   session->setParam("level", "value", "1.0");
-  std::this_thread::sleep_for(120ms);
+  require(waitForRenderSync(*session), "Timed out waiting for rendered frame after level=1.0");
   std::vector<uint8_t> frame1;
   require(session->readLastFrameRgba(frame1, fw, fh), "readLastFrameRgba failed for amount=1");
   std::cout << "  Rendered pixel at amount=1.0: R=" << int(frame1[0]) << " G=" << int(frame1[1])
@@ -461,7 +482,7 @@ void testSlowBatchAndSharedControl(gr::GraphRunner& runner, const std::string& c
   session->update(makeSlowBatchMixedGraph(30, 20, 230, 40, 0.0, 660.0).dump());
   require(session->waitForSlotVersion(slotId, 2, 5000), "Dirty batch edit did not update slot version to 2");
   require(session->stats().batchRunsStarted == 2, "Dirty batch edit must trigger batch run #2");
-  std::this_thread::sleep_for(80ms);
+  require(waitForRenderSync(*session), "Timed out waiting for rendered frame after dirty batch update");
   std::vector<uint8_t> frame2;
   require(session->readLastFrameRgba(frame2, fw, fh), "readLastFrameRgba failed after dirty batch update");
   std::cout << "  Rendered pixel after dirty batch edit: R=" << int(frame2[0]) << " G=" << int(frame2[1])
@@ -565,7 +586,7 @@ void testBatchGpuTextureSurvivesRelease(gr::GraphRunner& runner, const std::stri
           "Detached GPU texture must be accounted in sessionTextureBytes");
 
   // Render AFTER releaseRunResources ran and confirm detached GPU texture pixels are intact!
-  std::this_thread::sleep_for(60ms);
+  require(waitForRenderSync(*session, 2, 0), "Timed out waiting for rendered frame after releaseRunResources");
   std::vector<uint8_t> rgba;
   uint32_t w = 0, h = 0;
   require(session->readLastFrameRgba(rgba, w, h), "readLastFrameRgba failed after releaseRunResources");

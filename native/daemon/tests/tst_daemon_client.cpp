@@ -5714,10 +5714,14 @@ void nativeSuccessorValidation() {
     // chdir into validDir so relative paths ("./nodetool-daemon", "nodetool-daemon") WOULD exist in CWD!
     struct CwdGuard {
         fs::path prev = fs::current_path();
-        ~CwdGuard() {
+        bool active = true;
+        void restore() {
+            if (!active) return;
+            active = false;
             std::error_code ec;
             fs::current_path(prev, ec);
         }
+        ~CwdGuard() { restore(); }
     } cwdGuard;
     fs::current_path(validDir);
 
@@ -5860,6 +5864,7 @@ void nativeSuccessorValidation() {
     }
 #endif
 
+    cwdGuard.restore();
     fs::remove_all(root);
 }
 

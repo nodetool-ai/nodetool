@@ -279,7 +279,7 @@ inline std::string timelineDocJson(const std::string& label, std::size_t filler 
 inline std::string nextTimestamp(const std::string& base) {
     static std::atomic<std::uint64_t> counter{1};
     const std::uint64_t n = counter.fetch_add(1, std::memory_order_relaxed);
-    // Format as 2027-01-01T00:00:00.000Z + n milliseconds (always > 2026 fixture timestamps).
+    // Format as 2099-01-01T00:00:00.000Z + n milliseconds (always > current fixture timestamps).
     const std::uint64_t sec = n / 1000U;
     const std::uint64_t ms = n % 1000U;
     const std::uint64_t mins = sec / 60U;
@@ -287,7 +287,7 @@ inline std::string nextTimestamp(const std::string& base) {
     const std::uint64_t hrs = mins / 60U;
     const std::uint64_t remMin = mins % 60U;
     char buf[40];
-    std::snprintf(buf, sizeof(buf), "2027-01-01T%02llu:%02llu:%02llu.%03lluZ",
+    std::snprintf(buf, sizeof(buf), "2099-01-01T%02llu:%02llu:%02llu.%03lluZ",
                   static_cast<unsigned long long>(hrs % 24U),
                   static_cast<unsigned long long>(remMin),
                   static_cast<unsigned long long>(remSec),

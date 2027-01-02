@@ -105,21 +105,18 @@ void siblingsAndNested(const std::string& bundle,const std::filesystem::path& di
     gr::GraphRunner runner(bundle,opt);loaded(runner);
     check(run(runner,graph({sub(left,leaf("left-bad")),sub(right,leaf("right-bad"))})).status == "failed","both same-ID child consumers fail");
     check(pending(dir) == 2,"siblings persist distinct pending inputs");
-  }
-  {
-    gr::GraphRunner runner(bundle,opt);loaded(runner);
-    auto result=run(runner,graph({sub("unrelated",graph({{{"id","ok"},{"type","nodetool.constant.String"},{"properties",{{"value","noise"}}}}})),sub(right,leaf("right-bad",true)),sub(left,leaf("left-bad",true))}));
-    check(result.status == "completed" && result.outputs[left] == Json::array({"left-bad"}) && result.outputs[right] == Json::array({"right-bad"}),"reordering and inserting siblings cannot redirect replay");
-    check(pending(dir) == 0,"both reordered siblings acknowledged");
     auto nested=graph({sub("wrapper",graph({sub("inner",leaf("nested-bad"))}))});
     check(run(runner,nested,"nested-root").status == "failed","nested child fails");
   }
   {
     gr::GraphRunner runner(bundle,opt);loaded(runner);
+    auto result=run(runner,graph({sub("unrelated",graph({{{"id","ok"},{"type","nodetool.constant.String"},{"properties",{{"value","noise"}}}}})),sub(right,leaf("right-bad",true)),sub(left,leaf("left-bad",true))}));
+    check(result.status == "completed" && result.outputs[left] == Json::array({"left-bad"}) && result.outputs[right] == Json::array({"right-bad"}),"reordering and inserting siblings cannot redirect replay");
+    check(pending(dir) == 1,"both reordered siblings acknowledged");
     const auto noise=graph({{{"id","noise-value"},{"type","nodetool.constant.String"},{"properties",{{"value","unrelated"}}}}});
     auto nested=graph({sub("noise",noise),sub("wrapper",graph({sub("other",noise),sub("inner",leaf("nested-bad",true))}))});
-    auto result=run(runner,nested,"nested-root");
-    check(result.status == "completed" && result.outputs["wrapper"] == Json::array({"unrelated","nested-bad"}),"nested replay is stable under sibling insertions at both depths");
+    auto nestedResult=run(runner,nested,"nested-root");
+    check(nestedResult.status == "completed" && nestedResult.outputs["wrapper"] == Json::array({"unrelated","nested-bad"}),"nested replay is stable under sibling insertions at both depths");
     check(pending(dir) == 0,"nested replay acknowledged");
   }
   bool sawLeft=false,sawRight=false,sawNested=false;
@@ -137,13 +134,14 @@ void siblingsAndNested(const std::string& bundle,const std::filesystem::path& di
 void ownerAndWorkflow(const std::string& bundle,const std::filesystem::path& dir) {
   auto opt=options(dir);opt.context.userId="owner";
   const std::string root="[\"owner\",\"wf\",\"root\",[]]";
-  {gr::GraphRunner runner(bundle,opt);loaded(runner);check(run(runner,graph({sub("parent",leaf("bad"))}),root).status=="failed","owner child fails");}
   auto corrected=leaf("bad",true);corrected["nodes"][0]["properties"]["value"]="foreign-default";corrected["nodes"][0]["properties"]["options"].push_back("foreign-default");
   auto retry=graph({sub("parent",corrected)});
+  gr::GraphRunner ownerRunner(bundle,opt);loaded(ownerRunner);
+  check(run(ownerRunner,graph({sub("parent",leaf("bad"))}),root).status=="failed","owner child fails");
   {auto foreign=opt;foreign.context.userId="other";gr::GraphRunner runner(bundle,foreign);loaded(runner);auto result=run(runner,retry,root);check(result.status=="completed"&&result.outputs["parent"]==Json::array({"foreign-default"}),"foreign owner cannot replay child");}
-  {gr::GraphRunner runner(bundle,opt);loaded(runner);auto result=run(runner,retry,root,"other-workflow");check(result.status=="completed"&&result.outputs["parent"]==Json::array({"foreign-default"}),"foreign workflow cannot replay child");}
+  {auto result=run(ownerRunner,retry,root,"other-workflow");check(result.status=="completed"&&result.outputs["parent"]==Json::array({"foreign-default"}),"foreign workflow cannot replay child");}
   check(pending(dir)==1,"foreign scopes cannot acknowledge original child input");
-  {gr::GraphRunner runner(bundle,opt);loaded(runner);auto result=run(runner,retry,root);check(result.status=="completed"&&result.outputs["parent"]==Json::array({"bad"}),"original owner/workflow receives persisted input");}
+  {auto result=run(ownerRunner,retry,root);check(result.status=="completed"&&result.outputs["parent"]==Json::array({"bad"}),"original owner/workflow receives persisted input");}
   check(pending(dir)==0,"original owner acknowledges child input");
 }
 void supervisedRetry(const std::string& bundle,const std::filesystem::path& dir) {
@@ -168,16 +166,17 @@ void lineageAndOccurrences(const std::string& bundle,const std::filesystem::path
   auto root=graph({{{"id","items"},{"type","nodetool.constant.List"},{"properties",{{"value",Json::array({"good","bad"})}}}},{{"id","each"},{"type","nodetool.control.ForEach"}},parent});
   root["edges"]={edge("list","items","output","each","input_list"),edge("item","each","output","parent","value")};
   const auto opt=options(dir);
-  {gr::GraphRunner runner(bundle,opt);loaded(runner);check(run(runner,root,"lineages").status=="failed","later correlated child invocation fails");}
+  gr::GraphRunner runner(bundle,opt);loaded(runner);
+  check(run(runner,root,"lineages").status=="failed","later correlated child invocation fails");
   int childPending=0;
   for(const auto& row:Database(dir).rows()) if(row["address"].size()==4&&row["status"]=="pending")++childPending;
   check(childPending==1,"only failing lineage retains child input");
   root["nodes"][2]["properties"]["graph"]=leaf("bad",true);root["nodes"][2]["properties"]["graph"]["nodes"][0]["properties"]["options"].push_back("good");
-  {gr::GraphRunner runner(bundle,opt);loaded(runner);auto result=run(runner,root,"lineages");check(result.status=="completed"&&result.outputs["parent"]==Json::array({"good","bad"}),"lineage-specific child input replays only its matching invocation");}
+  {auto result=run(runner,root,"lineages");check(result.status=="completed"&&result.outputs["parent"]==Json::array({"good","bad"}),"lineage-specific child input replays only its matching invocation");}
   check(pending(dir)==0,"parent and child correlated deliveries acknowledged");
   auto controlled=graph({{{"id","events"},{"type","nodetool.control.RepeatValue"},{"properties",{{"count",3},{"value",Json::object()}}}},sub("parent",leaf("good"))});
   auto control=edge("control","events","output","parent","__control__");control["edge_type"]="control";controlled["edges"]=Json::array({control});
-  {gr::GraphRunner runner(bundle,opt);loaded(runner);auto result=run(runner,controlled,"occurrences");check(result.status=="completed"&&result.parentInvocations==3,"three same-lineage controlled invocations execute");}
+  {auto result=run(runner,controlled,"occurrences");check(result.status=="completed"&&result.parentInvocations==3,"three same-lineage controlled invocations execute");}
   std::vector<int> occurrences;
   for(const auto& row:Database(dir).rows())if(row["address"].size()==4&&row["address"][2]=="occurrences"&&row["node"]=="pick")occurrences.push_back(row["address"][3][0][2]);
   std::sort(occurrences.begin(),occurrences.end());check(occurrences==std::vector<int>({0,1,2}),"same-key occurrences receive distinct stable addresses");

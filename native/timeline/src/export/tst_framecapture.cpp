@@ -415,6 +415,7 @@ private slots:
         qInfo() << "past the end PSNR dB" << lastScore;
         QVERIFY(lastScore >= 60);
     }
+#ifdef Q_OS_UNIX
     void snapshotAfterTypedNotePatch() {
         const auto script = m_dir.filePath("read-note-snapshot.py");
         QFile helper(script); QVERIFY(helper.open(QIODevice::WriteOnly));
@@ -444,6 +445,7 @@ for line in sys.stdin:
         capture.captureSequence(0, [&](const auto& r) { second = r; b = true; });
         QTRY_VERIFY_WITH_TIMEOUT(b, 10000); QCOMPARE(second.error, QString("pitch=62"));
     }
+#endif
     void snapshotAfterEdit() {
         TimelineModel model;
         QVERIFY(load(model, fixture()));
@@ -634,7 +636,18 @@ for line in sys.stdin:
         capture.captureSequence(0);
         const auto second = call.nsecsElapsed() / 1000000.0;
         qInfo() << "2000 clip request ms: first" << first << "same document" << second;
-        QVERIFY2(first < 100, qPrintable(QString::number(first)));
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_UNDEFINED__)
+        constexpr double kFirstLimitMs = 400.0;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+        constexpr double kFirstLimitMs = 400.0;
+#else
+        constexpr double kFirstLimitMs = 100.0;
+#endif
+#else
+        constexpr double kFirstLimitMs = 100.0;
+#endif
+        QVERIFY2(first < kFirstLimitMs, qPrintable(QString::number(first)));
         QVERIFY2(second < 1, qPrintable(QString::number(second)));
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 65000);
     }

@@ -405,7 +405,7 @@ private slots:
         auto located = host->daemonClient()->call("assets.localPath", {{"id", id}}).wait();
         QVERIFY2(located.has_value(), located ? "" : located.error().message.c_str());
         const QString copy = QString::fromStdString(located.value().result.value("path", ""));
-        QVERIFY2(copy.contains("/Imported/"), qPrintable(copy));
+        QVERIFY2(QDir::fromNativeSeparators(copy).contains("/Imported/"), qPrintable(copy));
         QFile copied(copy);
         QVERIFY(copied.open(QIODevice::ReadOnly));
         QCOMPARE(copied.readAll(), bytes);

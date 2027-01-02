@@ -403,6 +403,21 @@ function outcome(e) {
   return e.status === "failed" ? `failed: ${e.error}` : e.status;
 }
 
+/**
+ * Concurrent node failures are joined with `; Node "..."` in completion order,
+ * which is nondeterministic across runs. Sort non-truncated multi-node error
+ * clauses before comparing against the baseline.
+ */
+function canonicalOutcome(e) {
+  const s = outcome(e);
+  if (!s.startsWith('failed: Node "') || s.endsWith("...") || !s.includes('; Node "')) return s;
+  const parts = s
+    .slice("failed: ".length)
+    .split('; Node "')
+    .map((p, i) => (i === 0 ? p : `Node "${p}`));
+  return `failed: ${parts.sort().join("; ")}`;
+}
+
 function checkBaseline(result, opts) {
   if (!existsSync(BASELINE)) fail(`no baseline at ${BASELINE}; run with --update first`);
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8")).examples;
@@ -416,7 +431,7 @@ function checkBaseline(result, opts) {
   }
   for (const [file, now] of Object.entries(result.examples)) {
     const base = baseline[file];
-    if (outcome(base) === outcome(now)) continue;
+    if (canonicalOutcome(base) === canonicalOutcome(now)) continue;
     const line = `${file}: ${outcome(base)} -> ${outcome(now)}`;
     if (now.group === "run" && now.status === "completed") improved.push(line);
     else regressions.push(line);

@@ -422,6 +422,10 @@ jobs:
           fi
           node parity/run.mjs --runner build/nodetool-graph-runner --check 2>&1 | tee build/all-node-parity.log
 
+      - name: Restore package media
+        if: ${{ matrix.leg.name == 'Release' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-matrix'))) }}
+        uses: ./.github/actions/package-media
+
       - name: Check shipped example workflows on native CLI
         if: ${{ matrix.leg.name == 'Release' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-matrix'))) }}
         working-directory: native/graph-runner

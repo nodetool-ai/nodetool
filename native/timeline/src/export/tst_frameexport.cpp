@@ -254,7 +254,7 @@ private slots:
         thread->wait();
         QCOMPARE(result.ok(), available);
         if (available) {
-            QVERIFY(result.path.contains("/original/"));
+            QVERIFY(QDir::fromNativeSeparators(result.path).contains("/original/"));
             QFile file(result.path); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), bytes);
         } else { QVERIFY(!result.error.isEmpty()); }
         QCOMPARE(http.countRequests("GET", "/proxy.mp4"), 0);
