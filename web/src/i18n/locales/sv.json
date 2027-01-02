@@ -9498,6 +9498,10 @@
           "button": "Hämta AIGROW API-nyckel",
           "tooltip": "Gå till AIGROW-plattformen för att få din API-nyckel"
         },
+        "HARYAI_API_KEY": {
+          "button": "Hämta HaryAI API-nyckel",
+          "tooltip": "Gå till HaryAI-plattformen för att få din API-nyckel"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Hämta Sidehop API-nyckel",
           "tooltip": "Gå till Sidehop-plattformen för att få din API-nyckel"

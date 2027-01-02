@@ -231,6 +231,7 @@ const SETTING_LINKS: Record<string, string> = {
   TRUSTEDROUTER_API_KEY:
     "https://trustedrouter.com/console/api-keys?utm_source=nodetool",
   AIGROW_API_KEY: "https://aigrow.gg/dashboard/api",
+  HARYAI_API_KEY: "https://haryai.com/en/dashboard",
   SIDEHOP_API_KEY: "https://sidehop.com/dashboard/settings/keys/",
   HF_TOKEN: "https://huggingface.co/settings/tokens",
   REPLICATE_API_TOKEN: "https://replicate.com/account/api-tokens",
@@ -267,6 +268,7 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   KUNAVO_API_KEY: "KUNAVO_API_KEY",
   TRUSTEDROUTER_API_KEY: "TRUSTEDROUTER_API_KEY",
   AIGROW_API_KEY: "AIGROW_API_KEY",
+  HARYAI_API_KEY: "HARYAI_API_KEY",
   SIDEHOP_API_KEY: "SIDEHOP_API_KEY",
   HF_TOKEN: "HF_TOKEN",
   REPLICATE_API_TOKEN: "REPLICATE_API_TOKEN",

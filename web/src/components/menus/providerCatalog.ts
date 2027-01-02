@@ -992,6 +992,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://aigrow.gg/ai-api/guide"
   },
   {
+    key: "HARYAI_API_KEY",
+    providerId: PROVIDER_IDS.HARYAI,
+    name: "HaryAI",
+    description: "DeepSeek, Claude, GPT, Kimi and MiniMax chat models through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://haryai.com/en/docs/api"
+  },
+  {
     key: "SIDEHOP_API_KEY",
     providerId: PROVIDER_IDS.SIDEHOP,
     name: "Sidehop",

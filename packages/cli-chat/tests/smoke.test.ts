@@ -55,6 +55,7 @@ describe("cli settings and provider helpers", () => {
       "KUNAVO_API_KEY",
       "TRUSTEDROUTER_API_KEY",
       "AIGROW_API_KEY",
+      "HARYAI_API_KEY",
       "SIDEHOP_API_KEY",
       "HF_TOKEN",
       "REPLICATE_API_TOKEN",

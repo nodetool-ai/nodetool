@@ -9502,6 +9502,10 @@
           "button": "Hanki AIGROW API-avain",
           "tooltip": "Siirry AIGROW:n API-avainsivulle"
         },
+        "HARYAI_API_KEY": {
+          "button": "Hanki HaryAI API-avain",
+          "tooltip": "Siirry HaryAI:n API-avainsivulle"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Hanki Sidehop API-avain",
           "tooltip": "Siirry Sidehopin API-avainsivulle"

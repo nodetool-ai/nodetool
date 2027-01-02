@@ -9639,6 +9639,10 @@
           "button": "Obtenir la clé API AIGROW",
           "tooltip": "Accédez à la plateforme AIGROW pour obtenir votre clé API"
         },
+        "HARYAI_API_KEY": {
+          "button": "Obtenir la clé API HaryAI",
+          "tooltip": "Accédez à la plateforme HaryAI pour obtenir votre clé API"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Obtenir la clé API Sidehop",
           "tooltip": "Accédez à la plateforme Sidehop pour obtenir votre clé API"

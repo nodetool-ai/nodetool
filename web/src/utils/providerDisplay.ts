@@ -130,6 +130,7 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   bf16: "bf16.ai",
   trustedrouter: "TrustedRouter",
   aigrow: "AIGROW",
+  haryai: "HaryAI",
   sidehop: "Sidehop",
   cheaperinference: "Cheaper Inference",
   atlascloud: "AtlasCloud",
@@ -310,6 +311,7 @@ const PROVIDER_URLS: Record<string, string> = {
   bf16: "https://bf16.ai",
   trustedrouter: "https://trustedrouter.com/?utm_source=nodetool",
   aigrow: "https://aigrow.gg",
+  haryai: "https://haryai.com",
   sidehop: "https://sidehop.com/"
 };
 

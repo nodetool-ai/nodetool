@@ -9498,6 +9498,10 @@
           "button": "Verkrijg de AIGROW API-sleutel",
           "tooltip": "Ga naar het AIGROW-platform om uw API-sleutel op te halen"
         },
+        "HARYAI_API_KEY": {
+          "button": "Verkrijg de HaryAI API-sleutel",
+          "tooltip": "Ga naar het HaryAI-platform om uw API-sleutel op te halen"
+        },
         "SIDEHOP_API_KEY": {
           "button": "Verkrijg de Sidehop API-sleutel",
           "tooltip": "Ga naar het Sidehop-platform om uw API-sleutel op te halen"
