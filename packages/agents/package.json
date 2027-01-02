@@ -59,7 +59,7 @@
     "ics": "^3.12.0",
     "marked": "^12.0.0",
     "mediabunny": "1.54.0",
-    "papaparse": "^5.5.3",
+    "papaparse": "^5.7.1",
     "subtitle": "^4.2.2",
     "turndown": "^7.2.2",
     "@nodetool-ai/presets": "*",
